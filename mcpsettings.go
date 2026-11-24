@@ -43,7 +43,7 @@ Use this client's standard way to add a local stdio MCP server. In Claude Code, 
 
 %s
 
-Add or update only the meiro entry. If you cannot change the config, show me what to add and where to put it. List the tools to check the connection, then wait for me to ask before calling one. Clear upcoming tracks only if I explicitly ask, then pass confirm: true.`, launch.config())
+Add or update only the meiro entry. If you cannot change the config, show me what to add and where to put it. If the meiro tools are already available, list them. If not, tell me to reload MCP servers or start a new session. Then wait for me to ask before calling a tool. Clear upcoming tracks only if I explicitly ask, then pass confirm: true.`, launch.config())
 }
 
 func (a *app) mcpSetting(c *ui.Context) {

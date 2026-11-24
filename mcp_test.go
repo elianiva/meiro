@@ -190,6 +190,9 @@ func TestMCPSetupPreservesLaunchArguments(t *testing.T) {
 	if !strings.Contains(prompt, launch.config()) {
 		t.Fatal("setup prompt is missing the launch instructions")
 	}
+	if !strings.Contains(prompt, "reload MCP servers or start a new session") {
+		t.Fatal("setup prompt is missing the reload guidance")
+	}
 	flatpak := mcpLaunchFor("/app/bin/meiro", "linux", "com.elianiva.meiro", "")
 	if flatpak.Command != "flatpak" || !slices.Equal(flatpak.Args, []string{"run", "--command=meiro", "com.elianiva.meiro", "--mcp"}) {
 		t.Fatalf("Flatpak launch: %+v", flatpak)
