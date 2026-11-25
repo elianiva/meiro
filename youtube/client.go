@@ -282,10 +282,15 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	} else {
 		c.rememberVisitorData(responseMetadata.ResponseContext.VisitorData)
 	}
-	if private && collectionWriteRefused(responseBody) {
+	// Only a write reply can carry a refusal. Reads return the page as is.
+	if private && !readEndpoint(endpoint) && collectionWriteRefused(responseBody) {
 		return nil, ErrCollectionWriteRefused
 	}
 	return json.RawMessage(responseBody), nil
+}
+
+func readEndpoint(endpoint string) bool {
+	return endpoint == "browse" || endpoint == "continuation" || endpoint == "next"
 }
 
 func (c *Client) setIdentity(req *http.Request, visitorData string) {
@@ -336,7 +341,7 @@ func (err *HTTPStatusError) Is(target error) bool {
 }
 
 func retryAfter(value string, now time.Time) time.Duration {
-	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
+	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil && seconds > 0 {
 		const maxSeconds = uint64((1<<63 - 1) / int64(time.Second))
 		return time.Duration(min(seconds, maxSeconds)) * time.Second
 	}

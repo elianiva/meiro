@@ -29,6 +29,7 @@ var (
 	mcpPlaylistID          = regexp.MustCompile(`^(VL)?PL[A-Za-z0-9_-]+$`)
 	mcpAlbumAudioID        = regexp.MustCompile(`^OLAK5uy_[A-Za-z0-9_-]{1,192}$`)
 	errMCPLibraryAccess    = errors.New("enable Settings > Desktop > Allow library and playlist access")
+	errMCPLibraryReenable  = errors.New("YouTube Music paused library requests. Turn library and playlist access off and on to resume")
 	errMCPLibrarySession   = errors.New("sign in to YouTube Music with an active channel to use library and playlist tools")
 	errMCPLibraryStale     = errors.New("library access or the active session changed. Read again after access is restored")
 	errMCPLibraryScanLimit = errors.New("collection scan exceeded 100 pages or 5000 rows")
@@ -269,7 +270,7 @@ func (a *app) startMCPLibrary(parent context.Context, name string, raw json.RawM
 		return nil, mcpLibraryWait(wait, state.reenable)
 	}
 	if state.reenable {
-		return nil, errors.New("YouTube Music paused library requests. Turn library and playlist access off and on to resume")
+		return nil, errMCPLibraryReenable
 	}
 	scan, err := state.openScan(in, a.account.session, now)
 	if err != nil {
@@ -305,8 +306,10 @@ func (a *app) startMCPLibrary(parent context.Context, name string, raw json.RawM
 	} else {
 		state.write = op
 	}
-	spawn(a, func() mcpLibraryResult { return a.runMCPLibrary(op) }, func(result mcpLibraryResult) {
-		if !in.read() && errors.Is(result.err, errMCPLibraryBusy) {
+	spawn(a, func() mcpLibraryResult { return a.runMCPLibrary(op) }, func(result mcpLibraryResult) { //nolint:contextcheck // The session check follows the app lifecycle, not the MCP call.
+		// playlist_create checks for a busy write before any request. The
+		// other writes read YouTube Music first, so their budget stays used.
+		if in.tool == "playlist_create" && errors.Is(result.err, errMCPLibraryBusy) {
 			copy(state.limits[1:], previousLimits[1:])
 		}
 		a.finishMCPLibrary(op, result)
@@ -363,7 +366,7 @@ func (a *app) authorizeMCPLibrary(op *mcpLibraryOp, key string, send bool) error
 			return mcpLibraryWait(wait, state.reenable)
 		}
 		if state.reenable {
-			return errMCPLibraryAccess
+			return errMCPLibraryReenable
 		}
 		if a.mcpCollectionWriteBusy(key) {
 			return errMCPLibraryBusy
@@ -519,7 +522,7 @@ func (a *app) mcpLibraryError(op *mcpLibraryOp, result mcpLibraryResult) error {
 	case status != nil && status.Code == http.StatusTooManyRequests:
 		delay := mcpLibraryWait(status.RetryAfter, state.reenable)
 		if result.verifyFailed {
-			return fmt.Errorf("%w. %v", errMCPLibraryUnknown, delay)
+			return fmt.Errorf("%w. %w", errMCPLibraryUnknown, delay)
 		}
 		return delay
 	case result.verifyFailed:
@@ -557,7 +560,7 @@ type mcpLibraryCursor struct {
 	session                         *session
 	limit, pages, rows              int
 	expires                         time.Time
-	busy                            bool
+	busy, overflow                  bool
 	items                           []any
 	tokens                          []string
 	seenTokens, seenIDs             map[string]bool
@@ -629,6 +632,12 @@ func (state *mcpLibraryState) deliverScan(op *mcpLibraryOp, page *youtube.Browse
 			return nil, errMCPLibraryScanLimit
 		}
 		scan.addPage(page)
+		if scan.overflow {
+			if op.input.Cursor != nil {
+				delete(state.cursors, *op.input.Cursor)
+			}
+			return nil, errMCPLibraryScanLimit
+		}
 	}
 	n := min(len(scan.items), scan.limit)
 	items := append(make([]any, 0, n), scan.items[:n]...)
@@ -666,10 +675,15 @@ func (scan *mcpLibraryCursor) addPage(page *youtube.BrowseResult) {
 		scan.tokens = scan.tokens[1:]
 	}
 	addToken := func(token string) {
-		if token != "" && !scan.seenTokens[token] && len(scan.seenTokens) < 100 {
-			scan.seenTokens[token] = true
-			scan.tokens = append(scan.tokens, token)
+		if token == "" || scan.seenTokens[token] {
+			return
 		}
+		if len(scan.seenTokens) == 100 {
+			scan.overflow = true
+			return
+		}
+		scan.seenTokens[token] = true
+		scan.tokens = append(scan.tokens, token)
 	}
 	addToken(page.ContinuationToken)
 	if scan.tool == "library_list" {

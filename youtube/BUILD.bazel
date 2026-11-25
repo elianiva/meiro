@@ -32,6 +32,7 @@ go_test(
         "accounts_test.go",
         "ai_test.go",
         "artist_songs_test.go",
+        "collectiontools_test.go",
         "cookie_test.go",
         "credits_test.go",
         "integration_test.go",

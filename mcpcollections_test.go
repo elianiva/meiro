@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ import (
 )
 
 func mcpLibraryResponse(body string) *http.Response {
-	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}
 }
 
 func setMCPLibraryTransport(t *testing.T, a *app, route func(*http.Request, map[string]any) *http.Response) {
@@ -484,6 +485,19 @@ func TestMCPCursorBindingAndDelivery(t *testing.T) {
 	scan.pages = 100
 	if _, err := state.openScan(input, first, now); !errors.Is(err, errMCPLibraryScanLimit) {
 		t.Fatal("scan passed 100 pages")
+	}
+}
+
+func TestMCPLibraryScanFailsWhenTokensRunOut(t *testing.T) {
+	scan := &mcpLibraryCursor{tool: "library_list", kind: "all", limit: 1, seenTokens: map[string]bool{}, seenIDs: map[string]bool{}}
+	for i := range 100 {
+		scan.seenTokens[strconv.Itoa(i)] = true
+	}
+	var state mcpLibraryState
+	op := &mcpLibraryOp{input: mcpLibraryInput{tool: "library_list", Kind: "all", Limit: 1}, scan: scan}
+	page := &youtube.BrowseResult{ContinuationToken: "new"}
+	if _, err := state.deliverScan(op, page); !errors.Is(err, errMCPLibraryScanLimit) {
+		t.Fatalf("a scan with more than 100 tokens returned %v", err)
 	}
 }
 
