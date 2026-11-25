@@ -60,6 +60,16 @@ var (
 	page         = object(schema{"items": array(track), "total": index, "offset": index, "recommendations_start": schema{"type": "integer", "minimum": -1}, "current_index": schema{"type": "integer", "minimum": -1}},
 		"items", "total", "offset", "current_index", "recommendations_start")
 
+	libraryID   = schema{"type": "string", "pattern": "^(MPR[A-Za-z0-9_-]+|(VL)?PL[A-Za-z0-9_-]+)$", "maxLength": 200}
+	playlistID  = schema{"type": "string", "pattern": "^(VL)?PL[A-Za-z0-9_-]+$", "maxLength": 200}
+	libraryKind = choices("string", "album", "playlist")
+	pageLimit   = schema{"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+	cursor      = schema{"type": "string", "minLength": 1, "maxLength": 128}
+	countOrNull = schema{"anyOf": []schema{index, {"type": "null"}}}
+	libraryRow  = object(schema{"collection_id": libraryID, "title": text, "subtitle": text, "kind": libraryKind},
+		"collection_id", "title", "subtitle", "kind")
+	collectionTrack = object(schema{"video_id": videoID, "title": text, "artists": text, "album": text, "duration": text},
+		"video_id", "title", "artists", "album", "duration")
 	tools = []definition{
 		{"now_playing", "Read the current track and playback state. The track ID is empty when no track is loaded.", object(schema{}), state, annotations{ReadOnly: true, Idempotent: true}},
 		{"queue_list", "Read the queue in playback order, including recommendations. recommendations_start is the zero-based start of the recommendation section, or -1 when absent. Offset defaults to 0 and limit to 20.", object(schema{"offset": index, "limit": numeric("integer", 1, 50)}), page, annotations{ReadOnly: true, Idempotent: true}},
@@ -76,8 +86,22 @@ var (
 		{"set_repeat", "Set repeat to 0 (off), 1 (queue) or 2 (current track).", object(schema{"mode": choices("integer", 0, 1, 2)}, "mode"), state, annotations{Idempotent: true}},
 		{"like", "Set a track rating to like, dislike or none. Check the track rating in now_playing or queue_list before writing. Defaults to the current track. Requires sign-in.", object(schema{"video_id": videoID, "rating": rating}, "rating"), object(schema{"video_id": videoID, "rating": rating}, "video_id", "rating"), annotations{Destructive: true, Idempotent: true, OpenWorld: true}},
 		{"start_radio", "Replace the queue and start a radio from a track. Defaults to the current track.", object(schema{"video_id": videoID}), state, annotations{Destructive: true, OpenWorld: true}},
+		{"library_list", "List supported saved albums and library playlists. Defaults to playlists, 20 per page. A page can be empty while has_more is true. For next_cursor, repeat the original kind and limit." + libraryAccess, object(schema{"kind": schema{"type": "string", "enum": []string{"playlists", "albums", "all"}, "default": "playlists"}, "limit": pageLimit, "cursor": cursor}), object(schema{"items": array(libraryRow), "has_more": boolean, "next_cursor": cursor}, "items", "has_more"), annotations{ReadOnly: true, Idempotent: true, OpenWorld: true}},
+		{"collection_tracks", "Read album or playlist tracks in order. Defaults to 20 per page. For next_cursor, repeat the original collection_id and limit." + libraryAccess, object(schema{"collection_id": libraryID, "limit": pageLimit, "cursor": cursor}, "collection_id"), object(schema{"collection_id": libraryID, "title": text, "kind": libraryKind, "items": array(collectionTrack), "has_more": boolean, "next_cursor": cursor}, "collection_id", "title", "kind", "items", "has_more"), annotations{ReadOnly: true, Idempotent: true, OpenWorld: true}},
+		{"playlist_create", "Create a private playlist. Omit video_ids for an empty playlist. submitted_count is the number sent." + libraryAccess + libraryWrite, object(schema{"title": schema{"type": "string", "minLength": 1, "pattern": `^\s*[^\s<>](?:[^<>]{0,148}[^\s<>])?\s*$`, "description": "1 to 150 characters after trimming."}, "video_ids": libraryVideos(50)}, "title"), object(schema{"playlist_id": playlistID, "title": text, "privacy": choices("string", "PRIVATE"), "submitted_count": index}, "playlist_id", "title", "privacy", "submitted_count"), annotations{OpenWorld: true}},
+		{"playlist_add", "Add tracks in order to a private playlist owned by the active channel. Counts are null if YouTube Music did not report every outcome. Read the playlist before retrying an uncertain write." + libraryAccess + libraryWrite, object(schema{"playlist_id": playlistID, "video_ids": libraryVideos(25)}, "playlist_id", "video_ids"), object(schema{"playlist_id": playlistID, "submitted_count": index, "added_count": countOrNull, "skipped_duplicates": countOrNull}, "playlist_id", "submitted_count", "added_count", "skipped_duplicates"), annotations{OpenWorld: true}},
+		{"library_save", "Save one album or playlist to the library. An already saved item stays saved. Read the collection before retrying an uncertain write." + libraryAccess + libraryWrite, object(schema{"collection_id": libraryID}, "collection_id"), object(schema{"collection_id": libraryID, "title": text, "saved": boolean, "changed": boolean}, "collection_id", "title", "saved", "changed"), annotations{Idempotent: true, OpenWorld: true}},
 	}
 )
+
+const (
+	libraryAccess = " Requires sign-in and Allow library and playlist access."
+	libraryWrite  = " Get an explicit user request before writing. Show the target and item count before proceeding."
+)
+
+func libraryVideos(capacity int) schema {
+	return schema{"type": "array", "items": videoID, "minItems": 1, "maxItems": capacity, "uniqueItems": true}
+}
 
 func init() {
 	playNow["oneOf"] = []schema{

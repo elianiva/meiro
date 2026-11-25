@@ -182,6 +182,10 @@ func (c *Client) execute(ctx context.Context, endpoint string, payload map[strin
 }
 
 func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnly bool, endpoint string, payload map[string]any) (json.RawMessage, error) {
+	private, _ := ctx.Value(privateRequestKey{}).(bool)
+	if private && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	var clientName, clientID, clientVersion string
 	switch client {
 	case musicClient:
@@ -244,6 +248,9 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	req.Header.Set("X-YouTube-Client-Name", clientID)
 	req.Header.Set("X-YouTube-Client-Version", clientVersion)
 	c.setIdentity(req, requestContext.Client.VisitorData)
+	if private && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -253,6 +260,9 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if private {
+			return nil, &HTTPStatusError{Code: resp.StatusCode, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		}
 		return nil, responseError(endpoint, resp)
 	}
 	responseBody, err := readBoundedBody(resp.Body, maxResponseBytes, endpoint+" response")
@@ -271,6 +281,9 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 		}
 	} else {
 		c.rememberVisitorData(responseMetadata.ResponseContext.VisitorData)
+	}
+	if private && collectionWriteRefused(responseBody) {
+		return nil, ErrCollectionWriteRefused
 	}
 	return json.RawMessage(responseBody), nil
 }
@@ -301,6 +314,37 @@ func isYouTubeURL(endpoint *url.URL) bool {
 var ErrUnreachable = errors.New("could not reach YouTube Music")
 
 var ErrUnauthorized = errors.New("youtube: the session was rejected")
+
+type privateRequestKey struct{}
+
+// PrivateRequest suppresses HTTP error body diagnostics for account data.
+func PrivateRequest(ctx context.Context) context.Context {
+	return context.WithValue(ctx, privateRequestKey{}, true)
+}
+
+type HTTPStatusError struct {
+	Code       int
+	RetryAfter time.Duration
+}
+
+func (err *HTTPStatusError) Error() string {
+	return fmt.Sprintf("YouTube Music returned HTTP %d", err.Code)
+}
+
+func (err *HTTPStatusError) Is(target error) bool {
+	return target == ErrUnauthorized && (err.Code == http.StatusUnauthorized || err.Code == http.StatusForbidden)
+}
+
+func retryAfter(value string, now time.Time) time.Duration {
+	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
+		const maxSeconds = uint64((1<<63 - 1) / int64(time.Second))
+		return time.Duration(min(seconds, maxSeconds)) * time.Second
+	}
+	if until, err := http.ParseTime(value); err == nil && until.After(now) {
+		return until.Sub(now)
+	}
+	return time.Minute
+}
 
 const maxErrorDiagnosticBytes = 256
 

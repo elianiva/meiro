@@ -69,6 +69,9 @@ type Settings struct {
 	UsagePingDetails   bool              `json:"usagePingDetails,omitempty"`
 	UsagePingSent      bool              `json:"usagePingSent,omitempty"`
 	CrashReports       bool              `json:"crashReports,omitempty"`
+
+	MCPLibraryPlaylistAccess bool   `json:"mcpLibraryPlaylistAccess,omitempty"`
+	MCPLibraryChannelID      string `json:"mcpLibraryChannelId,omitempty"`
 }
 
 // BlockedArtist is an artist whose songs Meiro does not play. The name is only

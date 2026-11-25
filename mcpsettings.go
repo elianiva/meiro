@@ -53,11 +53,21 @@ func (a *app) mcpSetting(c *ui.Context) {
 			on := a.settings.MCPControl
 			if m3.Switch(c, &on, "Allow AI control").Changed() {
 				a.settings.MCPControl = on
+				a.mcpLibrarySettingsChanged()
 				a.saveSettings()
 				a.syncMCP()
 			}
 		})
 		if a.settings.MCPControl {
+			ui.Row(c.Key("ai-library")).Gap(16).AlignItems(ui.Center).Padding(8, 0).Children(func() {
+				const label = "Allow library and playlist access"
+				settingLabel(c, label, "Connected AI clients can read private playlists and saved albums, create private playlists, add tracks, and save items to your library. Your AI service may receive these details.").Grow(1)
+				if m3.Switch(c, &a.settings.MCPLibraryPlaylistAccess, "Enable library and playlist access").Changed() {
+					a.bindMCPLibraryChannel()
+					a.mcpLibrarySettingsChanged()
+					a.saveSettings()
+				}
+			})
 			a.mcpStatus(c)
 			a.mcpSetup(c)
 		}

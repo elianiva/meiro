@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Manage your library with AI control.** Opt in to let local AI clients read library playlists and saved albums, create private playlists, add tracks to private playlists you own, and save collections.
+
+### Changed
+
+- The MCP setup prompt tells clients to reload MCP servers or start a new session if the tools are still missing.
+
 ## [0.8.4] - 2026-11-26
 
 ### Added

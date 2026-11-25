@@ -112,7 +112,7 @@ func TestToolCatalogAndNegotiation(t *testing.T) {
 			t.Fatalf("initialize: %s", result)
 		}
 	}
-	if len(tools) != 15 {
+	if len(tools) != 20 {
 		t.Fatalf("got %d tools", len(tools))
 	}
 	for _, tool := range tools {
@@ -312,5 +312,46 @@ func TestListenerReportsFailure(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("missing listener error")
+	}
+}
+
+func TestLibraryToolsCurrentAndLegacyReplies(t *testing.T) {
+	for _, version := range []string{protocolVersion, "2025-06-18", "2025-03-26", "2024-11-05"} {
+		t.Run(version, func(t *testing.T) {
+			s := session{handler: func(_ context.Context, name string, args json.RawMessage) (any, error) {
+				return map[string]any{"tool": name}, DecodeArgs(name, args, &map[string]any{})
+			}}
+			s.dispatch(t.Context(), fmt.Appendf(nil, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":%q}}`, version))
+			catalog := s.dispatch(t.Context(), []byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
+			for name, args := range map[string]string{
+				"library_list": `{}`, "collection_tracks": `{"collection_id":"PLexample"}`,
+				"playlist_create": `{"title":"Example"}`, "playlist_add": `{"playlist_id":"PLexample","video_ids":["aaaaaaaaaaa"]}`,
+				"library_save": `{"collection_id":"PLexample"}`,
+			} {
+				if !bytes.Contains(catalog, fmt.Appendf(nil, `"name":%q`, name)) {
+					t.Errorf("%s missing from catalog", name)
+				}
+				response := s.dispatch(t.Context(), fmt.Appendf(nil, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, name, args))
+				var reply struct {
+					Result struct {
+						IsError           bool
+						Content           []struct{ Text string }
+						StructuredContent json.RawMessage
+					}
+				}
+				want := fmt.Sprintf(`{"tool":%q}`, name)
+				if err := json.Unmarshal(response, &reply); err != nil || reply.Result.IsError ||
+					len(reply.Result.Content) != 1 || reply.Result.Content[0].Text != want {
+					t.Fatalf("%s returned an invalid MCP reply", name)
+				}
+				if s.legacy() {
+					if len(reply.Result.StructuredContent) != 0 {
+						t.Errorf("legacy %s included structured content", name)
+					}
+				} else if string(reply.Result.StructuredContent) != want {
+					t.Errorf("current %s omitted structured content", name)
+				}
+			}
+		})
 	}
 }

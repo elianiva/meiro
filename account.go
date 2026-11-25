@@ -216,7 +216,15 @@ func (s *accountState) renewSession(ctx context.Context, cookie string, from ses
 func (a *app) useSession(s *session, from sessionSource) {
 	a.stopAccountWork()
 	first := a.account.session == nil
-	if a.account.session != s {
+	if current := a.account.session; current != s {
+		a.cancelMCPLibrary()
+		if a.settings.Channel != s.channel || a.settings.AccountIndex != s.accountIndex ||
+			!strings.EqualFold(a.settings.AccountEmail, s.details.Email) ||
+			(current != nil && (current.channel != s.channel || current.accountIndex != s.accountIndex ||
+				!strings.EqualFold(current.details.Email, s.details.Email) || current.details.ChannelID != s.details.ChannelID)) ||
+			(a.settings.MCPLibraryChannelID != "" && a.settings.MCPLibraryChannelID != s.details.ChannelID) {
+			a.clearMCPLibraryConsent()
+		}
 		a.finishEpisodeProgress(false)
 	}
 	a.account.session = s
@@ -244,6 +252,7 @@ func (a *app) useSession(s *session, from sessionSource) {
 
 func (a *app) endSession(reason string) {
 	a.stopAccountWork()
+	a.cancelMCPLibrary()
 	had := a.account.session != nil
 	a.finishEpisodeProgress(false)
 	a.account.session = nil
@@ -261,6 +270,7 @@ func (a *app) endSession(reason string) {
 const sessionExpiredNotice = "Your session expired. Sign in again."
 
 func (a *app) expireSession() {
+	a.clearMCPLibraryConsent()
 	a.endSession(sessionExpiredNotice)
 	a.account.expired = sessionExpiredNotice
 }
@@ -335,7 +345,8 @@ func (a *app) checkSession() {
 		return acc.renewSession(ctx, current.cookie, from, attempt)
 	}, func(s *session, err error) {
 		switch {
-		case err == nil && s.cookie == current.cookie:
+		case err == nil && s.cookie == current.cookie && s.channel == current.channel && s.accountIndex == current.accountIndex &&
+			s.details.ChannelID == current.details.ChannelID && strings.EqualFold(s.details.Email, current.details.Email):
 		case err == nil:
 			a.useSession(s, from)
 		case errors.Is(err, errSessionGone):
@@ -355,6 +366,7 @@ func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
 		}
 		return
 	}
+	a.cancelMCPLibrary()
 	from := sessionSource{channel: channel.ChannelID, browser: a.settings.SignInSource, accountIndex: channel.AccountIndex}
 	startTask(a, &a.account.switching, accountTimeout, func(ctx context.Context) (*session, error) {
 		auth, err := youtube.NewCookieAuth(current.cookie, youtube.CookieOptions{AccountIndex: channel.AccountIndex, OnBehalfOfUser: channel.ChannelID})
@@ -380,6 +392,7 @@ func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
 }
 
 func (a *app) signOut() {
+	a.clearMCPLibraryConsent()
 	acc := &a.account
 	acc.creds.attempt.Add(1)
 	acc.signIn.try.stop()

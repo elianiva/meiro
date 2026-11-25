@@ -181,12 +181,18 @@ func (a *app) confirmDeletePlaylist() {
 		return
 	}
 	client, id, title := a.client(), d.id, d.title
+	finish := a.startDesktopPlaylistWrite(id)
+	if finish == nil {
+		d.err = errMCPLibraryBusy.Error()
+		return
+	}
 	d.busy, d.err = true, ""
 	spawn(a, func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 		defer cancel()
 		return client.DeletePlaylist(ctx, id)
 	}, func(err error) {
+		finish()
 		open := a.deletePlaylist == d
 		d.busy = false
 		switch {
@@ -312,12 +318,18 @@ func libraryPlaylists(library *youtube.BrowseResult) []youtube.MusicItem {
 }
 
 func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
+	finish := a.startDesktopPlaylistWrite(playlistID)
+	if finish == nil {
+		a.notice = errMCPLibraryBusy.Error()
+		return
+	}
 	client := a.client()
 	spawn(a, func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 		defer cancel()
 		return client.RemoveFromPlaylist(ctx, playlistID, item.PlaylistSetID)
 	}, func(err error) {
+		finish()
 		if err != nil {
 			a.notice = "Could not remove “" + item.Title + "” from playlist: " + firstLine(err.Error())
 			return
@@ -335,6 +347,11 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 	if d == nil || d.busy || d.item.VideoID == "" || target.ID == "" {
 		return
 	}
+	finish := a.startDesktopPlaylistWrite(target.ID)
+	if finish == nil {
+		d.err = errMCPLibraryBusy.Error()
+		return
+	}
 	client, item := a.client(), d.item
 	d.busy, d.err = true, ""
 	spawn(a, func() error {
@@ -342,6 +359,7 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 		defer cancel()
 		return client.AddToPlaylist(ctx, target.ID, item.VideoID)
 	}, func(err error) {
+		finish()
 		d.busy = false
 		if a.client() != client {
 			return
@@ -368,6 +386,28 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 			a.notice = "Added “" + item.Title + "” to “" + playlist.Title + "”"
 		}
 	})
+}
+
+func (a *app) mcpLibraryWriting(key string) bool {
+	op := a.mcpLibrary.write
+	return op != nil && op.session == a.account.session && op.writeKey == key
+}
+
+func (a *app) startDesktopPlaylistWrite(id string) func() {
+	key := "playlist:" + strings.TrimPrefix(id, "VL")
+	if a.mcpLibraryWriting(key) {
+		return nil
+	}
+	if a.playlistWriting == nil {
+		a.playlistWriting = make(map[string]int)
+	}
+	a.playlistWriting[key]++
+	return func() {
+		a.playlistWriting[key]--
+		if a.playlistWriting[key] == 0 {
+			delete(a.playlistWriting, key)
+		}
+	}
 }
 
 func (a *app) addToPlaylistDialog(c *ui.Context) {

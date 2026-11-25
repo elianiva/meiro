@@ -181,7 +181,7 @@ func named(title string) string {
 func (a *app) toggleLibrary(library youtube.LibraryState, title string) {
 	id := library.ID
 	key := "library:" + id
-	if !a.canSave(library) || a.writing[key] {
+	if !a.canSave(library) || a.writing[key] || a.mcpLibraryWriting(key) {
 		return
 	}
 	save := !library.Saved

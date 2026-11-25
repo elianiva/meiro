@@ -404,6 +404,9 @@ func TestMCPSuccessResultsMatchSchemas(t *testing.T) {
 		"queue_move": `{"index":0,"to":1}`, "queue_remove": `{"index":0}`, "queue_clear": `{"confirm":true}`,
 		"seek": `{"seconds":1}`, "set_repeat": `{"mode":1}`, "set_shuffle": `{"enabled":true}`, "set_volume": `{"volume":0}`,
 		"like": `{"rating":"like"}`, "start_radio": `{}`,
+		"library_list": `{}`, "collection_tracks": `{"collection_id":"PLexample"}`,
+		"playlist_create": `{"title":"Example"}`, "playlist_add": `{"playlist_id":"PLexample","video_ids":["aaaaaaaaaaa"]}`,
+		"library_save": `{"collection_id":"PLexample"}`,
 	}
 	if len(tests) != len(listed.Result.Tools) {
 		t.Fatal("tool catalog and result cases differ")
@@ -414,6 +417,7 @@ func TestMCPSuccessResultsMatchSchemas(t *testing.T) {
 			signed := signedInApp(t)
 			a.account.session = signed.account.session
 			a.settings.MCPControl = true
+			a.settings.MCPLibraryPlaylistAccess = true
 			queue := tracks("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
 			if tool.Name == "queue_add" {
 				if result, err := a.mcpCall(t.Context(), tool.Name, json.RawMessage(tests[tool.Name])); err != nil ||
@@ -422,6 +426,21 @@ func TestMCPSuccessResultsMatchSchemas(t *testing.T) {
 				}
 			} else {
 				a.playFrom(queue[1], queue, 1, youtube.UpNextOptions{}, "test")
+			}
+			switch tool.Name {
+			case "library_list", "collection_tracks", "playlist_create", "playlist_add", "library_save":
+				setMCPLibraryTransport(t, a, func(r *http.Request, _ map[string]any) *http.Response {
+					switch {
+					case strings.HasSuffix(r.URL.Path, "/playlist/create"):
+						return mcpLibraryResponse(`{"playlistId":"PLexample"}`)
+					case strings.HasSuffix(r.URL.Path, "/browse/edit_playlist"):
+						return mcpLibraryResponse(`{"status":"STATUS_SUCCEEDED"}`)
+					case tool.Name == "library_save":
+						return mcpLibraryResponse(mcpSaveHeader("PLexample", true))
+					default:
+						return mcpLibraryResponse(mcpOwnerHeader("PRIVATE", "PLexample", "PLexample", false))
+					}
+				})
 			}
 			value, err := a.mcpCall(t.Context(), tool.Name, json.RawMessage(tests[tool.Name]))
 			if err != nil {
@@ -445,11 +464,24 @@ type mcpTestSchema struct {
 	Required   []string
 	Properties map[string]mcpTestSchema
 	Items      *mcpTestSchema
+	AnyOf      []mcpTestSchema
 }
 
 func (schema mcpTestSchema) check(t *testing.T, path string, value any) {
 	t.Helper()
+	if len(schema.AnyOf) > 0 {
+		for _, variant := range schema.AnyOf {
+			if (variant.Type == "null") == (value == nil) {
+				variant.check(t, path, value)
+				return
+			}
+		}
+	}
 	switch data := value.(type) {
+	case nil:
+		if schema.Type == "null" {
+			return
+		}
 	case map[string]any:
 		if schema.Type == "object" {
 			for _, key := range schema.Required {
@@ -568,6 +600,7 @@ func TestMCPPlaybackActions(t *testing.T) {
 		t.Run(fmt.Sprintf("%s/%s", test.action, test.position), func(t *testing.T) {
 			a, _ := playbackApp(t)
 			a.settings.MCPControl = true
+			a.settings.MCPLibraryPlaylistAccess = true
 			queue := tracks("earlier", "current", "next")
 			a.playFrom(queue[1], queue, 1, youtube.UpNextOptions{}, "test")
 			a.player.Pause()
