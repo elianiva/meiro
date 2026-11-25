@@ -31,33 +31,73 @@ func (c *Client) CheckPrivatePlaylistOwner(ctx context.Context, id string) error
 // Edit access alone is insufficient. The delete command is owner-only and must
 // point at the same playlist as the edit header. Privacy must be explicit.
 func privatePlaylistOwner(root any, id string) bool {
-	header, _ := nestedObject(root, "header")
-	editable, _ := nestedObject(header, "musicEditablePlaylistDetailHeaderRenderer")
+	editable := editablePlaylistHeader(root)
 	edit, _ := nestedObject(editable.get("editHeader"), "musicPlaylistEditHeaderRenderer")
 	editID, _ := edit.get("playlistId").(string)
-	detail, _ := nestedObject(editable.get("header"), "musicDetailHeaderRenderer")
-	if detail == nil {
-		detail, _ = nestedObject(editable.get("header"), "musicResponsiveHeaderRenderer")
-	}
 	owner, present := editable.get("isOwner").(bool)
 	if id == "" || strings.TrimPrefix(editID, browsePlaylistPrefix) != id || edit.get("privacy") != playlistPrivacy || (present && !owner) ||
 		rendererBool(editable.get("isCollaborator")) || rendererBool(edit.get("isCollaborator")) {
 		return false
 	}
-	menu, _ := nestedObject(detail.get("menu"), "menuRenderer")
-	items, _ := menu.get("items").([]any)
 	ownerCommands := 0
-	for _, item := range items {
-		service, _ := nestedObject(item, "menuServiceItemRenderer")
-		for _, del := range findRenderers(service.get("serviceEndpoint"), "deletePlaylistEndpoint") {
-			deleteID, _ := del.get("playlistId").(string)
-			if strings.TrimPrefix(deleteID, browsePlaylistPrefix) != id {
-				return false
-			}
-			ownerCommands++
+	for _, del := range findRenderers(playlistHeaderMenus(editable), "deletePlaylistEndpoint") {
+		deleteID, _ := del.get("playlistId").(string)
+		if strings.TrimPrefix(deleteID, browsePlaylistPrefix) != id {
+			return false
 		}
+		ownerCommands++
 	}
 	return ownerCommands == 1
+}
+
+// editablePlaylistHeader finds the owner's header. Older responses put it in
+// the page header. Current responses put it first in the first tab.
+func editablePlaylistHeader(root any) *jsonObject {
+	header, _ := nestedObject(root, "header")
+	if editable, ok := nestedObject(header, "musicEditablePlaylistDetailHeaderRenderer"); ok {
+		return editable
+	}
+	object, _ := root.(*jsonObject)
+	columns, _ := nestedObject(object.get("contents"), "twoColumnBrowseResultsRenderer")
+	tabs, _ := columns.get("tabs").([]any)
+	if len(tabs) == 0 {
+		return nil
+	}
+	tab, _ := nestedObject(tabs[0], "tabRenderer")
+	list, _ := nestedObject(tab.get("content"), "sectionListRenderer")
+	sections, _ := list.get("contents").([]any)
+	if len(sections) == 0 {
+		return nil
+	}
+	editable, _ := nestedObject(sections[0], "musicEditablePlaylistDetailHeaderRenderer")
+	return editable
+}
+
+// playlistHeaderDetail returns the visible header inside the editable header.
+func playlistHeaderDetail(editable *jsonObject) *jsonObject {
+	for _, name := range []string{"musicDetailHeaderRenderer", "musicResponsiveHeaderRenderer"} {
+		if detail, ok := nestedObject(editable.get("header"), name); ok {
+			return detail
+		}
+	}
+	return nil
+}
+
+// playlistHeaderMenus returns the header's own menus: the older menu field
+// and the menus in the current button row. Track rows are not included.
+func playlistHeaderMenus(editable *jsonObject) []any {
+	detail := playlistHeaderDetail(editable)
+	menus := []any{}
+	if menu, ok := nestedObject(detail.get("menu"), "menuRenderer"); ok {
+		menus = append(menus, menu.get("items"))
+	}
+	buttons, _ := detail.get("buttons").([]any)
+	for _, button := range buttons {
+		if menu, ok := nestedObject(button, "menuRenderer"); ok {
+			menus = append(menus, menu.get("items"))
+		}
+	}
+	return menus
 }
 
 // CollectionSaveState reads the collection's own header toggle. Conflicting
@@ -229,14 +269,7 @@ func (c *Client) CollectionTrackPage(ctx context.Context, id, token string, albu
 func collectionTrackPage(root any, album, more bool) *BrowseResult {
 	title, _ := pageHeading(root)
 	if title == "" && !album {
-		header, _ := nestedObject(root, "header")
-		editable, _ := nestedObject(header, "musicEditablePlaylistDetailHeaderRenderer")
-		for _, name := range []string{"musicDetailHeaderRenderer", "musicResponsiveHeaderRenderer"} {
-			detail, _ := nestedObject(editable.get("header"), name)
-			if title = rendererText(detail.get("title")); title != "" {
-				break
-			}
-		}
+		title = rendererText(playlistHeaderDetail(editablePlaylistHeader(root)).get("title"))
 	}
 	page := &BrowseResult{Title: title}
 	object, _ := root.(*jsonObject)
