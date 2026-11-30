@@ -13,19 +13,21 @@ var (
 	ErrPrivatePlaylistOwner   = errors.New("the active channel must own the playlist and its privacy must be PRIVATE")
 )
 
-// CheckPrivatePlaylistOwner checks a fresh, signed-in browse of the destination.
-func (c *Client) CheckPrivatePlaylistOwner(ctx context.Context, id string) error {
+// PrivatePlaylistPage checks a fresh, signed-in browse of the destination and
+// returns its first track page, so a caller can avoid adding tracks twice.
+func (c *Client) PrivatePlaylistPage(ctx context.Context, id string) (*BrowseResult, error) {
 	if c.cookieAuth == nil {
-		return ErrPrivatePlaylistOwner
+		return nil, ErrPrivatePlaylistOwner
 	}
 	raw, err := c.execute(ctx, "browse", map[string]any{"browseId": browsePlaylistPrefix + id})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !privatePlaylistOwner(decodeResponse(raw), id) {
-		return ErrPrivatePlaylistOwner
+	root := decodeResponse(raw)
+	if !privatePlaylistOwner(root, id) {
+		return nil, ErrPrivatePlaylistOwner
 	}
-	return nil
+	return collectionTrackPage(root, false, false), nil
 }
 
 // Edit access alone is insufficient. The delete command is owner-only and must

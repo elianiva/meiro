@@ -22,6 +22,9 @@ const (
 	mcpLibraryTimeout = 20 * time.Second
 	mcpCursorTTL      = 2 * time.Minute
 	mcpCursorLimit    = 8
+	// playlist_add reads the destination before writing, to skip tracks the
+	// playlist already holds. This bounds that read.
+	mcpPlaylistScanPages = 10
 )
 
 var (
@@ -414,20 +417,65 @@ func (a *app) runMCPLibrary(op *mcpLibraryOp) mcpLibraryResult {
 		}
 		return mcpLibraryResult{createdID: id, value: map[string]any{"playlist_id": id, "title": in.Title, "privacy": "PRIVATE", "submitted_count": len(in.Videos)}}
 	case "playlist_add":
-		if err := client.CheckPrivatePlaylistOwner(ctx, in.PlaylistID); err != nil {
+		// YouTube Music ignores the dedupe flag on the batch edit endpoint, so
+		// tracks the playlist already holds are removed before the one write.
+		page, err := client.PrivatePlaylistPage(ctx, in.PlaylistID)
+		if err != nil {
 			return mcpLibraryResult{err: err}
+		}
+		missing := mcpPlaylistMissing(page, in.Videos)
+		for read := 1; page.ContinuationToken != "" && len(missing) > 0 && read < mcpPlaylistScanPages; read++ {
+			page, err = client.CollectionTrackPage(ctx, in.PlaylistID, page.ContinuationToken, false)
+			if err != nil {
+				return mcpLibraryResult{err: err}
+			}
+			missing = mcpPlaylistMissing(page, missing)
+		}
+		skipped := len(in.Videos) - len(missing)
+		zero, count := 0, skipped
+		if len(missing) == 0 {
+			// Every requested track is already in the playlist. No write is
+			// sent and none is needed.
+			return mcpLibraryResult{value: map[string]any{
+				"playlist_id": in.PlaylistID, "submitted_count": len(in.Videos),
+				"added_count": &zero, "skipped_duplicates": &count,
+			}}
 		}
 		if err := a.authorizeMCPLibrary(op, "playlist:"+in.PlaylistID, true); err != nil {
 			return mcpLibraryResult{err: err}
 		}
-		counts, err := client.AddPlaylistBatch(ctx, in.PlaylistID, in.Videos)
-		return mcpLibraryResult{err: err, value: map[string]any{
-			"playlist_id": in.PlaylistID, "submitted_count": len(in.Videos),
-			"added_count": counts.Added, "skipped_duplicates": counts.Duplicates,
-		}}
+		counts, err := client.AddPlaylistBatch(ctx, in.PlaylistID, missing)
+		value := map[string]any{
+			"playlist_id": in.PlaylistID, "submitted_count": len(in.Videos), "added_count": counts.Added,
+		}
+		if counts.Duplicates == nil {
+			value["skipped_duplicates"] = (*int)(nil)
+		} else {
+			count = skipped + *counts.Duplicates
+			value["skipped_duplicates"] = &count
+		}
+		return mcpLibraryResult{err: err, value: value}
 	default:
 		return a.runMCPLibrarySave(op)
 	}
+}
+
+// mcpPlaylistMissing returns the wanted videos that the page does not hold.
+func mcpPlaylistMissing(page *youtube.BrowseResult, wanted []string) []string {
+	if len(wanted) == 0 {
+		return nil
+	}
+	present := make(map[string]bool, len(page.Items))
+	for _, item := range page.Items {
+		present[item.VideoID] = true
+	}
+	missing := make([]string, 0, len(wanted))
+	for _, video := range wanted {
+		if !present[video] {
+			missing = append(missing, video)
+		}
+	}
+	return missing
 }
 
 func (a *app) runMCPLibrarySave(op *mcpLibraryOp) mcpLibraryResult {

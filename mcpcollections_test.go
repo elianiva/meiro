@@ -158,6 +158,81 @@ func TestMCPPlaylistCreatePrivate(t *testing.T) {
 	}
 }
 
+// mcpOwnerShelfPage builds an owned private playlist page whose track shelf
+// holds the given video IDs and an optional continuation token.
+func mcpOwnerShelfPage(videos []string, token string) string {
+	rows := make([]string, len(videos))
+	for i, id := range videos {
+		rows[i] = fmt.Sprintf(`{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":%q},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Track %d"}]}}}]}}`, id, i)
+	}
+	continuation := ""
+	if token != "" {
+		continuation = fmt.Sprintf(`,{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":%q}}}}`, token)
+	}
+	page := mcpOwnerHeader("PRIVATE", "PLexample", "PLexample", false)
+	return page[:len(page)-1] + `,"contents":{"twoColumnBrowseResultsRenderer":{"secondaryContents":{"sectionListRenderer":{"contents":[{"musicPlaylistShelfRenderer":{"contents":[` +
+		strings.Join(rows, ",") + continuation + `]}}]}}}}}`
+}
+
+func TestMCPPlaylistAddSkipsTracksAlreadyInPlaylist(t *testing.T) {
+	for _, test := range []struct {
+		name                   string
+		first, second          []string
+		token                  string
+		browses, writes        int
+		added, skipped, middle int
+	}{
+		{"mixed on the first page", []string{"aaaaaaaaaaa"}, nil, "", 1, 1, 1, 1, 1},
+		{"all already present", []string{"aaaaaaaaaaa", "bbbbbbbbbbb"}, nil, "", 1, 0, 0, 2, 2},
+		{"found on the second page", []string{"ccccccccccc"}, []string{"aaaaaaaaaaa", "bbbbbbbbbbb"}, "cont", 2, 0, 0, 2, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			browses, writes := 0, 0
+			var sent []string
+			a := mcpLibraryApp(t, func(r *http.Request, body map[string]any) *http.Response {
+				if strings.HasSuffix(r.URL.Path, "/browse") {
+					browses++
+					if body["browseId"] != nil {
+						return mcpLibraryResponse(mcpOwnerShelfPage(test.first, test.token))
+					}
+					rows := make([]string, len(test.second))
+					for i, id := range test.second {
+						rows[i] = fmt.Sprintf(`{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":%q}}}`, id)
+					}
+					return mcpLibraryResponse(`{"continuationContents":{"musicPlaylistShelfContinuation":{"contents":[` + strings.Join(rows, ",") + `]}}}`)
+				}
+				writes++
+				actions, _ := body["actions"].([]any)
+				for _, item := range actions {
+					action, _ := item.(map[string]any)
+					sent = append(sent, action["addedVideoId"].(string))
+				}
+				results := make([]string, len(sent))
+				for i, id := range sent {
+					results[i] = fmt.Sprintf(`{"playlistEditVideoAddedResultData":{"videoId":%q}}`, id)
+				}
+				return mcpLibraryResponse(`{"status":"STATUS_SUCCEEDED","playlistEditResults":[` + strings.Join(results, ",") + `]}`)
+			})
+			result, err := mcpLibraryCall(t, a, "playlist_add", `{"playlist_id":"PLexample","video_ids":["aaaaaaaaaaa","bbbbbbbbbbb"]}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if browses != test.browses || writes != test.writes {
+				t.Fatalf("%d browses and %d writes", browses, writes)
+			}
+			if test.writes == 1 && fmt.Sprint(sent) != "[bbbbbbbbbbb]" {
+				t.Errorf("sent %v", sent)
+			}
+			if *result["added_count"].(*int) != test.added || *result["skipped_duplicates"].(*int) != test.skipped {
+				t.Errorf("counts = %v", result)
+			}
+			if result["submitted_count"] != 2 {
+				t.Errorf("submitted_count = %v", result["submitted_count"])
+			}
+		})
+	}
+}
+
 func TestMCPPlaylistBatch(t *testing.T) {
 	var diagnostics bytes.Buffer
 	previous := log.Writer()
