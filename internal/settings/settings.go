@@ -69,6 +69,7 @@ type Settings struct {
 	UsagePingDetails   bool              `json:"usagePingDetails,omitempty"`
 	UsagePingSent      bool              `json:"usagePingSent,omitempty"`
 	CrashReports       bool              `json:"crashReports,omitempty"`
+	TogetherServer     string            `json:"togetherServer,omitempty"`
 }
 
 // BlockedArtist is an artist whose songs Meiro does not play. The name is only
@@ -93,9 +94,12 @@ const (
 func Defaults() Settings {
 	return Settings{
 		Seed: "#6750a4", Mode: "system", Volume: 70, AutoPlay: true, CacheSongs: audio.DefaultLimit, NotifyTrack: runtime.GOOS != "darwin", ShowTray: runtime.GOOS != "darwin", TrayMark: TrayMarkWordmark,
-		Zoom: DefaultZoom, ShowNotch: true, CrossfadeSeconds: DefaultCrossfade, WavyProgress: true,
+		Zoom: DefaultZoom, ShowNotch: true, CrossfadeSeconds: DefaultCrossfade, WavyProgress: true, TogetherServer: DefaultTogetherServer,
 	}
 }
+
+// DefaultTogetherServer runs the listen-together rooms; together/ deploys it.
+const DefaultTogetherServer = "https://meiro-together.elianiva.com"
 
 const (
 	MinCrossfade     = 1

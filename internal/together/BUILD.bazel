@@ -1,0 +1,16 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "together",
+    srcs = ["together.go"],
+    importpath = "github.com/elianiva/meiro/internal/together",
+    visibility = ["//:__subpackages__"],
+    deps = ["@org_golang_x_net//websocket"],
+)
+
+go_test(
+    name = "together_test",
+    srcs = ["together_test.go"],
+    embed = [":together"],
+    deps = ["@org_golang_x_net//websocket"],
+)

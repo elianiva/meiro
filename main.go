@@ -207,6 +207,7 @@ func (a *app) setup() {
 		a.account.signIn.err = err.Error()
 	}
 	a.cacheSongsText = strconv.Itoa(a.settings.CacheSongs)
+	a.together.serverText = a.settings.TogetherServer
 	a.volume = a.settings.Volume
 	a.player.SetVolume(playbackVolume(a.volume, 0, false, a.settings.LogVolume))
 	a.loadEQ()
@@ -262,6 +263,7 @@ func (a *app) shutdown() {
 	a.shutdownOnce.Do(func() {
 		a.stopTicking()
 		a.closeMCP()
+		a.leaveRoom()
 		a.aiCheck.stop()
 		a.notificationArtwork.stop()
 		a.finishEpisodeProgress(true)
