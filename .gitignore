@@ -18,3 +18,8 @@ mygo_windows_*.syso
 website/.wrangler/
 
 website/node_modules/
+
+# The listen-together worker.
+together/node_modules/
+together/.alchemy/
+together/.env

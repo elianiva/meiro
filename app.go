@@ -124,6 +124,7 @@ type app struct {
 
 	playback
 	aiFilter   aiFilterState
+	together   togetherState
 	nowPlaying nowPlayingState
 	notch      notchState
 

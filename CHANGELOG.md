@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Listen together.** In Settings → Listen together, create a room and share its 6-character code. Friends who join with the code hear the same song at the same moment: Meiro follows the host's track, pauses and seeks, and their Up next shows the host's queue in place of their own. Rooms run on meiro-together.elianiva.com, or on a server you host yourself on Cloudflare; see `together/README.md`.
+
 ## [0.8.4] - 2026-11-26
 
 ### Added

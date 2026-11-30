@@ -209,6 +209,9 @@ func (a *app) applyReloadedSettings(previous settings.Settings) {
 	if s.OpenAtLogin != previous.OpenAtLogin {
 		a.desktop.setOpenAtLogin(s.OpenAtLogin)
 	}
+	if s.TogetherServer != previous.TogetherServer {
+		a.together.serverText = s.TogetherServer
+	}
 	if s.CacheSongs != previous.CacheSongs {
 		a.cacheSongsText = strconv.Itoa(s.CacheSongs)
 		if cache := a.currentAudioCache(); cache != nil {
