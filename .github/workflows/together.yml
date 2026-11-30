@@ -1,0 +1,112 @@
+# Checks the listen-together server in together/ and deploys it to
+# meiro-together.elianiva.com. Each check runs as its own job, so they start
+# together and the run ends with the slowest one. Only a push to master
+# deploys, and only after every check passes.
+name: together
+
+on:
+  push:
+    branches: [master]
+    paths: ["together/**", ".github/workflows/together.yml"]
+  pull_request:
+    paths: ["together/**", ".github/workflows/together.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: together-${{ github.ref }}
+  # Never cancel a production deploy halfway through.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: together
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: together/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: together/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: together/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: together/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: together/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: together/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  deploy:
+    needs: [check, typecheck, test]
+    # A deploy writes to production with the Cloudflare token, so only the
+    # repository owner may start it, by a push to master or by hand. A fork
+    # carries this file but not the owner, so it refuses there too.
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/master' &&
+      github.repository_owner == 'elianiva' &&
+      github.actor == 'elianiva' &&
+      github.triggering_actor == 'elianiva'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://meiro-together.elianiva.com
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # The stack reads the domain from here, so a self-hosted deploy never
+      # tries to claim this one.
+      TOGETHER_DOMAIN: meiro-together.elianiva.com
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: together/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: together/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec alchemy deploy --stage prod --yes
+      # The app's default server must answer once the deploy finishes.
+      - name: Check the server answers
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors https://meiro-together.elianiva.com/
