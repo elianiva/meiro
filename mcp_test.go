@@ -417,7 +417,6 @@ func TestMCPSuccessResultsMatchSchemas(t *testing.T) {
 			signed := signedInApp(t)
 			a.account.session = signed.account.session
 			a.settings.MCPControl = true
-			a.settings.MCPLibraryPlaylistAccess = true
 			queue := tracks("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
 			if tool.Name == "queue_add" {
 				if result, err := a.mcpCall(t.Context(), tool.Name, json.RawMessage(tests[tool.Name])); err != nil ||
@@ -600,7 +599,6 @@ func TestMCPPlaybackActions(t *testing.T) {
 		t.Run(fmt.Sprintf("%s/%s", test.action, test.position), func(t *testing.T) {
 			a, _ := playbackApp(t)
 			a.settings.MCPControl = true
-			a.settings.MCPLibraryPlaylistAccess = true
 			queue := tracks("earlier", "current", "next")
 			a.playFrom(queue[1], queue, 1, youtube.UpNextOptions{}, "test")
 			a.player.Pause()

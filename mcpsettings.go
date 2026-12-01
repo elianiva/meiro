@@ -37,7 +37,7 @@ func (launch mcpLaunch) config() string {
 func (launch mcpLaunch) setupPrompt() string {
 	return fmt.Sprintf(`Connect my running Meiro desktop app to this client as a local stdio MCP server named meiro.
 
-Meiro must be open with Settings > Desktop > AI control switched on. If I need to open Meiro, turn it on, or approve the server in this client, ask me to do it.
+Meiro must be open with Settings > Desktop > AI control switched on. When signed in, AI control also allows library and playlist tools. Ask me before changing my library or playlists. If I need to open Meiro, turn it on, or approve the server in this client, ask me to do it.
 
 Use this client's standard way to add a local stdio MCP server. In Claude Code, use user scope. Adapt the config below to this client's format. Preserve the command and argument array exactly.
 
@@ -49,7 +49,7 @@ Add or update only the meiro entry. If you cannot change the config, show me wha
 func (a *app) mcpSetting(c *ui.Context) {
 	ui.Column(c.Key("ai-control")).Gap(8).Children(func() {
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Padding(8, 0).Children(func() {
-			settingLabel(c, "AI control", "Allow local MCP clients to search, control playback, edit the queue and rate tracks.").Grow(1)
+			settingLabel(c, "AI control", "Allow local MCP clients to search, control playback, and edit the queue. When you sign in, clients can rate tracks, read private playlists and saved albums, create private playlists, add tracks, and save collections. Your AI service may receive these details.").Grow(1)
 			on := a.settings.MCPControl
 			if m3.Switch(c, &on, "Allow AI control").Changed() {
 				a.settings.MCPControl = on
@@ -59,15 +59,6 @@ func (a *app) mcpSetting(c *ui.Context) {
 			}
 		})
 		if a.settings.MCPControl {
-			ui.Row(c.Key("ai-library")).Gap(16).AlignItems(ui.Center).Padding(8, 0).Children(func() {
-				const label = "Allow library and playlist access"
-				settingLabel(c, label, "Connected AI clients can read private playlists and saved albums, create private playlists, add tracks, and save items to your library. Your AI service may receive these details.").Grow(1)
-				if m3.Switch(c, &a.settings.MCPLibraryPlaylistAccess, "Enable library and playlist access").Changed() {
-					a.bindMCPLibraryChannel()
-					a.mcpLibrarySettingsChanged()
-					a.saveSettings()
-				}
-			})
 			a.mcpStatus(c)
 			a.mcpSetup(c)
 		}

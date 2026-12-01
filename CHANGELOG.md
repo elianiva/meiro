@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Manage your library with AI control.** Opt in to let local AI clients read library playlists and saved albums, create private playlists, add tracks to private playlists you own, and save collections.
+- **Manage your library with AI control.** With AI control on, signed-in users can let local AI clients read library playlists and saved albums, create private playlists, add tracks to private playlists you own, and save collections.
 
 ### Changed
 

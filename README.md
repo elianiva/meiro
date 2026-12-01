@@ -330,11 +330,9 @@ Track results include a `rating` of `like`, `dislike`, `none`, or `unknown`.
 `unknown` means Meiro has no rating information. Check `now_playing` or
 `queue_list` before calling `like`.
 
-To use the library and playlist tools, sign in to YouTube Music and turn on
-**Settings → Desktop → AI control → Allow library and playlist access**.
-This option starts off. Your AI service may receive playlist and album details.
-Existing playback and queue tools can already show tracks from a private playlist
-when the signed-in account can play it.
+With **AI control** on, sign in to YouTube Music to use the library and playlist
+tools. If AI control is already on when you upgrade, these tools become available
+as soon as you are signed in. Your AI service may receive playlist and album details.
 
 - `library_list` lists playlists and saved albums. `collection_tracks` reads a
   playlist or album in order. Both tools return up to 50 items per page. Use
@@ -346,9 +344,10 @@ when the signed-in account can play it.
   as it is. Ask for writes explicitly and check the target and item count.
   After an uncertain result, check the collection in Meiro before retrying.
 
-Meiro clears library access when you sign out, change account or channel, or
-your session expires. Turn the option off to revoke access. A write already
-sent to YouTube Music may still take effect.
+Turn off AI control to revoke MCP access. Meiro cancels library requests when
+you sign out, change account or channel, or your session expires. New requests
+use the active signed-in channel. A write already sent to YouTube Music may
+still take effect.
 
 If your client cannot connect, check that Meiro shows **Listening**. Copy the
 setup prompt again if Meiro moved. The stdio server runs the copied executable

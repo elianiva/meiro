@@ -57,7 +57,7 @@ func setMCPLibraryTransport(t *testing.T, a *app, route func(*http.Request, map[
 func mcpLibraryApp(t *testing.T, route func(*http.Request, map[string]any) *http.Response) *app {
 	t.Helper()
 	a := signedInApp(t)
-	a.settings.MCPControl, a.settings.MCPLibraryPlaylistAccess = true, true
+	a.settings.MCPControl = true
 	setMCPLibraryTransport(t, a, route)
 	return a
 }
@@ -329,6 +329,38 @@ func TestMCPPlaylistBatch(t *testing.T) {
 	}
 }
 
+func TestMCPLibraryLongThrottleRecovery(t *testing.T) {
+	calls := 0
+	a := mcpLibraryApp(t, func(_ *http.Request, _ map[string]any) *http.Response {
+		calls++
+		response := mcpLibraryResponse("{}")
+		if calls == 1 {
+			response.StatusCode = http.StatusTooManyRequests
+			response.Header.Set("Retry-After", "301")
+		}
+		return response
+	})
+	t.Cleanup(a.closeMCP)
+	if _, err := mcpLibraryCall(t, a, "library_list", "{}"); err == nil || !strings.Contains(err.Error(), "turn AI control off and on") {
+		t.Fatalf("long throttle did not explain how to resume: %v", err)
+	}
+	a.reloadSettings([]byte(`{"mcpControl":false}`))
+	a.reloadSettings([]byte(`{"mcpControl":true}`))
+	if _, err := mcpLibraryCall(t, a, "library_list", "{}"); err == nil || !strings.Contains(err.Error(), "wait") || calls != 1 {
+		t.Fatalf("toggling early bypassed the pause: %v, %d requests", err, calls)
+	}
+	a.mcpLibrary.pauseUntil = time.Now().Add(-time.Second)
+	a.mcpLibrary.limits[0] = mcpcontrol.Limiter{} // The read budget also expires during the simulated wait.
+	if _, err := mcpLibraryCall(t, a, "library_list", "{}"); !errors.Is(err, errMCPLibraryReenable) || calls != 1 {
+		t.Fatalf("library resumed before AI control was toggled: %v, %d requests", err, calls)
+	}
+	a.reloadSettings([]byte(`{"mcpControl":false}`))
+	a.reloadSettings([]byte(`{"mcpControl":true}`))
+	if _, err := mcpLibraryCall(t, a, "library_list", "{}"); err != nil || calls != 2 {
+		t.Fatalf("library did not resume after toggling: %v, %d requests", err, calls)
+	}
+}
+
 func TestMCPRejectPlaylistWithoutPrivateOwnership(t *testing.T) {
 	for _, header := range []string{
 		mcpOwnerHeader("PUBLIC", "PLexample", "PLexample", false),
@@ -401,31 +433,37 @@ func TestMCPLibrarySave(t *testing.T) {
 }
 
 func TestMCPLibrarySettings(t *testing.T) {
-	const label = "Allow library and playlist access"
-	a := signedInApp(t)
+	a := mcpLibraryApp(t, func(_ *http.Request, _ map[string]any) *http.Response {
+		return mcpLibraryResponse("{}")
+	})
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 	t.Cleanup(a.saver.Wait)
+	a.reloadSettings([]byte(`{"mcpControl":false,"mcpLibraryPlaylistAccess":true}`))
+	if _, err := mcpLibraryCall(t, a, "library_list", "{}"); !errors.Is(err, errMCPDisabled) {
+		t.Fatalf("disabled profile allowed library access: %v", err)
+	}
+	a.reloadSettings([]byte(`{"mcpControl":true}`))
+	if _, err := mcpLibraryCall(t, a, "library_list", "{}"); err != nil {
+		t.Fatalf("existing enabled profile could not use library access: %v", err)
+	}
 	a.router.Push("/settings")
 	tester := ui.NewTester(a.view, 1200, 1200)
 	if err := tester.Click("Search settings"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Type("mcp")
-	if strings.Contains(strings.Join(tester.Texts(), "\n"), label) || a.settings.MCPLibraryPlaylistAccess {
-		t.Fatal("child access should default off and be hidden")
+	if tester.HasText("Allow library and playlist access") {
+		t.Fatal("settings still show a separate library switch")
 	}
-	a.settings.MCPControl = true
-	tester.Advance(time.Second)
-	if err := tester.Click("Enable library and playlist access"); err != nil || !a.settings.MCPLibraryPlaylistAccess {
-		t.Fatalf("cannot enable library access: %v", err)
+	if err := tester.Click("Allow AI control"); err != nil || a.settings.MCPControl {
+		t.Fatalf("cannot turn off AI control: %v", err)
+	}
+	if _, err := mcpLibraryCall(t, a, "library_list", "{}"); !errors.Is(err, errMCPDisabled) {
+		t.Fatalf("turning off AI control did not revoke library access: %v", err)
 	}
 	a.saver.Wait()
-	if saved := settings.Load(a.saver.Path); !saved.MCPLibraryPlaylistAccess {
-		t.Fatal("library consent not persisted")
-	}
-	a.reloadSettings([]byte(`{"mcpControl":true}`))
-	if a.settings.MCPLibraryPlaylistAccess {
-		t.Fatal("old settings granted library access")
+	if saved := settings.Load(a.saver.Path); saved.MCPControl {
+		t.Fatal("AI control setting was not persisted")
 	}
 }
 
@@ -579,12 +617,15 @@ func TestMCPLibraryScanFailsWhenTokensRunOut(t *testing.T) {
 func TestMCPLibraryAccessChanges(t *testing.T) {
 	for _, phase := range []string{"before", "preflight", "post"} {
 		for _, change := range []string{"revoke", "sign out", "channel"} {
+			if phase == "before" && change == "channel" {
+				continue
+			}
 			t.Run(phase+"/"+change, func(t *testing.T) {
 				var a *app
 				update := func() {
 					switch change {
 					case "revoke":
-						a.reloadSettings([]byte(`{"mcpControl":true}`))
+						a.reloadSettings([]byte(`{"mcpControl":false}`))
 					case "sign out":
 						a.signOut()
 					case "channel":
@@ -620,12 +661,12 @@ func TestMCPLibraryAccessChanges(t *testing.T) {
 					phase == "post" && !errors.Is(err, errMCPLibraryUnknown) {
 					t.Fatalf("unexpected cancellation result %v", err)
 				}
-				if _, err := mcpLibraryCall(t, a, "playlist_add", args); err == nil {
-					t.Fatal("access remained enabled")
-				}
 				want := map[string][2]int{"before": {0, 0}, "preflight": {1, 0}, "post": {1, 1}}[phase]
-				if browses != want[0] || writes != want[1] || a.settings.MCPLibraryPlaylistAccess {
-					t.Fatalf("browses %d, writes %d, access %v", browses, writes, a.settings.MCPLibraryPlaylistAccess)
+				if browses != want[0] || writes != want[1] {
+					t.Fatalf("browses %d, writes %d", browses, writes)
+				}
+				if _, err := mcpLibraryCall(t, a, "library_list", "{}"); (err == nil) != (change == "channel") {
+					t.Fatalf("unexpected library access after %s: %v", change, err)
 				}
 			})
 		}
@@ -705,11 +746,11 @@ func TestMCPLibrarySessionRecheck(t *testing.T) {
 				t.Fatalf("unexpected rejected read: %v", err)
 			}
 			if renew {
-				if checks != 2 || imports != 1 || a.account.session == nil || a.account.session == before || !a.settings.MCPLibraryPlaylistAccess {
-					t.Fatal("same-account renewal should replace the session and preserve consent")
+				if checks != 2 || imports != 1 || a.account.session == nil || a.account.session == before || !a.settings.MCPControl {
+					t.Fatal("same-account renewal should replace the session and preserve AI control")
 				}
-			} else if checks != 1 || a.account.session != nil || a.account.expired == "" || a.settings.MCPLibraryPlaylistAccess {
-				t.Fatal("confirmed expiry should clear the session and consent")
+			} else if checks != 1 || a.account.session != nil || a.account.expired == "" || !a.settings.MCPControl {
+				t.Fatal("confirmed expiry should clear the session and preserve AI control")
 			}
 		})
 	}

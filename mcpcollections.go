@@ -31,8 +31,7 @@ var (
 	mcpAlbumID             = regexp.MustCompile(`^MPR[A-Za-z0-9_-]{1,197}$`)
 	mcpPlaylistID          = regexp.MustCompile(`^(VL)?PL[A-Za-z0-9_-]+$`)
 	mcpAlbumAudioID        = regexp.MustCompile(`^OLAK5uy_[A-Za-z0-9_-]{1,192}$`)
-	errMCPLibraryAccess    = errors.New("enable Settings > Desktop > Allow library and playlist access")
-	errMCPLibraryReenable  = errors.New("YouTube Music paused library requests. Turn library and playlist access off and on to resume")
+	errMCPLibraryReenable  = errors.New("YouTube Music paused library requests. Turn AI control off and on to resume")
 	errMCPLibrarySession   = errors.New("sign in to YouTube Music with an active channel to use library and playlist tools")
 	errMCPLibraryStale     = errors.New("library access or the active session changed. Read again after access is restored")
 	errMCPLibraryScanLimit = errors.New("collection scan exceeded 100 pages or 5000 rows")
@@ -152,25 +151,10 @@ func (op *mcpLibraryOp) mayHaveWritten() bool {
 	}
 }
 
-func (a *app) clearMCPLibraryConsent() {
-	if a.settings.MCPLibraryPlaylistAccess {
-		a.settings.MCPLibraryPlaylistAccess = false
-		a.bindMCPLibraryChannel()
-		a.saveSettings()
-	}
-}
-
-func (a *app) bindMCPLibraryChannel() {
-	a.settings.MCPLibraryChannelID = ""
-	if a.settings.MCPLibraryPlaylistAccess && a.account.session != nil {
-		a.settings.MCPLibraryChannelID = a.account.session.details.ChannelID
-	}
-}
-
 func (a *app) mcpLibrarySettingsChanged() {
 	a.cancelMCPLibrary()
 	state := &a.mcpLibrary
-	if a.settings.MCPControl && a.settings.MCPLibraryPlaylistAccess && !time.Now().Before(state.pauseUntil) {
+	if a.settings.MCPControl && !time.Now().Before(state.pauseUntil) {
 		state.reenable = false
 	}
 }
@@ -195,8 +179,6 @@ func (a *app) mcpLibraryAccess() error {
 	switch {
 	case !a.settings.MCPControl:
 		return errMCPDisabled
-	case !a.settings.MCPLibraryPlaylistAccess:
-		return errMCPLibraryAccess
 	case a.account.session == nil || a.account.switching.busy():
 		return errMCPLibrarySession
 	default:
@@ -346,7 +328,7 @@ func (state *mcpLibraryState) charge(now time.Time, name string) error {
 func mcpLibraryWait(wait time.Duration, reenable bool) error {
 	message := fmt.Sprintf("wait %d seconds before another library or playlist request", (wait-1)/time.Second+1)
 	if reenable {
-		message += ", then turn library and playlist access off and on"
+		message += ", then turn AI control off and on"
 	}
 	return mcpLibraryDelay(message)
 }

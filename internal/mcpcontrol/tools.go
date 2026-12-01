@@ -95,7 +95,7 @@ var (
 )
 
 const (
-	libraryAccess = " Requires sign-in and Allow library and playlist access."
+	libraryAccess = " Requires sign-in and AI control."
 	libraryWrite  = " Get an explicit user request before writing. Show the target and item count before proceeding."
 )
 

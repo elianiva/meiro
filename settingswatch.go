@@ -153,7 +153,6 @@ func (a *app) reloadSettings(data []byte) {
 		return
 	}
 	next.Channel = a.settings.Channel
-	next.MCPLibraryChannelID = a.settings.MCPLibraryChannelID
 	next.SignInSource = a.settings.SignInSource
 	next.LastFMUser = a.settings.LastFMUser
 	next.LastFMPaused = a.settings.LastFMPaused
@@ -169,14 +168,8 @@ func (a *app) reloadSettings(data []byte) {
 
 func (a *app) applyReloadedSettings(previous settings.Settings) {
 	s := &a.settings
-	if s.MCPLibraryPlaylistAccess != previous.MCPLibraryPlaylistAccess {
-		a.bindMCPLibraryChannel()
-		a.saveSettings()
-	}
-	if s.MCPLibraryPlaylistAccess != previous.MCPLibraryPlaylistAccess || s.MCPControl != previous.MCPControl {
-		a.mcpLibrarySettingsChanged()
-	}
 	if s.MCPControl != previous.MCPControl {
+		a.mcpLibrarySettingsChanged()
 		a.syncMCP()
 	}
 	if s.Volume != previous.Volume || s.LogVolume != previous.LogVolume {

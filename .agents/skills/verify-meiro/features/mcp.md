@@ -20,8 +20,9 @@ boundary, stopped seek error, and queue clear confirmation. Turn AI control off
 during a call and verify that the connection closes. Turn it back on and call a
 tool with the same bridge. Verify each queue page after restoring playback.
 
-Check that **Allow library and playlist access** starts off. Sign in on the fake
-transport and enable it. Read library and track pages using the returned cursors.
+Check that AI control starts off. Load an existing profile with AI control on
+and sign in on the fake transport. Read library and track pages using the
+returned cursors.
 Create a private playlist with explicit video IDs. Verify the single batch edit,
 private owner check, and library save read-back. Revoke access during preflight
 and check that no write occurs. Revoke during a sent write and check that the
