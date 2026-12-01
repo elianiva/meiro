@@ -42,6 +42,7 @@ func (a *app) syncMCP() {
 }
 
 func (a *app) closeMCP() {
+	a.cancelMCPLibrary()
 	if a.mcp != nil {
 		server := a.mcp
 		a.mcp = nil
@@ -221,6 +222,10 @@ func onMCPThread[T any](ctx context.Context, a *app, execute func() T) (T, error
 }
 
 func (a *app) mcpCall(ctx context.Context, name string, raw json.RawMessage) (any, error) {
+	switch name {
+	case "library_list", "collection_tracks", "playlist_create", "playlist_add", "library_save":
+		return a.callMCPLibrary(ctx, name, raw)
+	}
 	response, err := onMCPThread(ctx, a, func() mcpReply {
 		if !a.settings.MCPControl {
 			return mcpReply{err: errMCPDisabled}

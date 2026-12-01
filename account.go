@@ -217,6 +217,7 @@ func (a *app) useSession(s *session, from sessionSource) {
 	a.stopAccountWork()
 	first := a.account.session == nil
 	if a.account.session != s {
+		a.cancelMCPLibrary()
 		a.finishEpisodeProgress(false)
 	}
 	a.account.session = s
@@ -244,6 +245,7 @@ func (a *app) useSession(s *session, from sessionSource) {
 
 func (a *app) endSession(reason string) {
 	a.stopAccountWork()
+	a.cancelMCPLibrary()
 	had := a.account.session != nil
 	a.finishEpisodeProgress(false)
 	a.account.session = nil
@@ -335,7 +337,8 @@ func (a *app) checkSession() {
 		return acc.renewSession(ctx, current.cookie, from, attempt)
 	}, func(s *session, err error) {
 		switch {
-		case err == nil && s.cookie == current.cookie:
+		case err == nil && s.cookie == current.cookie && s.channel == current.channel && s.accountIndex == current.accountIndex &&
+			s.details.ChannelID == current.details.ChannelID && strings.EqualFold(s.details.Email, current.details.Email):
 		case err == nil:
 			a.useSession(s, from)
 		case errors.Is(err, errSessionGone):
@@ -355,6 +358,7 @@ func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
 		}
 		return
 	}
+	a.cancelMCPLibrary()
 	from := sessionSource{channel: channel.ChannelID, browser: a.settings.SignInSource, accountIndex: channel.AccountIndex}
 	startTask(a, &a.account.switching, accountTimeout, func(ctx context.Context) (*session, error) {
 		auth, err := youtube.NewCookieAuth(current.cookie, youtube.CookieOptions{AccountIndex: channel.AccountIndex, OnBehalfOfUser: channel.ChannelID})

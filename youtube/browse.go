@@ -38,6 +38,11 @@ func pageHeading(root any) (title, thumbnail string) {
 			}
 		}
 	}
+	header := responsiveBrowseHeader(root)
+	return rendererText(header.get("title")), rendererThumbnail(header.get("thumbnail"))
+}
+
+func responsiveBrowseHeader(root any) *jsonObject {
 	contents, _ := nestedObject(root, "contents")
 	page, _ := nestedObject(contents, "twoColumnBrowseResultsRenderer")
 	tabs, _ := page.get("tabs").([]any)
@@ -48,12 +53,12 @@ func pageHeading(root any) (title, thumbnail string) {
 		items, _ := sections.get("contents").([]any)
 		for _, item := range items {
 			header, _ := nestedObject(item, "musicResponsiveHeaderRenderer")
-			if title := rendererText(header.get("title")); title != "" {
-				return title, rendererThumbnail(header.get("thumbnail"))
+			if rendererText(header.get("title")) != "" {
+				return header
 			}
 		}
 	}
-	return "", ""
+	return nil
 }
 
 type MusicSection struct {
