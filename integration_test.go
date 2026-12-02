@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/artwork"
+	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/cookies"
 	"github.com/elianiva/meiro/internal/history"
 	"github.com/elianiva/meiro/internal/settings"
@@ -1628,12 +1629,25 @@ func TestHistoryPageMergesAccountAndLocalPlays(t *testing.T) {
 		t.Errorf("the local play from this week was not folded into YouTube's shelf: %q", texts)
 	}
 
+	firstRequest := make(chan string, 1)
+	a.streams = audio.NewURLs(func(_ context.Context, videoID string) (string, time.Duration, error) {
+		select {
+		case firstRequest <- videoID:
+		default:
+		}
+		return "", 0, errors.New("no network in tests")
+	})
 	if err := tt.Click("Phone Old"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.current.VideoID != "phone-old" {
-		t.Errorf("clicking the account play started %q, want phone-old", a.current.VideoID)
+	select {
+	case videoID := <-firstRequest:
+		if videoID != "phone-old" {
+			t.Errorf("clicking the account play requested %q first, want phone-old", videoID)
+		}
+	default:
+		t.Error("clicking the account play did not request audio")
 	}
 }
 
