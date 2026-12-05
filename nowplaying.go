@@ -48,7 +48,8 @@ type nowPlayingState struct {
 	volumeHeld           bool
 	volumePopup          bool
 	lyrics               lyricsState
-	lyricsScroll         ui.ScrollState
+	lyricsFollow         lyricFollow
+	miniLyricsFollow     lyricFollow
 	details              detailsState
 	related              relatedState
 	relatedList          ui.ListState
@@ -204,7 +205,7 @@ func (a *app) nowPlayingView(c *ui.Context) {
 				a.nowPlayingMain(c, h)
 			}
 			if wide || a.nowPlaying.queueOnly {
-				a.sidePanel(c, wide, false)
+				a.sidePanel(c, wide, false, &a.nowPlaying.lyricsFollow)
 			}
 		})
 	})
@@ -264,7 +265,7 @@ func (a *app) nowPlayingArtwork(c *ui.Context, imageSize int, artSize, radius fl
 
 func panelSurface(sc m3.Scheme) ui.Color { return sc.SurfaceContainerLow.Alpha(0.9) }
 
-func (a *app) sidePanel(c *ui.Context, wide, compactQueue bool) {
+func (a *app) sidePanel(c *ui.Context, wide, compactQueue bool, follow *lyricFollow) {
 	sc := m3.Of(c).Scheme
 	card := ui.Column(c.Key("np-side")).Radius(m3.ExtraLarge).Background(panelSurface(sc)).Clip().
 		Gap(4)
@@ -285,7 +286,7 @@ func (a *app) sidePanel(c *ui.Context, wide, compactQueue bool) {
 			if a.current.IsEpisode() {
 				a.detailsView(c)
 			} else {
-				a.lyricsView(c)
+				a.lyricsView(c, follow)
 			}
 		case tabRelated:
 			a.relatedView(c)

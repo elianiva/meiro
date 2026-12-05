@@ -14,17 +14,30 @@ import (
 )
 
 type lyricsState struct {
-	load          task
-	videoID       string
-	total         time.Duration
-	text          string
-	synced        []lyrics.Line
-	footer        string
-	err           string
+	load    task
+	videoID string
+	total   time.Duration
+	text    string
+	synced  []lyrics.Line
+	footer  string
+	err     string
+	explain bool
+}
+
+type lyricFollow struct {
+	scroll        ui.ScrollState
 	followed      int
 	centerPending bool
 	settled       bool
-	explain       bool
+}
+
+func (f *lyricFollow) reset() {
+	f.scroll.Y = 0
+	f.followed, f.centerPending, f.settled = -1, false, false
+}
+
+func (f *lyricFollow) refollow() {
+	f.followed, f.settled = -1, false
 }
 
 type loadedLyrics struct {
@@ -41,9 +54,9 @@ func (a *app) loadLyrics() {
 		return
 	}
 	if again := l.videoID == id; !again {
-		l.text, l.footer, l.err, l.synced, l.followed = "", "", "", nil, -1
-		a.nowPlaying.lyricsScroll.Y = 0
-		l.centerPending, l.settled = false, false
+		l.text, l.footer, l.err, l.synced = "", "", "", nil
+		a.nowPlaying.lyricsFollow.reset()
+		a.nowPlaying.miniLyricsFollow.reset()
 	}
 	client, total := a.client(), a.total
 	item := a.current
@@ -170,7 +183,7 @@ func findLyrics(ctx context.Context, lookup lyrics.Source, client *youtube.Clien
 	return found, nil
 }
 
-func (a *app) lyricsView(c *ui.Context) {
+func (a *app) lyricsView(c *ui.Context, follow *lyricFollow) {
 	sc := m3.Of(c).Scheme
 	l := &a.nowPlaying.lyrics
 	switch {
@@ -185,7 +198,7 @@ func (a *app) lyricsView(c *ui.Context) {
 			a.lyricsModes(c, synced)
 		}
 		if synced {
-			a.syncedLyrics(c)
+			a.syncedLyrics(c, follow)
 			return
 		}
 		ui.Scroll(c).Grow(1).Padding(16, 24, 40).Children(func() {
@@ -208,7 +221,8 @@ func (a *app) lyricsModes(c *ui.Context, synced bool) {
 		if m3.CompactSwitch(c, &on, "Synced lyrics").Tooltip("Synced lyrics").Changed() {
 			a.settings.StaticLyrics = !on
 			if !a.settings.StaticLyrics {
-				l.followed, l.settled = -1, false
+				a.nowPlaying.lyricsFollow.refollow()
+				a.nowPlaying.miniLyricsFollow.refollow()
 			}
 			a.saveSettings()
 		}
@@ -250,17 +264,17 @@ const lyricMeasure = 440
 
 const lyricFade = 48
 
-func (a *app) syncedLyrics(c *ui.Context) {
+func (a *app) syncedLyrics(c *ui.Context, follow *lyricFollow) {
 	sc := m3.Of(c).Scheme
 	l := &a.nowPlaying.lyrics
-	scroll := &a.nowPlaying.lyricsScroll
+	scroll := &follow.scroll
 	at := a.playbackPosition()
 	now := lyrics.IndexAt(l.synced, at)
-	if l.followed != now {
-		l.followed, l.centerPending = now, true
+	if follow.followed != now {
+		follow.followed, follow.centerPending = now, true
 	}
-	if now <= 0 && l.centerPending {
-		l.centerPending, l.settled = false, false
+	if now <= 0 && follow.centerPending {
+		follow.centerPending, follow.settled = false, false
 		scroll.Y = 0
 	}
 	viewport := ui.Rect{}
@@ -274,7 +288,7 @@ func (a *app) syncedLyrics(c *ui.Context) {
 		view.Padding(pad, 16, pad).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(lyricMeasure).AlignSelf(ui.Center).Children(func() {
 				for i, line := range l.synced {
-					a.lyricLine(c, line, at, i, now, scroll, viewport, sc)
+					a.lyricLine(c, line, at, i, now, follow, viewport, sc)
 				}
 			})
 		})
@@ -320,8 +334,7 @@ func lyricWords(line lyrics.Line, at time.Duration, lit ui.Color) []ui.Span {
 	return spans
 }
 
-func (a *app) lyricLine(c *ui.Context, line lyrics.Line, at time.Duration, i, now int, scroll *ui.ScrollState, viewport ui.Rect, sc m3.Scheme) {
-	l := &a.nowPlaying.lyrics
+func (a *app) lyricLine(c *ui.Context, line lyrics.Line, at time.Duration, i, now int, follow *lyricFollow, viewport ui.Rect, sc m3.Scheme) {
 	distance := i - now
 	if distance < 0 {
 		distance = -distance
@@ -351,19 +364,20 @@ func (a *app) lyricLine(c *ui.Context, line lyrics.Line, at time.Duration, i, no
 	if row.Clicked() {
 		a.seek(line.At)
 	}
-	if i == now && l.centerPending {
+	if i == now && follow.centerPending {
 		bounds := row.LayoutBounds()
 		if bounds.H > 0 && viewport.H > 0 {
+			scroll := &follow.scroll
 			off := (bounds.Y + bounds.H/2) - (viewport.Y + viewport.H/2)
 			switch {
-			case !l.settled:
+			case !follow.settled:
 				if max(off, -off) > centeredWithinDIPs {
 					scroll.Y += off
 				} else {
-					l.settled, l.centerPending = true, false
+					follow.settled, follow.centerPending = true, false
 				}
 			default:
-				l.centerPending = false
+				follow.centerPending = false
 				scroll.ScrollTo(0, scroll.Y+off, lyricScroll)
 			}
 		}
