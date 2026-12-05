@@ -699,7 +699,8 @@ func TestNotchLyricsFollowSeekingAndTrackChanges(t *testing.T) {
 	if expanded.Y != compact.Y || expanded.X+expanded.Width/2 != compact.X+compact.Width/2 {
 		t.Fatal("expanded panel moved away from camera")
 	}
-	if a.nowPlaying.open || a.nowPlaying.tab != tabQueue || a.nowPlaying.lyrics.followed != -1 {
+	if a.nowPlaying.open || a.nowPlaying.tab != tabQueue ||
+		a.nowPlaying.lyricsFollow.followed != -1 || a.nowPlaying.miniLyricsFollow.followed != -1 {
 		t.Fatal("notch changed the main player's presentation")
 	}
 	mini := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)

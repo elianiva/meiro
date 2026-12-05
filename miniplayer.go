@@ -58,7 +58,7 @@ func (a *app) miniPlayer(c *ui.Context) {
 				a.volumeControl(c, miniVolumeSliderMax)
 				a.speedButton(c, "mini-speed")
 			})
-			a.sidePanel(c, false, true)
+			a.sidePanel(c, false, true, &a.nowPlaying.miniLyricsFollow)
 		})
 		ui.Row(c).Gap(8).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			if m3.Button(c, m3.ButtonSpec{Label: "Open Meiro", Kind: m3.Tonal, Size: m3.Compact32, Key: "mini-open"}).Clicked() {
