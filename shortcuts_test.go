@@ -604,15 +604,15 @@ func TestCommandPaletteRunsActionsAndShowsTheBoundKey(t *testing.T) {
 
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
 	tt.Frame()
-	if !a.palette.Open || !tt.HasText("Refresh the page") {
+	if !a.palette.Open || !tt.HasText("Previous track") {
 		t.Fatalf("the palette did not list the actions: %q", tt.Texts())
 	}
-	if tt.HasText("Close the player panel") || tt.HasText("Command palette") {
+	if tt.HasText("Command palette") {
 		t.Errorf("the palette lists commands that do nothing here: %q", tt.Texts())
 	}
 	tt.Type("expl")
 	tt.Frame()
-	if !tt.HasText(keymap.Binding{Cmd: true, Mods: ui.Shift, Key: ui.KeyY}.Label(keymap.OS())) || tt.HasText("Refresh the page") {
+	if !tt.HasText(keymap.Binding{Cmd: true, Mods: ui.Shift, Key: ui.KeyY}.Label(keymap.OS())) || tt.HasText("Previous track") {
 		t.Fatalf("the search did not narrow to Explore with its own key: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)

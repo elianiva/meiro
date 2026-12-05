@@ -44,6 +44,9 @@ type row struct {
 	numbered bool
 	offline  bool
 	playAll  bool
+	// glide names the song for the list, so its row keeps its identity when a
+	// sort or an edit changes its place.
+	glide string
 }
 
 func (r row) key() any {
@@ -72,6 +75,7 @@ func prepareTrackRow(r *row, item youtube.MusicItem) {
 		number = r.track + 1
 	}
 	r.numbered = number > 0
+	r.glide = itemKey("track", item) + "\x00" + r.shelf
 	r.calls = newRowCalls(item, songKey(item, songOptions{number: number, list: r.shelf, position: r.position}), r.shelf)
 }
 

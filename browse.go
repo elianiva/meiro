@@ -33,11 +33,22 @@ func (a *app) pageList(c *ui.Context) {
 	a.syncRows()
 	rows := a.page.rows
 	r, _ := a.route()
+	// A song keeps its key as a sort or an edit moves it, so the list can glide
+	// its row; the same song twice is told apart by which time it comes.
+	keys, seen := make([]any, len(rows)), map[string]int{}
+	for i, r := range rows {
+		if r.glide == "" {
+			keys[i] = r.key()
+			continue
+		}
+		keys[i] = r.glide + "#" + strconv.Itoa(seen[r.glide])
+		seen[r.glide]++
+	}
 	a.list.Key = func(i int) any {
-		if i >= len(rows) {
+		if i >= len(keys) {
 			return nil
 		}
-		return rows[i].key()
+		return keys[i]
 	}
 	a.list.MoveAnimation = rowGlide
 	a.list.Header = func(i int) bool {

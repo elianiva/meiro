@@ -2567,3 +2567,33 @@ func TestSearchLoadsTheNextPageBeforeTheEndComesIntoView(t *testing.T) {
 	}
 	t.Fatal("scrolling to the end never asked for the next page")
 }
+
+func TestSortingAPlaylistGlidesItsRowsToTheirNewPlaces(t *testing.T) {
+	a, _ := playbackApp(t)
+	tt := open(a, "/playlist/VLPL_songs")
+	top := func(title string) float32 {
+		r, ok := tt.Find(title)
+		if !ok {
+			t.Fatalf("no %q: %q", title, tt.Texts())
+		}
+		return r.Y
+	}
+	first, last := top("Ameiro"), top("Ameiro Two")
+
+	if err := tt.Click("Sort descending"); err != nil {
+		t.Fatal(err)
+	}
+	if got := top("Ameiro"); got != first {
+		t.Fatalf("the row jumped to %v, it should start from %v", got, first)
+	}
+	tt.Advance(60 * time.Millisecond)
+	tt.Frame()
+	if got := top("Ameiro"); got <= first || got >= last {
+		t.Fatalf("the row is at %v mid-glide, want between %v and %v", got, first, last)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if got := top("Ameiro"); got != last {
+		t.Fatalf("the row settled at %v, want %v", got, last)
+	}
+}
