@@ -2198,3 +2198,72 @@ func TestRemovingAQueuedTrackGlidesTheRowsBelowIntoPlace(t *testing.T) {
 		t.Fatalf("Track d was at %v, %v a moment after the removal and %v once settled; it should move in steps", start, mid, end)
 	}
 }
+
+func TestNowPlayingGrowsWithALargeWindow(t *testing.T) {
+	measure := func(w, h int) (controls, play, side, panel float32) {
+		a := newTestApp(t)
+		a.queue.restore(playstate.State{Items: tracks("a", "b"), Index: 0, RecStart: -1})
+		a.current.Set(a.queue.current())
+		tt := newTester(t, a.view, float32(w), float32(h))
+		tt.Frame()
+		a.openPlayer(tabQueue, false)
+		for range 5 {
+			tt.Frame()
+		}
+		tt.Advance(2 * time.Second)
+		tt.Frame()
+		position, ok := tt.Find("Position")
+		if !ok {
+			t.Fatalf("no seek bar at %dx%d: %q", w, h, tt.Texts())
+		}
+		button, ok := tt.Find("Play")
+		if !ok {
+			t.Fatalf("no play button at %dx%d: %q", w, h, tt.Texts())
+		}
+		shuffle, ok := tt.Find("Shuffle")
+		if !ok {
+			t.Fatalf("no shuffle button at %dx%d: %q", w, h, tt.Texts())
+		}
+		upNext, _ := tt.Find("Up next")
+		related, _ := tt.Find("Related")
+		return position.W, button.H, shuffle.H, related.X + related.W - upNext.X
+	}
+	if controls, play, side, _ := measure(1000, 800); controls != 280 || play != 72 || side != 48 {
+		t.Fatalf("a medium window's seek bar is %.0f wide, its play button %.0f and shuffle %.0f tall, want them unchanged at 280, 72 and 48", controls, play, side)
+	}
+	controls, play, side, panel := measure(1920, 1045)
+	if controls < 480 {
+		t.Fatalf("a full HD window's seek bar is %.0f wide: the artwork and controls did not grow", controls)
+	}
+	if play != 72 || side != 56 {
+		t.Fatalf("a full HD window's play button is %.0f and shuffle %.0f tall, want play kept at 72 and the buttons beside it at 56", play, side)
+	}
+	if panel < 560 {
+		t.Fatalf("a full HD window's side panel tabs span %.0f: the panel did not grow", panel)
+	}
+}
+
+func TestNowPlayingArtworkStaysBesideTheNavigationRail(t *testing.T) {
+	a := newTestApp(t)
+	a.queue.restore(playstate.State{Items: tracks("a", "b"), Index: 0, RecStart: -1})
+	a.current.Set(a.queue.current())
+	tt := newTester(t, a.view, 1200, 1040)
+	tt.Frame()
+	a.openPlayer(tabQueue, false)
+	for range 5 {
+		tt.Frame()
+	}
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	closePlayer, ok := tt.Find("Close the player")
+	if !ok {
+		t.Fatalf("Now Playing did not open: %q", tt.Texts())
+	}
+	title, ok := tt.Find("Track a")
+	if !ok {
+		t.Fatalf("no title under the artwork: %q", tt.Texts())
+	}
+	if title.X < closePlayer.X {
+		t.Fatalf("the artwork and its title start at %.0f, left of Now Playing's own edge at %.0f, under the navigation rail", title.X, closePlayer.X)
+	}
+}

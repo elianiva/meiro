@@ -268,7 +268,7 @@ func (a *app) lyricsSourceDialog() {
 
 var lyricScroll = ui.Smooth
 
-const lyricMeasure = 440
+const lyricMeasure = 600
 
 const lyricFade = 48
 

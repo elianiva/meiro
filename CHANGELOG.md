@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Now Playing uses a large window.** On a tall, wide window the artwork and its controls grow up to 640 points instead of stopping at 440, and the Up next, Lyrics and Related panel takes about a third of the width instead of a fixed 480, with lyrics lines up to 600 points wide. The buttons beside play and the volume slider grow with the artwork. Smaller windows look as before.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed
