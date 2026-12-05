@@ -212,6 +212,52 @@ func TestTheOpeningLyricStartsNearTheLyricsControls(t *testing.T) {
 	}
 }
 
+func TestEarlyLyricsStayAtTheTopUntilTheSungLineReachesTheMiddle(t *testing.T) {
+	a := newTestApp(t)
+	lines := make([]lyrics.Line, 30)
+	for i := range lines {
+		lines[i] = lyrics.Line{At: 10*time.Second + time.Duration(i)*5*time.Second, Text: fmt.Sprintf("line %d", i)}
+	}
+	a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
+		return lyrics.Result{Synced: lines}, nil
+	}
+	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
+	a.current = a.queue.current()
+	a.total, a.resumeID, a.scrub = 4*time.Minute, a.current.VideoID, 2
+	a.nowPlaying.tab = tabLyrics
+	tt := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
+	a.setMiniShown(true)
+	play := func(at float64) {
+		a.scrub = at
+		for range 30 {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	middle := func() float32 {
+		modes, _ := tt.Find("Synced lyrics")
+		footer, _ := tt.Find("Open Meiro")
+		return (modes.Y + modes.H + footer.Y) / 2
+	}
+
+	play(15.5)
+	first, _ := tt.Find("line 0")
+	sung, _ := tt.Find("line 1")
+	modes, _ := tt.Find("Synced lyrics")
+	if gap := first.Y - (modes.Y + modes.H); gap < 0 || gap > 40 {
+		t.Fatalf("on the second line the first lyric is %.0f DIPs below the controls, want at most 40", gap)
+	}
+	if got := sung.Y + sung.H/2; got > middle()-32 {
+		t.Fatalf("the second line is centered at %.0f, want it above the middle %.0f", got, middle())
+	}
+
+	play(70.5)
+	sung, _ = tt.Find("line 12")
+	if got := sung.Y + sung.H/2; got < middle()-32 || got > middle()+32 {
+		t.Fatalf("line 12 is at %.0f once the lyrics reach the middle, want it at %.0f", got, middle())
+	}
+}
+
 func TestLyricWordsLightAsTheyAreSung(t *testing.T) {
 	sc := m3.New(m3.Config{}, true).Scheme
 	line := lyrics.Line{At: 0, Text: "one two three", Words: []lyrics.Word{
