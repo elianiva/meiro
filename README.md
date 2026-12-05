@@ -64,8 +64,8 @@ scrobble your listening to Last.fm.
 - **Pick up where you left off.** Open Meiro again and your queue and song are
   waiting for you.
 - **Keeps playing when you close the window.** On macOS and Windows, open the
-  mini player from the tray. On Linux, the tray menu offers **Open Meiro** and
-  **Quit**; the mini player is not available there.
+  mini player from the tray. On Linux, click the tray icon, or choose
+  **Mini player** from its menu where a click opens the menu.
 - **Works with your computer's controls.** Use your media keys, the Now Playing
   widget on Mac, or the media controls on Windows and Linux.
 - **Share what you hear on Discord.** With Discord or another client that
@@ -417,12 +417,12 @@ The tray needs the AppIndicator runtime and a desktop panel that supports
 AppIndicator or StatusNotifier icons. GNOME may need an AppIndicator extension
 enabled. The `.deb` and `.rpm` packages install the runtime; for an AppImage or
 `.tar.gz`, install `libayatana-appindicator3-1` on Debian/Ubuntu or
-`libayatana-appindicator-gtk3` on Fedora. When the icon appears, choose
-**Open Meiro** from its menu to restore the main window. Linux tray protocols
-do not report icon clicks or icon position, so a separate mini-player flyout
-would open in the center of the primary display's work area rather than beside
-the tray icon. Meiro skips that flyout; its Linux tray menu only offers
-**Open Meiro** and **Quit**. If the tray is unavailable, the main player still
+`libayatana-appindicator-gtk3` on Fedora. When the icon appears, click it to
+open the mini player, or right-click it for **Mini player**, **Open Meiro** and
+**Quit**. Some panels, such as GNOME's AppIndicator extension, open the menu on
+a click instead. Linux tray protocols do not report where the icon is, so your
+desktop places the mini player rather than putting it beside the icon as on
+macOS and Windows. If the tray is unavailable, the main player still
 works, but **Close to tray** does not. Linux media controls use MPRIS and do
 not depend on the tray.
 

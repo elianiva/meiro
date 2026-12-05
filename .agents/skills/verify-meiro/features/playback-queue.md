@@ -32,7 +32,7 @@ A user plays a track, controls the player bar, edits the queue, and finds the sa
   move onto the slider and drag it to adjust playback without losing the panel.
 - Click `Up next` in the player bar, or `Open the player`, to open the player panel with `Up next`, `Lyrics` and `Related`.
 - Click `Playback speed: 1×` in the player bar, in Now Playing or in the tray mini player, click the `Playback speed` row of the menu, and choose a speed from 0.5× to 3×.
-- Open the tray mini player from the tray icon on macOS and Windows. On Linux, choose `Open Meiro` from the tray menu to restore the main window; Linux does not offer the tray mini player.
+- Open the tray mini player from the tray icon on macOS and Windows. On Linux, click the tray icon (KDE) or choose `Mini player` from its menu (GNOME), or `Open Meiro` to restore the main window.
 - In the mini player's queue, right-click a track and choose `Go to artist`. The flyout closes and the main window shows that artist's page.
 - Right click a track for `Play next` and `Add to queue`.
 - Hover a song row to show its Play next and add-to-queue buttons; its length
@@ -80,7 +80,7 @@ Preconditions:
 - **Mini player.** `ui.NewTester(a.miniPlayer, miniWidth, miniHeight)`. `Nothing playing` shows when idle. The artwork, track details, scrubber and transport sit above a compact queue with its source; with a long queue, verify at least `Track e` is visible. Call `a.setMiniShown(true)` to load the panel, as opening the tray player does on macOS and Windows. Check the `Track a` and `Lyrics` bounds to confirm the vertical layout. The Auto-play switch, Clear queue, Open Meiro and Quit use the compact sizes. A queue length ends at its row's right edge, and hovering the row puts the three-dot menu in that place.
 - **Speed.** `newTestApp(t)`, `a.queue.restore(...)` and `a.current = a.queue.current()`. The bar, Now Playing and the mini player show the overflow button `Playback speed: 1×` and no `1×` button of their own. Click it, click the `Playback speed` row, click `2×`, then check `a.settings.MusicSpeed` and the label `Playback speed: 2×`. The speeds appear only on that second page. The mini player's `Volume` slider is 224 wide. Settings has no card for the speed: searching `speed` on a fresh app leaves `No settings found`.
 - **Open an artist from the mini player.** Call `a.setMiniShown(true)`, build both `a.view` and `a.miniPlayer` testers, then right-click a track in the mini player's queue and click `Go to artist`. The main tester shows the artist page and `a.nowPlaying.miniOpen` is false. The headless tester cannot confirm OS-level window focus.
-- **Linux tray.** The minimal AppIndicator menu offers `Open Meiro` and `Quit`. `Open Meiro` restores the main window rather than creating a separate mini-player flyout. The tray also needs the AppIndicator runtime and a StatusNotifier-capable panel; see [Linux troubleshooting](../../../../README.md#troubleshooting).
+- **Linux tray.** The AppIndicator menu offers `Mini player`, `Open Meiro` and `Quit`. A click on the icon, which the panel sends as the StatusNotifierItem's Activate, and `Mini player` both open the tray flyout where the desktop places it, since the panel does not report the icon's position; `Open Meiro` restores the main window. The tray also needs the AppIndicator runtime and a StatusNotifier-capable panel; see [Linux troubleshooting](../../../../README.md#troubleshooting).
 
 ## Gotchas
 
