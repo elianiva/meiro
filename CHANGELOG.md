@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-05
+
 ### Added
 
 - **Command palette.** Press Ctrl+Shift+P (Cmd+Shift+P on a Mac) to search every action, such as Zoom in, Shuffle or Settings, and run it with Enter. Each one shows the key you bound to it.
