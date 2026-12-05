@@ -21,6 +21,10 @@ const (
 	rowHeight    = 64
 )
 
+// rowGlide is how rows move to their places when others around them come, go
+// or change order, as when a song leaves the queue or a playlist is sorted.
+var rowGlide = &ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}
+
 func (a *app) pageList(c *ui.Context) {
 	a.syncRows()
 	rows := a.page.rows
@@ -30,6 +34,7 @@ func (a *app) pageList(c *ui.Context) {
 		}
 		return rows[i].key()
 	}
+	a.list.MoveAnimation = rowGlide
 	a.list.Header = func(i int) bool {
 		return i < len(rows) && rows[i].shelf == "playlist-sort-header"
 	}

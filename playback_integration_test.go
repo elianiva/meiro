@@ -2138,3 +2138,31 @@ func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 		t.Fatalf("the next cover is %v, want blue", c)
 	}
 }
+
+func TestRemovingAQueuedTrackGlidesTheRowsBelowIntoPlace(t *testing.T) {
+	a, _ := playbackApp(t)
+	q := tracks("a", "b", "c", "d")
+	a.play(q[0], q)
+	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
+	tt := ui.NewTester(a.nowPlayingView, 1000, 700)
+	top := func() float32 {
+		r, ok := tt.Find("Track d")
+		if !ok {
+			t.Fatalf("no row: %q", tt.Texts())
+		}
+		return r.Y
+	}
+	start := top()
+
+	a.removeFromQueue(1)
+	tt.Frame()
+	tt.Advance(60 * time.Millisecond)
+	tt.Frame()
+	mid := top()
+	tt.Advance(time.Second)
+	tt.Frame()
+	end := top()
+	if !(end < mid && mid < start) {
+		t.Fatalf("Track d was at %v, %v a moment after the removal and %v once settled; it should move in steps", start, mid, end)
+	}
+}

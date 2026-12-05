@@ -365,7 +365,16 @@ func queueRowKey(q *queue, row int) string {
 		return "queue-recommendations"
 	}
 	if index, ok := q.trackAt(row); ok {
-		return itemKey("queue", q.at(index)) + "#" + strconv.Itoa(index)
+		// A song queued twice is told apart by which time it comes, not by
+		// its place, so a row keeps its key as others around it move.
+		item := q.at(index)
+		same := 0
+		for _, before := range q.items[:index] {
+			if before.VideoID == item.VideoID && before.ID == item.ID {
+				same++
+			}
+		}
+		return itemKey("queue", item) + "#" + strconv.Itoa(same)
 	}
 	return ""
 }
@@ -453,6 +462,7 @@ func (a *app) queueView(c *ui.Context, compact bool) {
 	}
 	list := &a.nowPlaying.queueList
 	list.Key = func(row int) any { return queueRowKey(q, row) }
+	list.MoveAnimation = rowGlide
 	list.Selection = &a.nowPlaying.queueSelection
 	list.Selected = &a.nowPlaying.queueSelectionCursor
 	list.MenuKeepsSelection = true

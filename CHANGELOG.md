@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Command palette.** Press Ctrl+Shift+P (Cmd+Shift+P on a Mac) to search every action, such as Zoom in, Shuffle or Settings, and run it with Enter. Each one shows the key you bound to it.
 
+### Changed
+
+- **Songs glide into place.** When you remove or move a song in the queue, or change a playlist's order, the rows around it slide to their new places instead of jumping.
+
 ## [0.8.4] - 2026-11-26
 
 ### Added
