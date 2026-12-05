@@ -267,11 +267,11 @@ func (a *app) syncedLyrics(c *ui.Context) {
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 		view := ui.Scroll(c.Key("lyrics")).TrackScroll(scroll).Grow(1)
 		viewport = view.LayoutBounds()
-		pad := max(viewport.H/2-40, 40)
+		end := max(viewport.H/2-40, 40)
 		if now <= 0 {
-			pad = 16
+			end = 16
 		}
-		view.Padding(pad, 16, pad).Children(func() {
+		view.Padding(16, 16, end).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(lyricMeasure).AlignSelf(ui.Center).Children(func() {
 				for i, line := range l.synced {
 					a.lyricLine(c, line, at, i, now, scroll, viewport, sc)
@@ -355,16 +355,17 @@ func (a *app) lyricLine(c *ui.Context, line lyrics.Line, at time.Duration, i, no
 		bounds := row.LayoutBounds()
 		if bounds.H > 0 && viewport.H > 0 {
 			off := (bounds.Y + bounds.H/2) - (viewport.Y + viewport.H/2)
+			target := max(scroll.Y+off, 0)
 			switch {
 			case !l.settled:
-				if max(off, -off) > centeredWithinDIPs {
-					scroll.Y += off
+				if max(target-scroll.Y, scroll.Y-target) > centeredWithinDIPs {
+					scroll.Y = target
 				} else {
 					l.settled, l.centerPending = true, false
 				}
 			default:
 				l.centerPending = false
-				scroll.ScrollTo(0, scroll.Y+off, lyricScroll)
+				scroll.ScrollTo(0, target, lyricScroll)
 			}
 		}
 	}
