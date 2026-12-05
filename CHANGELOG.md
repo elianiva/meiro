@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Synced lyrics match the recording you play.** Lyrics timed for another recording of the song, such as the studio take of a live track, no longer run ahead or behind it. Meiro looks for lyrics timed for the track's own length, then YouTube Music's, and shows the text without timing when none match.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed
