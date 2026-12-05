@@ -2538,3 +2538,32 @@ func TestLatePlaylistSongsJoinTheShuffle(t *testing.T) {
 		t.Fatal("turning shuffle off did not restore late songs in playlist order")
 	}
 }
+
+func TestSearchLoadsTheNextPageBeforeTheEndComesIntoView(t *testing.T) {
+	a := newTestApp(t)
+	a.router.Push("/search")
+	a.runSearch("yor", "")
+	tt := ui.NewTester(a.view, 1000, 700)
+	tt.Frame()
+	s := a.pageState()
+	s.more = "search-more"
+	for i := range 40 {
+		s.items = append(s.items, youtube.MusicItem{VideoID: "filler-" + strconv.Itoa(i), Title: "Filler " + strconv.Itoa(i)})
+	}
+	a.page.rowsDirty = true
+	searchesMore.Store(0)
+	tt.Frame()
+	if searchesMore.Load() != 0 {
+		t.Fatalf("a page that fills the window asked for the next one at once")
+	}
+	for range 40 {
+		tt.Scroll(500, 400, 0, 150)
+		if _, last := a.list.Visible(); last >= len(a.page.rows)-1 {
+			t.Fatal("the end came into view before the next page was asked for")
+		}
+		if searchesMore.Load() > 0 {
+			return
+		}
+	}
+	t.Fatal("scrolling to the end never asked for the next page")
+}

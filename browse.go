@@ -21,6 +21,10 @@ const (
 	rowHeight    = 64
 )
 
+// searchPrefetchRows is how many rows before the last start loading the next
+// page of search results.
+const searchPrefetchRows = 6
+
 // rowGlide is how rows move to their places when others around them come, go
 // or change order, as when a song leaves the queue or a playlist is sorted.
 var rowGlide = &ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}
@@ -28,6 +32,7 @@ var rowGlide = &ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}
 func (a *app) pageList(c *ui.Context) {
 	a.syncRows()
 	rows := a.page.rows
+	r, _ := a.route()
 	a.list.Key = func(i int) any {
 		if i >= len(rows) {
 			return nil
@@ -50,14 +55,15 @@ func (a *app) pageList(c *ui.Context) {
 	list := ui.List(c, a.list, len(rows), func(i int) {
 		a.rowView(c, rows, i)
 	}).Grow(1).Padding(0, 0, a.clearance()).TrackScroll(a.page.scroll).HandleInput(a.pullScroll)
-	r, _ := a.route()
 	a.listWidthLastFrame = list.Bounds().W
 	first, _ := a.list.Visible()
 	a.detailCompact = r.isDetail() && first > 0
 	if a.gridColumns(r) != a.page.rowsKey.columns {
 		c.Invalidate()
 	}
-	if r.id == routeSearch && a.list.AtEnd() {
+	// Search loads its next page when the results come within a few rows of
+	// the end, or all fit in view, so the list is rarely seen stopping.
+	if _, last := a.list.Visible(); r.id == routeSearch && last >= len(rows)-1-searchPrefetchRows {
 		if s := a.pageState(); s.more != "" && s.moreErr == "" {
 			a.loadMore()
 		}
