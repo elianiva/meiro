@@ -10,8 +10,11 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-func (a *app) transport(c *ui.Context, size float32, gap float32) {
+func (a *app) transport(c *ui.Context, size, side, gap float32) {
 	small := m3.IconButtonSpec{Size: m3.Small40}
+	if side > 40 {
+		small = m3.IconButtonSpec{Dimension: side}
+	}
 	ui.Row(c).Gap(gap).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
 		spec := small
 		spec.Icon, spec.Label, spec.Toggle, spec.Selected, spec.Key = m3.IconShuffle, "Shuffle", true, a.shuffle, "shuffle"
@@ -357,7 +360,7 @@ func (a *app) playerBar(c *ui.Context) {
 			transportGrow = 1
 		}
 		ui.Column(c).Grow(transportGrow).Basis(0).MinWidth(220).MaxWidth(580).Gap(0).Children(func() {
-			a.transport(c, 48, 4)
+			a.transport(c, 48, 40, 4)
 			a.scrubber(c)
 		})
 
