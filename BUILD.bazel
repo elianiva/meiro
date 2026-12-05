@@ -160,6 +160,7 @@ go_library(
         "notch_darwin.go",
         "notch_other.go",
         "nowplaying.go",
+        "palette.go",
         "playback.go",
         "playbackstate.go",
         "playerbar.go",
@@ -226,6 +227,7 @@ go_library(
         "@com_github_egoist_mygo//plugins/updater/native",
         "@com_github_egoist_mygo//ui",
         "@com_github_egoist_mygo//ui/chart",
+        "@com_github_egoist_mygo//ui/command",
         "@com_github_fsnotify_fsnotify//:fsnotify",
     ] + select({
         "@rules_go//go/platform:darwin": [

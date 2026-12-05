@@ -115,6 +115,8 @@ func (a *app) perform(action keymap.Action) {
 		a.setShuffle(!a.shuffle)
 	case keymap.Repeat:
 		a.cycleRepeat()
+	case keymap.Palette:
+		a.palette.Open = true
 	case keymap.Search:
 		a.searchField.Focus()
 		a.navigate(routeSearch)

@@ -595,3 +595,29 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 		}
 	})
 }
+
+func TestCommandPaletteRunsActionsAndShowsTheBoundKey(t *testing.T) {
+	a := newTestApp(t)
+	a.settings.Shortcuts = map[string]string{"explore": "Shift+Cmd+Y"}
+	tt := ui.NewTester(a.view, 1000, 700)
+	tt.Frame()
+
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	tt.Frame()
+	if !a.palette.Open || !tt.HasText("Refresh the page") {
+		t.Fatalf("the palette did not list the actions: %q", tt.Texts())
+	}
+	if tt.HasText("Close the player panel") || tt.HasText("Command palette") {
+		t.Errorf("the palette lists commands that do nothing here: %q", tt.Texts())
+	}
+	tt.Type("expl")
+	tt.Frame()
+	if !tt.HasText(keymap.Binding{Cmd: true, Mods: ui.Shift, Key: ui.KeyY}.Label(keymap.OS())) || tt.HasText("Refresh the page") {
+		t.Fatalf("the search did not narrow to Explore with its own key: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a.palette.Open || a.router.Path() != "/explore" {
+		t.Fatalf("Enter did not run Explore: open=%v path=%s", a.palette.Open, a.router.Path())
+	}
+}

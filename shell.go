@@ -66,6 +66,7 @@ func (a *app) view(c *ui.Context) {
 	a.nerdDialog(c)
 	a.privacyDialog(c)
 	a.crashDialog(c)
+	a.commandPalette(c)
 	m3.Snackbars(c, 0)
 	a.shortcuts(c)
 }

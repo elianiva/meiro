@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 
 	"github.com/elianiva/meiro/internal/artwork"
 	"github.com/elianiva/meiro/internal/audio"
@@ -70,6 +71,7 @@ type app struct {
 	account       accountState
 	scrobble      scrobbler
 	keyboard      keyboardState
+	palette       command.State
 	openPath      func(path string) error
 	hasPremium    func(ctx context.Context, cookie string) (bool, error)
 	logsDir       string
