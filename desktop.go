@@ -25,6 +25,8 @@ type desktop struct {
 	notification      *mygo.Notification
 	trayShown         trayState
 	titleShown        string
+	thumbShown        thumbBarState
+	thumbSet          bool
 	trayFailed        bool
 	closeChoice       func() *bool
 	answerClose       func(toTray, remember bool) bool
@@ -414,6 +416,7 @@ func (a *app) syncDesktop() {
 	a.desktop.keepAwake(a.loading() || (a.player.Active() && !a.player.Paused() && !a.player.Ended()))
 	a.desktop.setTray(a.trayEnabled(), a.settings.TrayMark, trayState{tip: a.trayTip()}, a.miniPlayer, a.setMiniShown)
 	a.desktop.setTitle(a.windowTitle())
+	a.syncThumbBar()
 	a.syncNotch()
 }
 

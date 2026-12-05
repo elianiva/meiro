@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Songs glide into place.** When you remove or move a song in the queue, or change a playlist's order, the rows around it slide to their new places instead of jumping.
 - **Search loads more results before you reach the end.** The next page starts loading a few rows before the bottom, so the list rarely stops while you scroll.
+- **Playback buttons in the Windows taskbar preview.** Hover the taskbar button to go to the previous track, play or pause, or skip to the next.
 
 ## [0.8.4] - 2026-11-26
 

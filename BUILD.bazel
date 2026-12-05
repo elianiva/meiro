@@ -186,6 +186,7 @@ go_library(
         "swipe.go",
         "task.go",
         "theme.go",
+        "thumbbar.go",
         "toolhelp.go",
         "upnext.go",
         "zoom.go",
