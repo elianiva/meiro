@@ -54,6 +54,21 @@ func TestTrayIconUsesPlatformAppropriateMark(t *testing.T) {
 	}
 }
 
+func TestLinuxTrayMenuOpensTheMiniPlayer(t *testing.T) {
+	var opened []string
+	menu := linuxTrayMenu(func() { opened = append(opened, "mini") }, func() { opened = append(opened, "main") })
+	items := menu.Items()
+	if len(items) != 4 || items[0].Label != "Mini player" || items[1].Label != "Open Meiro" ||
+		items[2].Type != mygo.MenuItemSeparator || items[3].Role != mygo.RoleQuit {
+		t.Fatalf("Linux tray menu = %+v, want Mini player, Open Meiro, a separator and Quit", items)
+	}
+	items[0].Click(items[0], nil)
+	items[1].Click(items[1], nil)
+	if !slices.Equal(opened, []string{"mini", "main"}) {
+		t.Fatalf("choosing Mini player then Open Meiro opened %v, want [mini main]", opened)
+	}
+}
+
 func TestTrayIconStyleCanBeChangedAndSavedInSettings(t *testing.T) {
 	a := newTestApp(t)
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
