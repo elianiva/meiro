@@ -50,6 +50,8 @@ func (a *app) miniPlayer(c *ui.Context) {
 					})
 				} else {
 					a.trackLine(c, m3.TitleSmall, m3.BodySmall, false).Grow(1)
+					a.likeButton(c)
+					a.dislikeButton(c)
 				}
 			})
 			a.scrubber(c)
