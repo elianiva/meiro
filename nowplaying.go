@@ -199,9 +199,17 @@ func (a *app) nowPlayingView(c *ui.Context) {
 				}
 			}
 		})
-		ui.Row(c).Grow(1).MinHeight(0).Padding(0, pageGutter, pageGutter).Gap(32).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c).Grow(1).MinHeight(0).Padding(0, pageGutter, pageGutter).Gap(nowPlayingGap).AlignItems(ui.Stretch).Children(func() {
 			if wide || !a.nowPlaying.queueOnly {
-				a.nowPlayingMain(c, h)
+				room := w
+				if b := panel.LayoutBounds(); b.W > 0 {
+					room = b.W
+				}
+				room -= 2 * pageGutter
+				if wide {
+					room -= sidePanelWidth(w) + nowPlayingGap
+				}
+				a.nowPlayingMain(c, room, h)
 			}
 			if wide || a.nowPlaying.queueOnly {
 				a.sidePanel(c, wide, false)
@@ -210,7 +218,14 @@ func (a *app) nowPlayingView(c *ui.Context) {
 	})
 }
 
-func (a *app) nowPlayingMain(c *ui.Context, windowHeight float32) {
+const nowPlayingGap = 32
+
+func sidePanelWidth(windowWidth float32) float32 {
+	return min(max(windowWidth*0.34, 480), 680)
+}
+
+func (a *app) nowPlayingMain(c *ui.Context, room, windowHeight float32) {
+	scale := float32(1)
 	controls := func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			a.trackLine(c, m3.HeadlineSmall, m3.TitleMedium, true).Grow(1)
@@ -219,10 +234,10 @@ func (a *app) nowPlayingMain(c *ui.Context, windowHeight float32) {
 		})
 		a.scrubber(c)
 		ui.Row(c).Justify(ui.Center).Children(func() {
-			a.transport(c, 72, 10)
+			a.transport(c, 72, min(40*scale, 56), 10*scale)
 		})
 		ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
-			a.volumeControl(c, 200)
+			a.volumeControl(c, 200*scale)
 			a.speedButton(c, "np-speed")
 		})
 	}
@@ -234,7 +249,8 @@ func (a *app) nowPlayingMain(c *ui.Context, windowHeight float32) {
 		})
 		return
 	}
-	art := min(max(windowHeight-420, 300), 440)
+	art := min(max(windowHeight-420, 300), 640, max(room-40, 300))
+	scale = max(art/440, 1)
 	ui.Column(c).Grow(1).MinWidth(0).Center().Gap(20).Children(func() {
 		a.nowPlayingArtwork(c, 640, art, m3.ExtraLargeInc+8)
 		ui.Column(c).Width(art).Gap(14).Children(controls)
@@ -274,7 +290,8 @@ func (a *app) sidePanel(c *ui.Context, wide, compactQueue bool) {
 		card.Padding(8, 0, 0)
 	}
 	if wide {
-		card.Width(480).Shrink(0)
+		w, _ := c.Size()
+		card.Width(sidePanelWidth(w)).Shrink(0)
 	} else {
 		card.Grow(1).MinWidth(0).MinHeight(0)
 	}

@@ -53,7 +53,7 @@ func (a *app) miniPlayer(c *ui.Context) {
 				}
 			})
 			a.scrubber(c)
-			a.transport(c, 48, 4)
+			a.transport(c, 48, 40, 4)
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 				a.volumeControl(c, miniVolumeSliderMax)
 				a.speedButton(c, "mini-speed")
