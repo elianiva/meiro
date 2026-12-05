@@ -184,6 +184,58 @@ func TestTheSungLineSitsInTheMiddleOfTheLyrics(t *testing.T) {
 	}
 }
 
+func TestTheMiniPlayerFollowsTheLyricsWhileNowPlayingShowsThemToo(t *testing.T) {
+	a := newTestApp(t)
+	lines := make([]lyrics.Line, 30)
+	for i := range lines {
+		lines[i] = lyrics.Line{At: time.Duration(i) * 6 * time.Second, Text: fmt.Sprintf("line %d", i)}
+	}
+	a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
+		return lyrics.Result{Synced: lines}, nil
+	}
+	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
+	a.current.Set(a.queue.current())
+	a.total.Set(4 * time.Minute)
+	a.resumeID, a.scrub = a.current.Peek().VideoID, 24
+	main := newTester(t, a.view, 1400, 900)
+	main.Frame()
+	a.openPlayer(tabLyrics, false)
+	for range 40 {
+		main.Frame()
+	}
+	mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
+	a.setMiniShown(true)
+	a.sync()
+	play := func(d time.Duration) {
+		for range int(d / (16 * time.Millisecond)) {
+			main.Advance(16 * time.Millisecond)
+			main.Frame()
+			mini.Advance(16 * time.Millisecond)
+			mini.Frame()
+		}
+	}
+	play(time.Second)
+	if _, ok := main.Find(lines[4].Text); !ok {
+		t.Fatalf("Now Playing shows no lyrics: %q", main.Texts())
+	}
+	for _, at := range []float64{60, 102, 150} {
+		a.scrub = at
+		a.sync()
+		play(time.Second)
+		line := lines[int(at/6)].Text
+		sung, ok := mini.Find(line)
+		modes, okModes := mini.Find("Synced lyrics")
+		footer, okFooter := mini.Find("Open Meiro")
+		if !ok || !okModes || !okFooter {
+			t.Fatalf("at %vs the mini player lost %q or its controls: %q", at, line, mini.Texts())
+		}
+		middle := (modes.Y + modes.H + footer.Y) / 2
+		if got := sung.Y + sung.H/2; got < middle-32 || got > middle+32 {
+			t.Fatalf("at %vs the mini player shows %q at %.0f, not in the middle of its lyrics at %.0f", at, line, got, middle)
+		}
+	}
+}
+
 func TestTheOpeningLyricStartsNearTheLyricsControls(t *testing.T) {
 	a := newTestApp(t)
 	a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {

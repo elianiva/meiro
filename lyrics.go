@@ -15,17 +15,34 @@ import (
 )
 
 type lyricsState struct {
-	load          task
-	videoID       string
-	total         time.Duration
-	text          string
-	synced        []lyrics.Line
-	footer        string
-	err           string
+	load    task
+	videoID string
+	total   time.Duration
+	text    string
+	synced  []lyrics.Line
+	footer  string
+	err     string
+	explain *ui.Signal[bool]
+}
+
+// lyricFollow is where one window's synced lyrics are: the mini player and
+// Now Playing show the same song and each scrolls its own list.
+type lyricFollow struct {
+	scroll        *ui.ScrollState
 	followed      int
 	centerPending bool
 	settled       bool
-	explain       *ui.Signal[bool]
+}
+
+func newLyricFollow() lyricFollow { return lyricFollow{scroll: ui.NewScrollState()} }
+
+func (f *lyricFollow) reset() {
+	f.scroll.ScrollTo(0, 0)
+	f.followed, f.centerPending, f.settled = -1, false, false
+}
+
+func (f *lyricFollow) refollow() {
+	f.followed, f.settled = -1, false
 }
 
 type loadedLyrics struct {
@@ -42,9 +59,9 @@ func (a *app) loadLyrics() {
 		return
 	}
 	if again := l.videoID == id; !again {
-		l.text, l.footer, l.err, l.synced, l.followed = "", "", "", nil, -1
-		a.nowPlaying.lyricsScroll.ScrollTo(0, 0)
-		l.centerPending, l.settled = false, false
+		l.text, l.footer, l.err, l.synced = "", "", "", nil
+		a.nowPlaying.lyricsFollow.reset()
+		a.nowPlaying.miniLyricsFollow.reset()
 	}
 	client, total := a.client(), a.total.Peek()
 	item := a.current.Peek()
@@ -182,7 +199,7 @@ type lyricsKey struct {
 	textLen       int
 }
 
-func (a *app) lyricsView() {
+func (a *app) lyricsView(follow *lyricFollow) {
 	l := &a.nowPlaying.lyrics
 	region(a, "the lyrics tab", func() lyricsKey {
 		a.t.lyrics.Get()
@@ -207,7 +224,7 @@ func (a *app) lyricsView() {
 				a.lyricsModes(k.synced)
 			}
 			if k.synced {
-				a.syncedLyrics()
+				a.syncedLyrics(follow)
 				return
 			}
 			ui.ScrollView().Style(s.Grow(1), s.Padding(16, 24, 40)).Children(func() {
@@ -234,7 +251,8 @@ func (a *app) lyricsModes(synced bool) {
 			}
 			a.settings.StaticLyrics = !v
 			if !a.settings.StaticLyrics {
-				l.followed, l.settled = -1, false
+				a.nowPlaying.lyricsFollow.refollow()
+				a.nowPlaying.miniLyricsFollow.refollow()
 			}
 			a.saveSettings()
 			a.sync()
@@ -275,16 +293,16 @@ const lyricFade = 48
 // syncedLyrics shows the lines of the song. The line sung is a memo of the
 // position signal, and each line follows it: its look, its words, and the
 // scroll that keeps the line in the middle.
-func (a *app) syncedLyrics() {
+func (a *app) syncedLyrics(follow *lyricFollow) {
 	sc := m3.Live()
 	l := &a.nowPlaying.lyrics
-	scroll := a.nowPlaying.lyricsScroll
+	scroll := follow.scroll
 	now := ui.NewMemo(func() int { return lyrics.IndexAt(l.synced, a.followPos()) })
-	if cur := now.Peek(); l.followed != cur {
-		l.followed, l.centerPending = cur, true
+	if cur := now.Peek(); follow.followed != cur {
+		follow.followed, follow.centerPending = cur, true
 	}
-	if now.Peek() <= 0 && l.centerPending {
-		l.centerPending, l.settled = false, false
+	if now.Peek() <= 0 && follow.centerPending {
+		follow.centerPending, follow.settled = false, false
 		scroll.ScrollTo(0, 0)
 	}
 	rows := make([]ui.Element, len(l.synced))
@@ -293,7 +311,7 @@ func (a *app) syncedLyrics() {
 	// is in the middle it corrects the scroll at once (the first time), then
 	// it glides there once.
 	centring := ui.OnFrame(func(ui.Frame) bool {
-		if !l.centerPending {
+		if !follow.centerPending {
 			return false
 		}
 		i := now.Peek()
@@ -306,17 +324,17 @@ func (a *app) syncedLyrics() {
 		}
 		off := (b.Y + b.H/2) - (v.Y + v.H/2)
 		switch {
-		case !l.settled:
+		case !follow.settled:
 			if max(off, -off) > centeredWithinDIPs {
 				scroll.ScrollTo(0, scroll.Y()+off)
 			} else {
-				l.settled, l.centerPending = true, false
+				follow.settled, follow.centerPending = true, false
 			}
 		default:
-			l.centerPending = false
+			follow.centerPending = false
 			scroll.ScrollTo(0, scroll.Y()+off, lyricScroll)
 		}
-		return l.centerPending
+		return follow.centerPending
 	})
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		view = ui.ScrollView().Key("lyrics").TrackScroll(scroll).Style(s.Grow(1))
@@ -336,12 +354,12 @@ func (a *app) syncedLyrics() {
 			})
 		})
 		ui.Watch(now.Get, func(v, _ int) {
-			if v == l.followed {
+			if v == follow.followed {
 				return
 			}
-			l.followed, l.centerPending = v, true
+			follow.followed, follow.centerPending = v, true
 			if v <= 0 {
-				l.centerPending, l.settled = false, false
+				follow.centerPending, follow.settled = false, false
 				scroll.ScrollTo(0, 0)
 				return
 			}

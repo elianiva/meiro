@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **The mini player's lyrics follow the song while Now Playing shows them too.** With the lyrics open in both the main window and the mini player, the mini player stopped scrolling to the line being sung.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed
