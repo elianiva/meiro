@@ -164,7 +164,8 @@ func (a *app) nowPlayingView(c *ui.Context) {
 	m3.Provide(c, a.resolveTheme(c))
 	sc := m3.Of(c).Scheme
 	w, h := c.Size()
-	wide := w > 1040 && (h >= 700 || w > 1320)
+	portrait := h > w*1.2 && h >= 900
+	wide := !portrait && w > 1040 && (h >= 700 || w > 1320)
 	panel := ui.Column(c.Key("now-playing")).Absolute().Left(0).Right(0).
 		Background(sc.Surface).Radius(m3.ExtraLarge).Clip()
 	away := float32(0)
@@ -191,7 +192,7 @@ func (a *app) nowPlayingView(c *ui.Context) {
 				}
 			}, keymap.ClosePlayer)
 			m3.EmphasizedText(c, m3.TitleMedium, "Now playing").TextColor(sc.OnSurfaceVariant).Grow(1)
-			if !wide {
+			if !wide && !portrait {
 				if m3.IconButton(c, m3.IconButtonSpec{
 					Icon: m3.IconQueue, Label: "Up next", Toggle: true, Selected: a.nowPlaying.queueOnly, Kind: m3.TonalIcon, Key: "np-queue",
 				}).Clicked() {
@@ -199,6 +200,13 @@ func (a *app) nowPlayingView(c *ui.Context) {
 				}
 			}
 		})
+		if portrait {
+			ui.Column(c).Grow(1).MinHeight(0).Padding(0, pageGutter, pageGutter).Gap(24).Children(func() {
+				a.nowPlayingPortrait(c, w, h)
+				a.sidePanel(c, false, false)
+			})
+			return
+		}
 		ui.Row(c).Grow(1).MinHeight(0).Padding(0, pageGutter, pageGutter).Gap(32).AlignItems(ui.Stretch).Children(func() {
 			if wide || !a.nowPlaying.queueOnly {
 				a.nowPlayingMain(c, h)
@@ -210,22 +218,33 @@ func (a *app) nowPlayingView(c *ui.Context) {
 	})
 }
 
+func (a *app) nowPlayingControls(c *ui.Context) {
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		a.trackLine(c, m3.HeadlineSmall, m3.TitleMedium, true).Grow(1)
+		a.likeButton(c)
+		a.dislikeButton(c)
+	})
+	a.scrubber(c)
+	ui.Row(c).Justify(ui.Center).Children(func() {
+		a.transport(c, 72, 10)
+	})
+	ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
+		a.volumeControl(c, 200)
+		a.speedButton(c, "np-speed")
+	})
+}
+
+func (a *app) nowPlayingPortrait(c *ui.Context, windowWidth, windowHeight float32) {
+	half := (windowHeight - 76 - pageGutter) / 2
+	art := min(max(half-280, 200), windowWidth-2*pageGutter, 640)
+	ui.Column(c).Shrink(0).AlignItems(ui.Center).Gap(20).Children(func() {
+		a.nowPlayingArtwork(c, 640, art, m3.ExtraLargeInc+8)
+		ui.Column(c).Width(max(art, 320)).Gap(14).Children(func() { a.nowPlayingControls(c) })
+	})
+}
+
 func (a *app) nowPlayingMain(c *ui.Context, windowHeight float32) {
-	controls := func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.trackLine(c, m3.HeadlineSmall, m3.TitleMedium, true).Grow(1)
-			a.likeButton(c)
-			a.dislikeButton(c)
-		})
-		a.scrubber(c)
-		ui.Row(c).Justify(ui.Center).Children(func() {
-			a.transport(c, 72, 10)
-		})
-		ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
-			a.volumeControl(c, 200)
-			a.speedButton(c, "np-speed")
-		})
-	}
+	controls := func() { a.nowPlayingControls(c) }
 	if windowHeight < 700 {
 		art := min(max(windowHeight-200, 160), 320)
 		ui.Row(c).Grow(1).MinWidth(0).Center().Gap(28).Children(func() {
