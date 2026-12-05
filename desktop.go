@@ -201,7 +201,7 @@ func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini
 			ToolTip:        state.tip,
 		}
 		if runtime.GOOS == "linux" {
-			options.Menu = linuxTrayMenu(func() { d.update(d.bringToFront) })
+			options.Menu = linuxTrayMenu(onOpenMiniPlayer, func() { d.update(d.bringToFront) })
 		}
 		tray, err := mygo.NewTray(options)
 		if err != nil {
@@ -209,9 +209,7 @@ func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini
 			d.trayFailed = true
 			return
 		}
-		if runtime.GOOS != "linux" {
-			tray.OnClick(onOpenMiniPlayer)
-		}
+		tray.OnClick(onOpenMiniPlayer)
 		d.tray, d.trayIcon, d.trayShown = tray, name, state
 		return
 	}
@@ -232,8 +230,9 @@ func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini
 	d.tray.SetToolTip(state.tip)
 }
 
-func linuxTrayMenu(openMeiro func()) *mygo.Menu {
+func linuxTrayMenu(openMiniPlayer, openMeiro func()) *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
+		{Label: "Mini player", Click: func(*mygo.MenuItem, *mygo.Window) { openMiniPlayer() }},
 		{Label: "Open Meiro", Click: func(*mygo.MenuItem, *mygo.Window) { openMeiro() }},
 		mygo.Separator(),
 		{Role: mygo.RoleQuit},

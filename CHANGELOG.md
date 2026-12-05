@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Mini player from the Linux tray.** Click the tray icon to open the same mini player as on macOS and Windows, or choose Mini player from the tray menu on panels where a click opens the menu. Linux trays do not say where their icon is, so your desktop places the window.
+
 ## [0.8.5] - 2026-12-05
 
 ### Added
