@@ -95,7 +95,7 @@ func (a *app) channelItems(current *session, open *ui.Signal[bool]) {
 		name := channelName(channel)
 		row := ui.ButtonBase().Key("channel-" + channel.ChannelID + "-" + strconv.Itoa(i))
 		row.Style(s.Height(48), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
-			s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, row.FocusVisible()) }),
+			s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
 			s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
 			s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 			Label(name).Disabled(channel.Disabled)

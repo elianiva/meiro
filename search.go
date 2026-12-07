@@ -392,7 +392,7 @@ func (a *app) searchLanding() {
 				removed := false
 				row := ui.ButtonBase().Key("recent-" + query)
 				row.Style(s.Height(56), s.Margin(0, pageGutter-8), s.Padding(0, 4, 0, 16), s.Gap(16), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer),
-					s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, row.FocusVisible()) }),
+					s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
 					s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
 					s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 					Label(query).OnClick(a.on(func() {
@@ -429,7 +429,7 @@ func (a *app) topResult(item youtube.MusicItem) {
 	card := ui.ButtonBase().Key(key)
 	card.OnHover(func(in bool) { hov.Set(in) })
 	card.Style(s.Padding(8), s.Margin(0, pageGutter-8), s.Gap(20), s.Radius(m3.ExtraLarge), s.Align(s.Center), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, card.FocusVisible()) }),
+		s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
 		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
 		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 		Label(item.Title).OnClick(a.on(func() {

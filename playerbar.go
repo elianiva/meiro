@@ -323,10 +323,9 @@ func (a *app) speedButton(key string) {
 
 // menuRow is a row of the speed menu.
 func menuRow(key string, height float32, role ui.AccessRole) ui.Element {
-	sc := m3.Live()
 	row := ui.ButtonBase().Key(key)
 	row.Style(s.Height(height), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, row.FocusVisible()) }),
+		s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
 		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
 		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).Role(role)
 	return row
@@ -478,7 +477,7 @@ func (a *app) playerBar() {
 			info := ui.ButtonBase().Key("player-info")
 			info.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(14), s.Align(s.Center), s.Radius(m3.Large), s.Padding(0, 8, 0, 0),
 				s.Cursor(s.CursorPointer),
-				s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, info.FocusVisible()) }),
+				s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
 				s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
 				s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 				Label("Open the player")

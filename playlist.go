@@ -437,7 +437,7 @@ func (a *app) playlistChoice(playlist youtube.MusicItem) {
 	sc := m3.Live()
 	row := ui.ButtonBase().Key(itemKey("add-to", playlist))
 	row.Style(s.Height(56), s.Margin(0, 0, 2), s.PaddingX(8), s.Gap(12), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, row.FocusVisible()) }),
+		s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
 		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
 		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 		Label("Add to " + playlist.Title)
