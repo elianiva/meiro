@@ -281,7 +281,7 @@ func (a *app) accountChanged(forgetRatings bool) {
 	a.cancelSuggestions()
 	a.pages.Clear()
 	a.historyRemote.reset()
-	a.historyRev++
+	a.bumpHistory()
 	if forgetRatings {
 		a.forgetAccountState()
 	}

@@ -50,7 +50,7 @@ func (a *app) loadRemoteHistory() {
 	if !a.signedIn() {
 		if len(h.shelves) > 0 || !h.at.IsZero() {
 			h.reset()
-			a.historyRev++
+			a.bumpHistory()
 		}
 		return
 	}
@@ -67,7 +67,7 @@ func (a *app) loadRemoteHistory() {
 		}
 		return accountShelves(result), nil
 	}, func(shelves []remoteShelf, err error) {
-		a.historyRev++
+		a.bumpHistory()
 		if err != nil {
 			log.Printf("loading YouTube Music history: %v", err)
 			h.failed = true
@@ -99,15 +99,15 @@ func (a *app) syncHistoryPage() {
 	p := a.page
 	now := time.Now()
 	day := history.CalendarDay(now)
-	if !p.loadedAt.IsZero() && p.historyRev == a.historyRev && p.historyDay == day {
+	if !p.loadedAt.IsZero() && p.historyRev == a.historyRev.Peek() && p.historyDay == day {
 		return
 	}
-	p.historyRev, p.historyDay, p.loadedAt, p.rowsDirty = a.historyRev, day, now, true
-	if !a.historyLoaded {
+	p.historyRev, p.historyDay, p.loadedAt, p.rowsDirty = a.historyRev.Peek(), day, now, true
+	if !a.historyLoaded.Peek() {
 		p.feed = pageState{loading: true}
 		return
 	}
-	merged := mergeHistory(a.history, a.historyRemote.shelves, now)
+	merged := mergeHistory(a.history.Peek(), a.historyRemote.shelves, now)
 	if len(merged) == 0 && a.signedIn() && a.historyRemote.failed {
 		p.feed = pageState{err: "Could not load your YouTube Music history."}
 		return

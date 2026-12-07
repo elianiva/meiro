@@ -150,7 +150,7 @@ func TestEmptyPagesSayWhatIsMissingAndOfferRetry(t *testing.T) {
 	})
 	t.Run("stats", func(t *testing.T) {
 		a := newTestApp(t)
-		a.historyLoaded = true
+		a.historyLoaded.Set(true)
 		tt := open(t, a, "/stats")
 		mustShow(t, tt, "No plays yet", "14 days")
 		mustNotShow(t, tt, "Retry", "Most played")

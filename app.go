@@ -154,12 +154,12 @@ type app struct {
 
 	historyPath         string
 	blockedVersion      *ui.Signal[uint64] // counts blocked-artist changes, so the rows are built again
-	history             []history.Entry
-	historyRev          int // changes whenever the plays or the account history do
-	historyLoaded       bool
+	history             *ui.Signal[[]history.Entry]
+	historyRev          *ui.Signal[int] // changes whenever the plays or the account history do
+	historyLoaded       *ui.Signal[bool]
 	historyLoading      bool
 	historyDiscard      bool
-	confirmClearHistory bool
+	confirmClearHistory *ui.Signal[bool]
 	historyWriter       history.Writer
 	historyRemote       remoteHistoryState
 	statsRangeDays      int
@@ -217,6 +217,10 @@ func newApp() *app {
 	a.menu = newItemMenu()
 	a.notch = newNotchState()
 	a.blockedVersion = ui.NewSignal(uint64(0))
+	a.history = ui.NewSignalFunc[[]history.Entry](nil, nil)
+	a.historyRev = ui.NewSignal(0)
+	a.historyLoaded = ui.NewSignal(false)
+	a.confirmClearHistory = ui.NewSignal(false)
 	a.crash = ui.NewSignal[*crashState](nil)
 	a.page = newPageData()
 	a.search = newSearchState()

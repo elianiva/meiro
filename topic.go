@@ -44,8 +44,6 @@ type topics struct {
 	library *topic
 	// downloads: a.downloads.
 	downloads *topic
-	// history: a.history and its loading state.
-	history *topic
 	// search: a.search except the query, which is a signal of its own.
 	search *topic
 	// keyboard: a.keyboard (the key map, recording).
@@ -79,7 +77,7 @@ func newTopics() topics {
 	var t topics
 	for _, p := range []**topic{
 		&t.theme, &t.settings, &t.lyrics, &t.library,
-		&t.downloads, &t.history, &t.search, &t.keyboard, &t.tools, &t.mcp,
+		&t.downloads, &t.search, &t.keyboard, &t.tools, &t.mcp,
 		&t.art, &t.stats, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
 	} {
 		*p = newTopic()
@@ -273,16 +271,13 @@ type engineState struct {
 // watched is what a.sync compares: the plain fields that decide the
 // structure of a region, or that a bound value reads.
 type watched struct {
-	historyLen, historyRev int
-	historyLoaded          bool
-	page                   *pageData
-	pageLoading            bool
-	pageErr                string
+	page        *pageData
+	pageLoading bool
+	pageErr     string
 }
 
 func (a *app) watch() watched {
 	w := watched{
-		historyLen: len(a.history), historyRev: a.historyRev, historyLoaded: a.historyLoaded,
 		page: a.page, pageLoading: a.page.feed.loading, pageErr: a.page.feed.err,
 	}
 	return w
@@ -297,11 +292,6 @@ func (a *app) watch() watched {
 func (a *app) sync() {
 	now, was := a.watch(), a.seen
 	a.seen = now
-	if now != was {
-		if now.historyLen != was.historyLen || now.historyRev != was.historyRev || now.historyLoaded != was.historyLoaded {
-			a.touch(a.t.history)
-		}
-	}
 	if a.page.rowsDirty || now.page != was.page || now.pageLoading != was.pageLoading || now.pageErr != was.pageErr {
 		a.touch(a.t.page)
 	}

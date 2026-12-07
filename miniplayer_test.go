@@ -1005,7 +1005,7 @@ func TestNotchFallbackKeepsAudioAndMiniPlayerControls(t *testing.T) {
 		t.Fatal("losing the display interrupted playback or hid the fallback")
 	}
 	a.setNotchCutout(mygo.Rectangle{Width: 180, Height: 32})
-	if a.trayEnabled() || !a.player.Playing() || a.player.Position() < position || a.current.Peek().VideoID != "vid-3" || r.count("vid-3") != resolves || len(a.history) != 1 {
+	if a.trayEnabled() || !a.player.Playing() || a.player.Position() < position || a.current.Peek().VideoID != "vid-3" || r.count("vid-3") != resolves || len(a.history.Peek()) != 1 {
 		t.Fatal("returning to the notch interrupted or restarted audio")
 	}
 	a.saver.Wait()
@@ -1366,7 +1366,7 @@ func TestNotchCoverKeepsPlayingAudio(t *testing.T) {
 	main.Frame()
 	main.Advance(time.Second)
 	nt.Advance(300 * time.Millisecond)
-	if !main.HasText("Now playing") || !main.HasText("Album Track One") || !a.player.Playing() || a.player.Position() < position || a.current.Peek().VideoID != "vid-3" || a.seekVersion != seek || r.count("vid-3") != resolves || len(a.history) != 1 {
+	if !main.HasText("Now playing") || !main.HasText("Album Track One") || !a.player.Playing() || a.player.Position() < position || a.current.Peek().VideoID != "vid-3" || a.seekVersion != seek || r.count("vid-3") != resolves || len(a.history.Peek()) != 1 {
 		t.Fatal("opening Now Playing interrupted, sought, or restarted audio")
 	}
 }
@@ -1470,8 +1470,8 @@ func TestNotchIndicatorFollowsBufferingPlaybackAndPause(t *testing.T) {
 	}
 	a.sync()
 	nt.Frame()
-	if a.player.Position() == 0 || !nt.HasText("Playing") || len(a.history) != 1 {
-		t.Fatalf("real audio did not start: position %v, history %d, %q", a.player.Position(), len(a.history), nt.Texts())
+	if a.player.Position() == 0 || !nt.HasText("Playing") || len(a.history.Peek()) != 1 {
+		t.Fatalf("real audio did not start: position %v, history %d, %q", a.player.Position(), len(a.history.Peek()), nt.Texts())
 	}
 	nt.Advance(time.Second)
 	before := bytes.Clone(nt.Image().Pix)

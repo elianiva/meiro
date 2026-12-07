@@ -79,8 +79,8 @@ func TestAIFilterWaitsForTheNextTrackBeforeHandlingAnotherEnd(t *testing.T) {
 	if a.current.Peek().VideoID != "song-two" || !r.asked("song-two") || r.asked("song-three") {
 		t.Errorf("after lookup: current=%s resolved=%v; want song-two", a.current.Peek().VideoID, r.ids)
 	}
-	if len(a.history) != 2 || a.history[1].VideoID != "song-two" {
-		t.Errorf("history=%v; want only song-one and song-two", a.history)
+	if len(a.history.Peek()) != 2 || a.history.Peek()[1].VideoID != "song-two" {
+		t.Errorf("history=%v; want only song-one and song-two", a.history.Peek())
 	}
 }
 
@@ -144,8 +144,8 @@ func TestEnablingAIFilterCancelsAnExcludedPreload(t *testing.T) {
 				t.Errorf("the player actually advanced to excluded audio: %s", tag)
 			}
 			pollUntil(t, a, "song-three to play", func() bool { return a.current.Peek().VideoID == "song-three" })
-			if len(a.history) != 2 || a.history[1].VideoID != "song-three" {
-				t.Errorf("history=%v; the excluded song must not play", a.history)
+			if len(a.history.Peek()) != 2 || a.history.Peek()[1].VideoID != "song-three" {
+				t.Errorf("history=%v; the excluded song must not play", a.history.Peek())
 			}
 		})
 	}

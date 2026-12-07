@@ -255,11 +255,11 @@ func TestARepeatedTrackIsRecordedAgain(t *testing.T) {
 	a.repeat.Set(repeatTrack)
 	q := []youtube.MusicItem{song("a")}
 	a.play(q[0], q)
-	pollUntil(t, a, "the first play", func() bool { return len(a.history) == 1 })
+	pollUntil(t, a, "the first play", func() bool { return len(a.history.Peek()) == 1 })
 	a.trackEnded()
-	pollUntil(t, a, "the repeat", func() bool { return len(a.history) == 2 })
-	if a.history[0].VideoID != "a" || a.history[1].VideoID != "a" {
-		t.Fatalf("history = %+v, want two plays of the same track", a.history)
+	pollUntil(t, a, "the repeat", func() bool { return len(a.history.Peek()) == 2 })
+	if a.history.Peek()[0].VideoID != "a" || a.history.Peek()[1].VideoID != "a" {
+		t.Fatalf("history = %+v, want two plays of the same track", a.history.Peek())
 	}
 	a.historyWriter.Wait()
 	if saved := history.Read(a.historyPath); len(saved) != 2 {
@@ -316,8 +316,8 @@ func TestAnUnplayableTrackSaysWhyAndRetries(t *testing.T) {
 	if a.playErr.Peek() != "This track is no longer available." || a.loading() {
 		t.Fatalf("playErr=%q loading=%v", a.playErr.Peek(), a.loading())
 	}
-	if len(a.history) != 0 {
-		t.Errorf("the failed track was recorded: %+v", a.history)
+	if len(a.history.Peek()) != 0 {
+		t.Errorf("the failed track was recorded: %+v", a.history.Peek())
 	}
 	delete(r.err, "bad")
 	a.togglePlay()
@@ -366,9 +366,9 @@ func TestAnUnplayableTrackIsSkipped(t *testing.T) {
 	if !strings.Contains(a.notice, "Skipped Track b") {
 		t.Errorf("notice = %q, want it to say what was skipped", a.notice)
 	}
-	for _, entry := range a.history {
+	for _, entry := range a.history.Peek() {
 		if entry.VideoID == "b" {
-			t.Errorf("the skipped track was recorded: %+v", a.history)
+			t.Errorf("the skipped track was recorded: %+v", a.history.Peek())
 		}
 	}
 }
@@ -389,8 +389,8 @@ func TestSkippingStopsAfterAFewFailuresInARow(t *testing.T) {
 	if r.asked("e") {
 		t.Error("the queue went on past the limit")
 	}
-	if len(a.history) != 0 {
-		t.Errorf("the unplayable tracks were recorded: %+v", a.history)
+	if len(a.history.Peek()) != 0 {
+		t.Errorf("the unplayable tracks were recorded: %+v", a.history.Peek())
 	}
 	a.playVideoID("e")
 	if a.current.Peek().VideoID != "g" {
@@ -597,8 +597,8 @@ func TestSignedInPlaybackReportsHistoryOnlyAfterAudioStarts(t *testing.T) {
 	pollUntil(t, a, "signed-in playback report", func() bool {
 		return reports.Load() == 1 && a.player.Playing()
 	})
-	if len(a.history) != 1 || a.history[0].VideoID != "song" {
-		t.Errorf("local history = %+v, want the track that started", a.history)
+	if len(a.history.Peek()) != 1 || a.history.Peek()[0].VideoID != "song" {
+		t.Errorf("local history = %+v, want the track that started", a.history.Peek())
 	}
 }
 
@@ -840,8 +840,8 @@ func TestPlayingATrackThroughToTheEnd(t *testing.T) {
 	if a.playErr.Peek() != "" {
 		t.Errorf("playErr = %q", a.playErr.Peek())
 	}
-	if len(a.history) != 2 || a.history[0].VideoID != "a" || a.history[1].VideoID != "b" {
-		t.Errorf("history = %+v, want only the two tracks that started", a.history)
+	if len(a.history.Peek()) != 2 || a.history.Peek()[0].VideoID != "a" || a.history.Peek()[1].VideoID != "b" {
+		t.Errorf("history = %+v, want only the two tracks that started", a.history.Peek())
 	}
 
 	a.togglePlay()

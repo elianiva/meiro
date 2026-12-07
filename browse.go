@@ -100,7 +100,7 @@ func (a *app) pageList() {
 	}
 	rows := ui.NewSignalFunc(ui.Untrack(build), nil)
 	ui.Watch(func() uint64 {
-		return a.t.page.Get() + a.t.library.Get() + a.blockedVersion.Get() + a.t.history.Get() + a.t.downloads.Get() + a.t.search.Get() +
+		return a.t.page.Get() + a.t.library.Get() + a.blockedVersion.Get() + a.historyStamp() + a.t.downloads.Get() + a.t.search.Get() +
 			a.t.settings.Get() + uint64(cols.Get())
 	}, func(_, _ uint64) { rows.Set(build()) })
 

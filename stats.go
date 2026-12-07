@@ -18,7 +18,7 @@ func (a *app) recordHistory(item youtube.MusicItem) {
 		return
 	}
 	a.loadHistory()
-	a.history = history.Append(a.history, history.Entry{
+	a.history.Set(history.Append(a.history.Peek(), history.Entry{
 		VideoID:   item.VideoID,
 		Title:     item.Title,
 		Artist:    shownArtist(item),
@@ -26,25 +26,37 @@ func (a *app) recordHistory(item youtube.MusicItem) {
 		Duration:  item.Duration,
 		Kind:      string(item.Kind),
 		PlayedAt:  time.Now(),
-	})
-	a.historyRev++
+	}))
+	a.bumpHistory()
 	a.saveHistory()
 }
 
+// bumpHistory counts a change of the plays or of the account history.
+func (a *app) bumpHistory() { a.historyRev.Update(func(v int) int { return v + 1 }) }
+
+// historyStamp follows the plays and returns their count of changes, for a
+// Watch that builds rows from them.
+func (a *app) historyStamp() uint64 {
+	a.history.Get()
+	a.historyLoaded.Get()
+	return uint64(a.historyRev.Get())
+}
+
 func (a *app) loadHistory() {
-	if a.historyLoaded || a.historyLoading {
+	if a.historyLoaded.Peek() || a.historyLoading {
 		return
 	}
 	a.historyLoading = true
 	path := a.historyPath
 	spawn(a, func() []history.Entry { return history.Read(path) }, func(entries []history.Entry) {
-		pending := len(a.history) > 0
+		pending := len(a.history.Peek()) > 0
 		if a.historyDiscard {
 			entries, pending, a.historyDiscard = nil, true, false
 		}
-		a.history = history.Append(entries, a.history...)
-		a.historyLoaded, a.historyLoading = true, false
-		a.historyRev++
+		a.history.Set(history.Append(entries, a.history.Peek()...))
+		a.historyLoaded.Set(true)
+		a.historyLoading = false
+		a.bumpHistory()
 		if pending {
 			a.saveHistory()
 		}
@@ -52,16 +64,16 @@ func (a *app) loadHistory() {
 }
 
 func (a *app) saveHistory() {
-	if a.historyPath == "" || !a.historyLoaded {
+	if a.historyPath == "" || !a.historyLoaded.Peek() {
 		return
 	}
-	a.historyWriter.Save(a.historyPath, a.history)
+	a.historyWriter.Save(a.historyPath, a.history.Peek())
 }
 
 func (a *app) clearHistory() {
-	a.history = nil
-	a.historyRev++
-	if !a.historyLoaded {
+	a.history.Set(nil)
+	a.bumpHistory()
+	if !a.historyLoaded.Peek() {
 		a.historyDiscard = true
 		a.loadHistory()
 		return
@@ -80,17 +92,18 @@ type statsMemo struct {
 
 func (a *app) statsSummary(now time.Time, days int) history.Summary {
 	var last time.Time
-	if n := len(a.history); n > 0 {
-		last = a.history[n-1].PlayedAt
+	entries := a.history.Peek()
+	if n := len(entries); n > 0 {
+		last = entries[n-1].PlayedAt
 	}
 	memo := &a.stats
 	today := history.CalendarDay(now)
-	if memo.valid && memo.entries == len(a.history) && memo.last.Equal(last) && memo.days == days && memo.today == today {
+	if memo.valid && memo.entries == len(entries) && memo.last.Equal(last) && memo.days == days && memo.today == today {
 		return memo.summary
 	}
 	*memo = statsMemo{
-		summary: history.Summarize(a.history, now, days),
-		entries: len(a.history), last: last, days: days, today: today, valid: true,
+		summary: history.Summarize(entries, now, days),
+		entries: len(entries), last: last, days: days, today: today, valid: true,
 	}
 	return memo.summary
 }
@@ -125,11 +138,10 @@ func (a *app) statsPage() {
 			})
 			region(a, "the stats", func() statsKey {
 				a.t.stats.Get()
-				a.t.history.Get()
-				return statsKey{a.statsRangeDays, a.historyRev, len(a.history), a.historyLoaded}
+				return statsKey{a.statsRangeDays, a.historyRev.Get(), len(a.history.Get()), a.historyLoaded.Get()}
 			}, func(statsKey) {
 				summary := a.statsSummary(ui.Current().Now(), a.statsRangeDays)
-				if summary.Plays == 0 && a.historyLoaded {
+				if summary.Plays == 0 && a.historyLoaded.Peek() {
 					a.message(m3.IconTrending, "No plays yet", "Songs you listen to in Meiro are counted here, for the last "+strconv.Itoa(a.statsRangeDays)+" days.", "", nil)
 					return
 				}

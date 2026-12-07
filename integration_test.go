@@ -1535,8 +1535,8 @@ func TestHistoryLoadMergesPendingPlays(t *testing.T) {
 	}
 	a.run = func(work func()) { work() }
 	finish()
-	if len(a.history) != 2 || a.history[0].VideoID != "old" || a.history[1].VideoID != "new" {
-		t.Fatalf("history = %+v", a.history)
+	if len(a.history.Peek()) != 2 || a.history.Peek()[0].VideoID != "old" || a.history.Peek()[1].VideoID != "new" {
+		t.Fatalf("history = %+v", a.history.Peek())
 	}
 }
 
@@ -1564,7 +1564,7 @@ func TestClearHistoryFromSettings(t *testing.T) {
 	if err := tt.Click("Clear history"); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.history) != 2 {
+	if len(a.history.Peek()) != 2 {
 		t.Fatal("the first click cleared the history without asking")
 	}
 	if err := tt.Click("Keep"); err != nil {
@@ -1577,8 +1577,8 @@ func TestClearHistoryFromSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.historyWriter.Wait()
-	if len(a.history) != 0 || len(history.Read(a.historyPath)) != 0 {
-		t.Errorf("history left: %d in memory, %d on disk", len(a.history), len(history.Read(a.historyPath)))
+	if len(a.history.Peek()) != 0 || len(history.Read(a.historyPath)) != 0 {
+		t.Errorf("history left: %d in memory, %d on disk", len(a.history.Peek()), len(history.Read(a.historyPath)))
 	}
 	tt.Frame()
 	if !tt.HasText("No plays are kept on this device.") {
@@ -1604,8 +1604,8 @@ func TestClearHistoryWhileItLoads(t *testing.T) {
 	a.run = func(work func()) { work() }
 	finish()
 	a.historyWriter.Wait()
-	if len(a.history) != 0 || len(history.Read(a.historyPath)) != 0 {
-		t.Errorf("the read brought plays back: %d in memory, %d on disk", len(a.history), len(history.Read(a.historyPath)))
+	if len(a.history.Peek()) != 0 || len(history.Read(a.historyPath)) != 0 {
+		t.Errorf("the read brought plays back: %d in memory, %d on disk", len(a.history.Peek()), len(history.Read(a.historyPath)))
 	}
 }
 
@@ -1614,12 +1614,12 @@ func TestHistoryPageMergesAccountAndLocalPlays(t *testing.T) {
 	a := signedInApp(t)
 	a.settings.AutoPlay = false
 	now := time.Now()
-	a.historyLoaded = true
-	a.history = []history.Entry{
+	a.historyLoaded.Set(true)
+	a.history.Set([]history.Entry{
 		{VideoID: "shared-today", Title: "Shared Today", Artist: "Local Artist", PlayedAt: now.Add(-time.Minute)},
 		{VideoID: "local-yesterday", Title: "Local Yesterday", Artist: "Local Artist", PlayedAt: now.AddDate(0, 0, -1)},
 		{VideoID: "local-week", Title: "Local Week", Artist: "Local Artist", PlayedAt: now.AddDate(0, 0, -3)},
-	}
+	})
 	a.router.Push("/history")
 	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
@@ -1660,10 +1660,10 @@ func TestHistoryPageMergesAccountAndLocalPlays(t *testing.T) {
 func TestHistoryPageStaysLocalWhenSignedOut(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
-	a.historyLoaded = true
-	a.history = []history.Entry{
+	a.historyLoaded.Set(true)
+	a.history.Set([]history.Entry{
 		{VideoID: "local-today", Title: "Local Today", Artist: "Local Artist", PlayedAt: time.Now()},
-	}
+	})
 	tt := open(t, a, "/history")
 
 	if historyLoads.Load() != 0 {
@@ -1676,7 +1676,7 @@ func TestHistoryPageStaysLocalWhenSignedOut(t *testing.T) {
 func TestHistoryPageWithoutPlays(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
-	a.historyLoaded = true
+	a.historyLoaded.Set(true)
 	tt := open(t, a, "/history")
 
 	mustShow(t, tt, "History", "No listening history yet", "Songs you play in Meiro show up here.")
@@ -1688,10 +1688,10 @@ func TestHistoryPageKeepsLocalPlaysWhenYouTubeFails(t *testing.T) {
 	historyFails.Store(true)
 	t.Cleanup(resetFakes)
 	a := signedInApp(t)
-	a.historyLoaded = true
-	a.history = []history.Entry{
+	a.historyLoaded.Set(true)
+	a.history.Set([]history.Entry{
 		{VideoID: "local-today", Title: "Local Today", Artist: "Local Artist", PlayedAt: time.Now()},
-	}
+	})
 	tt := open(t, a, "/history")
 
 	if historyLoads.Load() != 1 {
@@ -1705,7 +1705,7 @@ func TestHistoryPageOffersRetryWhenOnlyYouTubeFails(t *testing.T) {
 	resetFakes()
 	historyFails.Store(true)
 	a := signedInApp(t)
-	a.historyLoaded = true
+	a.historyLoaded.Set(true)
 	tt := open(t, a, "/history")
 
 	mustShow(t, tt, "Could not load this page", "Could not load your YouTube Music history.", "Retry")
