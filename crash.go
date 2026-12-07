@@ -99,7 +99,7 @@ func (a *app) crashDialog() {
 	if d == nil {
 		return
 	}
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	// Escape or the scrim closes the dialog through its signal.
 	ui.Watch(d.open.Get, func(open, _ bool) {
 		if !open {

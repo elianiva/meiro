@@ -178,7 +178,7 @@ type panelLayout struct {
 
 func (a *app) nowPlayingView() {
 	c := ui.Current()
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	np := &a.nowPlaying
 	size := c.Size()
 	target := float32(0)
@@ -315,7 +315,7 @@ func (a *app) nowPlayingArtwork(imageSize int, artSize, radius float32) {
 			}
 			menuButton = m3.IconButton(m3.IconButtonSpec{
 				Icon: m3.IconMore, Label: "More options for " + a.current.Title, Key: k.key + "-button",
-				Container: m3.Of().Scheme.SurfaceContainerHighest.Alpha(0.85),
+				Container: m3.Alpha(m3.Live().SurfaceContainerHighest, 0.85),
 				OnClick:   a.on(func() { a.menu.show(k.key, false, 0, 0) }),
 			}).Style(s.Attach(s.AnchorTopRight, s.AnchorTopRight), s.Top(8), s.Right(8))
 		})
@@ -326,10 +326,10 @@ func (a *app) nowPlayingArtwork(imageSize int, artSize, radius float32) {
 	})
 }
 
-func panelSurface(sc m3.Scheme) s.Color { return sc.SurfaceContainerLow.Alpha(0.9) }
+func panelSurface(sc m3.Roles) m3.Source { return m3.Alpha(sc.SurfaceContainerLow, 0.9) }
 
 func (a *app) sidePanel(wide, compactQueue bool) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	card := ui.Column().Key("np-side").Style(s.Radius(m3.ExtraLarge), s.Background(panelSurface(sc)), s.Overflow(s.Clip), s.Gap(4))
 	if compactQueue {
 		card.Style(s.Padding(4, 0, 0))
@@ -370,7 +370,7 @@ func (a *app) sidePanel(wide, compactQueue bool) {
 }
 
 func (a *app) nowPlayingTabs(compact bool) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	np := &a.nowPlaying
 	selected := ui.NewSignal(int(np.tab))
 	ui.Watch(a.t.panel.Get, func(_, _ uint64) { selected.Set(int(np.tab)) })
@@ -400,9 +400,9 @@ func (a *app) nowPlayingTabs(compact bool) {
 			})
 			colors := func() (container, content s.Color) {
 				if selected.Get() == i {
-					return sc.SecondaryContainer, sc.OnSecondaryContainer
+					return sc.SecondaryContainer(), sc.OnSecondaryContainer()
 				}
-				return s.Transparent, sc.OnSurfaceVariant
+				return s.Transparent, sc.OnSurfaceVariant()
 			}
 			button := group.Tab()
 			button.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(m3.MinTarget), s.Align(s.Center), s.Justify(s.Center), s.Radius(m3.Full),
@@ -443,7 +443,7 @@ func (a *app) nowPlayingTabs(compact bool) {
 }
 
 func (a *app) queueSourceLine(compact bool) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	role := m3.LabelLarge
 	if compact {
 		role = m3.LabelMedium
@@ -551,7 +551,7 @@ func (a *app) selectQueueRow(index int, mods ui.Modifiers) {
 }
 
 func (a *app) queueView(compact bool) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	q := &a.queue
 	gap, top, pull, pad := float32(20), float32(8), float32(8), float32(16)
 	rowGap := float32(12)
@@ -615,7 +615,7 @@ func (a *app) queueView(compact bool) {
 }
 
 func (a *app) queueList(compact bool) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	q := &a.queue
 	np := &a.nowPlaying
 	// The list's items are the keys alone: a row whose item changes is made
@@ -654,7 +654,7 @@ func (a *app) queueList(compact bool) {
 				height = 32
 				topPadding = 4
 			}
-			ui.Column().Style(s.Height(height), s.Justify(s.Center), s.Background(sc.SurfaceContainerLow.Mix(sc.Surface, 0.1)), s.Padding(topPadding, 8, 0)).Children(func() {
+			ui.Column().Style(s.Height(height), s.Justify(s.Center), s.Background(m3.Mix(sc.SurfaceContainerLow, sc.Surface, 0.1)), s.Padding(topPadding, 8, 0)).Children(func() {
 				m3.EmphasizedText(m3.TitleSmall, "Recommended").Style(s.TextColor(sc.OnSurfaceVariant), s.SingleLine(true))
 			})
 			return
@@ -780,7 +780,7 @@ type detailsKey struct {
 }
 
 func (a *app) detailsView() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	d := &a.nowPlaying.details
 	region(a, "the details tab", func() detailsKey {
 		a.t.lyrics.Get()
@@ -836,13 +836,14 @@ func (a *app) detailsView() {
 }
 
 func (a *app) detailsShow(details *youtube.EpisodeDetails) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	show := ui.ButtonBase().Key("details-show")
+	hov := ui.NewSignal(false)
 	show.Style(s.Direction(s.Horizontal), s.AlignSelf(s.Start), s.Gap(8), s.Align(s.Center), s.Padding(4, 8, 4, 4), s.Margin(0, -4), s.Radius(m3.Full), s.Cursor(s.CursorPointer),
 		s.Background(func() s.Color {
-			return m3.Layer(sc.SurfaceContainerLow, sc.OnSurface, hoverOpacity(show.FocusVisible()))
-		}),
-		s.Hover(s.Background(m3.Layer(sc.SurfaceContainerLow, sc.OnSurface, hoverOpacity(true))))).Label(details.Show)
+			return m3.Layer(sc.SurfaceContainerLow(), sc.OnSurface(), hoverOpacity(hov.Get() || show.FocusVisible()))
+		})).Label(details.Show)
+	show.OnHover(func(in bool) { hov.Set(in) })
 	show.Children(func() {
 		if details.ShowThumbnail != "" {
 			a.art(details.ShowThumbnail, 48, 24, m3.Full)

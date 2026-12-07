@@ -104,7 +104,7 @@ type scrubberKey struct {
 // player change nothing but the signal, and a seek happens as the slider is
 // let go, or as the keys move it.
 func (a *app) scrubber() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	muted := s.TextColor(sc.OnSurfaceVariant)
 	ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 		m3.LabelMedium.Style(ui.Text(func() string {
@@ -234,7 +234,7 @@ func (a *app) volumeControl(sliderWidth float32) {
 // that shows while the pointer or the keyboard focus is on the button or
 // the popup.
 func (a *app) compactVolumeControl() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	ui.Row().Style(s.NoShrink(true)).Children(func() {
 		open := ui.NewSignal(false)
 		anchorIn, panelIn, sliderFocus := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
@@ -323,17 +323,17 @@ func (a *app) speedButton(key string) {
 
 // menuRow is a row of the speed menu.
 func menuRow(key string, height float32, role ui.AccessRole) ui.Element {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	row := ui.ButtonBase().Key(key)
 	row.Style(s.Height(height), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface, false, false, row.FocusVisible()) }),
-		s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
-		s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).Role(role)
+		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, row.FocusVisible()) }),
+		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).Role(role)
 	return row
 }
 
 func (a *app) speedMenuRow(key string, speed float64, open, choices *ui.Signal[bool]) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	row := menuRow(key+"-choices", 48, ui.RoleMenuItem).Label("Playback speed").OnClick(func() { choices.Set(true) })
 	row.Children(func() {
 		m3.LabelLarge.Style(ui.Text("Playback speed"), false).Style(s.Grow(1), s.SingleLine(true), s.TextColor(sc.OnSurface))
@@ -350,7 +350,7 @@ func (a *app) speedMenuRow(key string, speed float64, open, choices *ui.Signal[b
 }
 
 func (a *app) speedChoices(key string, speed float64, open, choices *ui.Signal[bool]) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	ui.Row().Style(s.Height(48), s.Gap(4), s.Align(s.Center)).Children(func() {
 		m3.IconButton(m3.IconButtonSpec{
 			Icon: m3.IconChevronLeft, Label: "Back to the player menu", Size: m3.Small40, Key: key + "-back",
@@ -399,7 +399,7 @@ type lineKey struct {
 }
 
 func (a *app) trackLine(title, subtitle m3.Role, links bool) ui.Element {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	name := derive(func() string { return a.current.Title }, a.t.playback)
 	line := derive(func() string {
 		if a.playErr != "" {
@@ -464,7 +464,7 @@ var slideIn = ui.Animation{Spring: ui.SpringOptions{Mass: 1, Stiffness: 380, Dam
 
 func (a *app) playerBar() {
 	c := ui.Current()
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	size := c.Size()
 	layout := ui.NewMemo(func() barLayout {
 		w := size.Get().Width
@@ -478,9 +478,9 @@ func (a *app) playerBar() {
 			info := ui.ButtonBase().Key("player-info")
 			info.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(14), s.Align(s.Center), s.Radius(m3.Large), s.Padding(0, 8, 0, 0),
 				s.Cursor(s.CursorPointer),
-				s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface, false, false, info.FocusVisible()) }),
-				s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
-				s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+				s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, info.FocusVisible()) }),
+				s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
+				s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 				Label("Open the player")
 			info.Children(func() {
 				region(a, "the player cover", func() bool { a.t.playback.Get(); return a.current.IsVideo() }, func(video bool) {

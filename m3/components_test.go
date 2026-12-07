@@ -36,7 +36,7 @@ func TestComponentsMount(t *testing.T) {
 			Art(nil, 40, 8)
 			Avatar("bob", nil, 30)
 			LoadingIndicator(24, true)
-			Equalizer(18, true, Of().Scheme.Primary)
+			Equalizer(18, true, Live().Primary)
 			Text(BodyMedium, "hello")
 		})
 		Snackbars(0)

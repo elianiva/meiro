@@ -102,7 +102,7 @@ func (a *app) toolsCard() {
 const reportTimeout = 15 * time.Second
 
 func (a *app) reportCard() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	a.settingsCard("Support", m3.IconError, func() {
 		ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
 			settingLabel("Something not working?", "Open a new issue on GitHub with the Meiro, system, yt-dlp and ffmpeg versions filled in. Nothing about your account or listening is included.").Style(s.Grow(1))

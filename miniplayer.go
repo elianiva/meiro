@@ -51,7 +51,7 @@ func (a *app) miniPlayer() {
 					})
 				})
 				region(a, "the mini player title", func() bool { a.t.playback.Get(); return a.current.VideoID == "" }, func(empty bool) {
-					sc := m3.Of().Scheme
+					sc := m3.Live()
 					if empty {
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 							m3.EmphasizedText(m3.TitleMedium, "Nothing playing").Style(s.TextColor(sc.OnSurface))

@@ -28,13 +28,13 @@ func (a *app) hero() {
 }
 
 func (a *app) heroBody(k heroKey) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	d, r, id, none := k.d, k.r, k.id, k.none
 	artRadius := m3.ExtraLargeInc
 	if r.target == youtube.TargetArtist {
 		artRadius = m3.Full
 	}
-	wash := sc.PrimaryContainer.Mix(sc.Surface, 0.45)
+	wash := m3.Mix(sc.PrimaryContainer, sc.Surface, 0.45)
 	artSize, gap, titleRole := float32(220), float32(28), m3.DisplaySmall
 	if k.narrow {
 		artSize, gap, titleRole = 150, 20, m3.HeadlineMedium
@@ -44,7 +44,7 @@ func (a *app) heroBody(k heroKey) {
 		buttons = m3.Small40
 	}
 	showMenu := func() { a.menu.show("hero", false, 0, 0) }
-	ui.Row().Style(s.Padding(8, pageGutter, 28), s.Gap(gap), s.Align(s.End), ui.GradientFill(ui.LinearGradient{From: wash, To: sc.Surface, Angle: 180})).Children(func() {
+	ui.Row().Style(s.Padding(8, pageGutter, 28), s.Gap(gap), s.Align(s.End), s.Dynamic(func() s.Attr { return ui.GradientFill(ui.LinearGradient{From: wash(), To: sc.Surface(), Angle: 180}) })).Children(func() {
 		art := a.art(d.art, 448, artSize, artRadius, func() {
 			catcher := ui.ButtonBase().Key("hero-art").Style(s.Width(artSize), s.Height(artSize), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Radius(artRadius), s.Background(s.Transparent)).Label("More options for " + d.title)
 			catcher.OnPointer(func(ev ui.PointerEvent) {
@@ -126,7 +126,7 @@ func (a *app) compactHeader(shown *ui.Animated) {
 		if d.title == "" {
 			return
 		}
-		sc := m3.Of().Scheme
+		sc := m3.Live()
 		playLabel, shuffleLabel := "Play", "Shuffle"
 		if k.target == youtube.TargetPlaylist {
 			playLabel, shuffleLabel = "Play playlist", "Shuffle playlist"

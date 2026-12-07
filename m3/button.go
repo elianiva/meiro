@@ -403,7 +403,7 @@ type IconButtonSpec struct {
 	LoadingFunc  func() bool
 	Off          func() bool
 	Key          any
-	Container    style.Color
+	Container    Source
 	Dimension    float32
 	OnClick      func()
 }
@@ -442,9 +442,9 @@ func IconButton(spec IconButtonSpec) ui.Element {
 		case OutlinedIcon:
 			container, content, outline = containerColors(sc, Outlined, spec.Toggle, sel)
 		default:
-			container, content = spec.Container, sc.OnSurfaceVariant
-			if spec.Container.A != 0 {
-				content = sc.OnSurface
+			content = sc.OnSurfaceVariant
+			if spec.Container != nil {
+				container, content = spec.Container(), sc.OnSurface
 			}
 			if spec.Toggle && sel {
 				content = sc.Primary

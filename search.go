@@ -167,9 +167,9 @@ func suggestionKey(position int) string {
 	return "suggestion-item-" + strconv.Itoa(position)
 }
 
-func searchTint() s.Color {
-	sc := m3.Of().Scheme
-	return sc.PrimaryContainer.Mix(sc.Surface, 0.72)
+func searchTint() m3.Source {
+	sc := m3.Live()
+	return m3.Mix(sc.PrimaryContainer, sc.Surface, 0.72)
 }
 
 // searchBar makes the field of the top bar. Its text is a.search.query, so
@@ -246,7 +246,7 @@ func (a *app) searchSuggestions(bar, field ui.Element) {
 		width := max(bar.Bounds().W, 320)
 		var rows []ui.Element
 		ui.PopoverBase(bar, st.suggestOpen, func(panel ui.Element) {
-			sc := m3.Of().Scheme
+			sc := m3.Live()
 			panel.Key("search-suggestions").Style(s.Width(width), s.Padding(8), s.Gap(2), s.Radius(m3.Large),
 				s.Background(sc.SurfaceContainerHigh), s.TextColor(sc.OnSurface)).Role(ui.RoleListBox).Label("Search suggestions")
 			m3.Elevation(panel, 3)
@@ -272,15 +272,15 @@ func (a *app) searchSuggestions(bar, field ui.Element) {
 }
 
 func (a *app) suggestionRow(query string, slot, total int, choose func()) ui.Element {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	highlighted := func() bool { return a.search.highlight.Get() == slot }
 	row := ui.ButtonBase().Key("suggestion-" + query)
 	row.Style(s.Height(m3.MinTarget), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
 		s.Background(func() s.Color {
-			return m3.StateFill(s.Transparent, sc.OnSurface, false, false, highlighted() || row.FocusVisible())
+			return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, highlighted() || row.FocusVisible())
 		}),
-		s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
-		s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 		Label(query).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).OnClick(choose)
 	row.Children(func() {
 		ui.Icon(m3.IconSearch).Style(s.FontSize(20), s.TextColor(sc.OnSurfaceVariant))
@@ -290,16 +290,16 @@ func (a *app) suggestionRow(query string, slot, total int, choose func()) ui.Ele
 }
 
 func (a *app) suggestionItem(item youtube.MusicItem, position, slot, total int, choose func()) ui.Element {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	key := suggestionKey(position)
 	highlighted := func() bool { return a.search.highlight.Get() == slot }
 	row := ui.ButtonBase().Key(key)
 	row.Style(s.Height(56), s.Padding(8, 8), s.Gap(12), s.Radius(m3.Medium), s.Align(s.Center), s.Cursor(s.CursorPointer),
 		s.Background(func() s.Color {
-			return m3.StateFill(s.Transparent, sc.OnSurface, false, false, highlighted() || row.FocusVisible())
+			return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, highlighted() || row.FocusVisible())
 		}),
-		s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
-		s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 		Label(item.Title).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).OnClick(choose)
 	row.OnPointer(a.menuPointer(row, key))
 	a.menuShortcut(row, key)
@@ -378,7 +378,7 @@ func (a *app) searchLanding() {
 		a.t.settings.Get()
 		return strings.Join(a.settings.Recent, "\x00")
 	}, func(string) {
-		sc := m3.Of().Scheme
+		sc := m3.Live()
 		if len(a.settings.Recent) == 0 {
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				a.message(m3.IconSearch, "Find your next favourite",
@@ -392,9 +392,9 @@ func (a *app) searchLanding() {
 				removed := false
 				row := ui.ButtonBase().Key("recent-" + query)
 				row.Style(s.Height(56), s.Margin(0, pageGutter-8), s.Padding(0, 4, 0, 16), s.Gap(16), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer),
-					s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface, false, false, row.FocusVisible()) }),
-					s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
-					s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+					s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, row.FocusVisible()) }),
+					s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
+					s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 					Label(query).OnClick(a.on(func() {
 					if removed {
 						removed = false
@@ -420,7 +420,7 @@ func (a *app) searchLanding() {
 }
 
 func (a *app) topResult(item youtube.MusicItem) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	target := item.Target()
 	key := "top-result"
 	menuKey := key + "-menu"
@@ -429,9 +429,9 @@ func (a *app) topResult(item youtube.MusicItem) {
 	card := ui.ButtonBase().Key(key)
 	card.OnHover(func(in bool) { hov.Set(in) })
 	card.Style(s.Padding(8), s.Margin(0, pageGutter-8), s.Gap(20), s.Radius(m3.ExtraLarge), s.Align(s.Center), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface, false, false, card.FocusVisible()) }),
-		s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
-		s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, card.FocusVisible()) }),
+		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 		Label(item.Title).OnClick(a.on(func() {
 		a.rememberCover(key, item)
 		a.activate(item, a.page.playable)
@@ -443,7 +443,7 @@ func (a *app) topResult(item youtube.MusicItem) {
 	card.Children(func() {
 		art := a.art(item.Thumbnail, 256, 132, artRadius(item, m3.LargeIncreased), func() {
 			ui.Show(opening, func() {
-				ui.Box().Style(s.Width(132), s.Height(132), s.Radius(artRadius(item, m3.LargeIncreased)), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Align(s.Center), s.Justify(s.Center), s.Background(sc.Scrim.Alpha(0.45))).Children(func() {
+				ui.Box().Style(s.Width(132), s.Height(132), s.Radius(artRadius(item, m3.LargeIncreased)), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Align(s.Center), s.Justify(s.Center), s.Background(m3.Alpha(sc.Scrim, 0.45))).Children(func() {
 					m3.LoadingIndicatorIn(28, s.RGB(255, 255, 255))
 				})
 			}, func() {
@@ -453,7 +453,7 @@ func (a *app) topResult(item youtube.MusicItem) {
 				shown := func() bool { return hov.Get() || card.FocusWithin() || menuOpened.Get() }
 				menuButton = m3.IconButton(m3.IconButtonSpec{
 					Icon: m3.IconMore, Label: "More options for " + item.Title, Key: menuKey,
-					Container: sc.SurfaceContainerHighest.Alpha(0.85),
+					Container: m3.Alpha(sc.SurfaceContainerHighest, 0.85),
 					OnClick:   a.on(func() { a.menu.show(menuKey, false, 0, 0) }),
 				}).Style(s.Attach(s.AnchorTopRight, s.AnchorTopRight), s.Top(0), s.Right(0), s.Opacity(func() float32 {
 					if shown() {

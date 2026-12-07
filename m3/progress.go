@@ -35,6 +35,12 @@ func LoadingIndicatorIn(size float32, colour style.Color) ui.Element {
 	return loadingIndicator(size, false, func() style.Color { return colour }, nil)
 }
 
+// LoadingIndicatorLive is LoadingIndicatorIn in a color that follows the
+// theme.
+func LoadingIndicatorLive(size float32, colour Source) ui.Element {
+	return loadingIndicator(size, true, colour, nil)
+}
+
 // loadingIndicator draws in the color shape gives, over the disc when there
 // is one; both follow the theme. follows says that shape reads signals.
 func loadingIndicator(size float32, follows bool, shape, disc func() style.Color) ui.Element {
@@ -85,10 +91,11 @@ func loadingIndicator(size float32, follows bool, shape, disc func() style.Color
 	return e
 }
 
-func Equalizer(size float32, playing bool, color style.Color) ui.Element {
+func Equalizer(size float32, playing bool, color Source) ui.Element {
 	c := ui.Current()
 	e := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
 	still := c.Preferences().ReduceMotion
+	repaintOnTheme(e, palette())
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		if playing && !still {
 			animatePaint(p)
@@ -106,7 +113,7 @@ func Equalizer(size float32, playing bool, color style.Color) ui.Element {
 			if !playing {
 				y = r.Y + (r.H-bh)/2
 			}
-			p.Fill(ui.Rect{X: x, Y: y, W: bar, H: bh}, color, bar/2)
+			p.Fill(ui.Rect{X: x, Y: y, W: bar, H: bh}, ui.Untrack(color), bar/2)
 		}
 	})
 	return e

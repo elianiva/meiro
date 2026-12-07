@@ -102,7 +102,7 @@ func (a *app) playingRow(item youtube.MusicItem, o songOptions) bool {
 
 func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songOptions) {
 	c := ui.Current()
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	isSong := item.IsTrack()
 	rowKey := o.rowKey
 	if o.list == queueList && rowKey == "" {
@@ -167,24 +167,24 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 	titleColour := func() s.Color {
 		switch {
 		case playing.Get():
-			return sc.OnSecondaryContainer
+			return sc.OnSecondaryContainer()
 		case selected():
-			return sc.OnPrimary
+			return sc.OnPrimary()
 		case blocked.Get():
-			return sc.OnSurface.Alpha(0.38)
+			return sc.OnSurface().Alpha(0.38)
 		}
-		return sc.OnSurface
+		return sc.OnSurface()
 	}
 	subColour := func() s.Color {
 		switch {
 		case playing.Get():
-			return sc.OnSecondaryContainer.Alpha(0.8)
+			return sc.OnSecondaryContainer().Alpha(0.8)
 		case selected():
-			return sc.OnPrimary.Alpha(0.8)
+			return sc.OnPrimary().Alpha(0.8)
 		case blocked.Get():
-			return sc.OnSurfaceVariant.Alpha(0.38)
+			return sc.OnSurfaceVariant().Alpha(0.38)
 		}
-		return sc.OnSurfaceVariant
+		return sc.OnSurfaceVariant()
 	}
 	// slot is what the number or the artwork shows: the loading ring, the
 	// equalizer, the play glyph on hover, or nothing special.
@@ -211,9 +211,9 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		s.Background(func() s.Color {
 			container := s.Transparent
 			if playing.Get() {
-				container = sc.SecondaryContainer
+				container = sc.SecondaryContainer()
 			}
-			return m3.StateFill(container, sc.OnSurface, hov() && !playing.Get(), pressed.Get(), false)
+			return m3.StateFill(container, sc.OnSurface(), hov() && !playing.Get(), pressed.Get(), false)
 		}))
 	if o.inset {
 		row.Style(s.Margin(0, pageGutter-8))
@@ -249,9 +249,9 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		}{}
 		ui.Effect(func() {
 			ring.on = main.FocusVisible() || queueCursor() && selected()
-			ring.color = sc.Primary
+			ring.color = sc.Primary()
 			if selected() && !playing.Get() {
-				ring.color = sc.OnPrimary
+				ring.color = sc.OnPrimary()
 			}
 			row.Repaint()
 		})
@@ -275,7 +275,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 					ui.DynamicOn(slot, func(k int) {
 						switch k {
 						case slotLoading:
-							m3.LoadingIndicatorIn(iconSize, sc.Primary)
+							m3.LoadingIndicatorLive(iconSize, sc.Primary)
 						case slotPlaying:
 							a.equalizer(sc.Primary)
 						case slotPlay:
@@ -289,13 +289,13 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 				a.art(item.Thumbnail, artPixels, artSize, artRadius(item, m3.Medium), func() {
 					if isSong {
 						ui.Show(func() bool { return playing.Get() || hov() }, func() {
-							ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Radius(artRadius(item, m3.Medium)), s.Align(s.Center), s.Justify(s.Center), s.Background(sc.Scrim.Alpha(0.45))).Children(func() {
+							ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Radius(artRadius(item, m3.Medium)), s.Align(s.Center), s.Justify(s.Center), s.Background(m3.Alpha(sc.Scrim, 0.45))).Children(func() {
 								ui.DynamicOn(slot, func(k int) {
 									switch k {
 									case slotLoading:
 										m3.LoadingIndicatorIn(iconSize, s.RGB(255, 255, 255))
 									case slotPlaying:
-										a.equalizer(s.RGB(255, 255, 255))
+										a.equalizer(m3.Const(s.RGB(255, 255, 255)))
 									default:
 										ui.Icon(m3.IconPlay).Style(s.FontSize(iconSize), s.TextColor(s.RGB(255, 255, 255)))
 									}
@@ -402,6 +402,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		ui.Effect(func() {
 			heldButton.Get()
 			menuOpened.Get()
+			sc.Surface() // the theme
 			menuButton.Repaint()
 		})
 		menuButton.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -409,12 +410,12 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 			shape := ui.Rect{X: r.X + (r.W-side)/2, Y: r.Y + (r.H-side)/2, W: side, H: side}
 			container := s.Transparent
 			if menuContainer.on {
-				container = sc.SurfaceContainerHighest
+				container = ui.Untrack(sc.SurfaceContainerHighest)
 				p.Fill(shape, container, side/2)
 			}
 			// The button stays hovered while its menu is open.
 			if heldButton.Peek() && menuOpened.Peek() && !buttonIn.Peek() {
-				p.Fill(shape, m3.StateFill(container, sc.OnSurfaceVariant, true, false, false), side/2)
+				p.Fill(shape, m3.StateFill(container, ui.Untrack(sc.OnSurfaceVariant), true, false, false), side/2)
 			}
 		})
 		if rightAlignedLength {
@@ -503,7 +504,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 
 // equalizer is the bars of a playing row: still while paused, moving while
 // playing, made again as that changes.
-func (a *app) equalizer(color s.Color) {
+func (a *app) equalizer(color m3.Source) {
 	ui.DynamicOn(func() bool { a.t.playback.Get(); return a.player.Playing() }, func(playing bool) {
 		m3.Equalizer(18, playing, color)
 	})

@@ -89,7 +89,7 @@ func (a *app) swipeRow(row, main ui.Element, sw *swiper, o swipeRowOptions, act 
 }
 
 func (a *app) swipeReveal(p *ui.Painter, r ui.Rect, dx float32, o swipeRowOptions) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	fill, ink := sc.SecondaryContainer, sc.OnSecondaryContainer
 	if o.remove {
 		fill, ink = sc.ErrorContainer, sc.OnErrorContainer
@@ -104,7 +104,7 @@ func (a *app) swipeReveal(p *ui.Painter, r ui.Rect, dx float32, o swipeRowOption
 	}
 	middle := r.Y + r.H/2
 	p.Clip(r, o.radius, func() {
-		p.Fill(strip, fill, 0)
+		p.Fill(strip, ui.Untrack(fill), 0)
 		p.Clip(strip, 0, func() {
 			var mark ui.Path
 			if o.remove {
@@ -114,7 +114,7 @@ func (a *app) swipeReveal(p *ui.Painter, r ui.Rect, dx float32, o swipeRowOption
 				mark.MoveTo(centre-swipeGlyphArm, middle).LineTo(centre+swipeGlyphArm, middle)
 				mark.MoveTo(centre, middle-swipeGlyphArm).LineTo(centre, middle+swipeGlyphArm)
 			}
-			p.StrokePath(&mark, swipeGlyphWidth, ink)
+			p.StrokePath(&mark, swipeGlyphWidth, ui.Untrack(ink))
 		})
 	})
 }

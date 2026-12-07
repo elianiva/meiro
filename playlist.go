@@ -89,7 +89,7 @@ func (a *app) newPlaylistDialog() {
 			a.sync()
 		}
 	})
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	m3.Dialog(d.open, 480, func() {
 		m3.EmphasizedText(m3.HeadlineSmall, "New playlist")
 		if song := d.song; song.VideoID != "" {
@@ -97,7 +97,7 @@ func (a *app) newPlaylistDialog() {
 		}
 		m3.Text(m3.BodyMedium, "Meiro makes it private to your account.").Style(s.TextColor(sc.OnSurfaceVariant))
 		ui.Column().Key("playlist-name").Style(s.Padding(12, 16), s.Radius(m3.Large), s.Background(sc.SurfaceContainerHighest),
-			s.FocusWithin(s.BorderWidth(2), s.BorderColor(sc.Primary))).Children(func() {
+			s.FocusWithin(s.BorderWidth(2), s.BorderColor(s.Palette.Accent))).Children(func() {
 			ui.TextInputBase(d.name).
 				Placeholder("Playlist name").
 				OnSubmit(a.on(a.createNewPlaylist)).Key("playlist-name-field").
@@ -161,7 +161,7 @@ func (a *app) deletePlaylistDialog() {
 			a.sync()
 		}
 	})
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	m3.Dialog(d.open, 480, func() {
 		m3.EmphasizedText(m3.HeadlineSmall, "Delete playlist")
 		m3.Text(m3.BodyMedium, playlistName(d.title)+" is deleted from your account, and this cannot be undone.").Style(s.TextColor(sc.OnSurfaceVariant))
@@ -393,7 +393,7 @@ func (a *app) addToPlaylistDialog() {
 			a.sync()
 		}
 	})
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	m3.Dialog(d.open, 480, func() {
 		m3.EmphasizedText(m3.HeadlineSmall, "Add to playlist")
 		if title := d.item.Title; title != "" {
@@ -434,12 +434,12 @@ func (a *app) addToPlaylistDialog() {
 const playlistChoiceHeight = 58
 
 func (a *app) playlistChoice(playlist youtube.MusicItem) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	row := ui.ButtonBase().Key(itemKey("add-to", playlist))
 	row.Style(s.Height(56), s.Margin(0, 0, 2), s.PaddingX(8), s.Gap(12), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface, false, false, row.FocusVisible()) }),
-		s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
-		s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, row.FocusVisible()) }),
+		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 		Label("Add to " + playlist.Title)
 	row.Children(func() {
 		a.art(playlist.Thumbnail, 96, 40, m3.Small)

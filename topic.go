@@ -34,8 +34,8 @@ func (t *topic) bump() { t.rev.Set(t.rev.Peek() + 1) }
 // regions and bindings that read it, so touch the narrowest one that
 // covers what changed. Add one here when a new part of the state needs it.
 type topics struct {
-	// theme changes when the m3 theme does: every m3 element holds its
-	// colors from the moment it is made, so the regions are made anew.
+	// theme changes when the m3 theme does. Colours follow it in place
+	// (m3.Live, s.Palette), so it remakes no region.
 	theme *topic
 	// settings: a.settings (saveSettings touches it) and a.colors.
 	settings *topic
@@ -158,14 +158,6 @@ func deriveFunc[T any](fn func() T, equal func(a, b T) bool, ts ...*topic) *ui.M
 	}, equal)
 }
 
-// regionKey is what a region follows: the key its owner gave, and a count
-// that moves when the theme changes and what the region made took its colors
-// once (see regionWith).
-type regionKey[K comparable] struct {
-	k    K
-	bump uint64
-}
-
 // region makes build's elements, and makes them anew only when key changes
 // (key is tracked, build is not: it runs as a view's body does, so read
 // signals in it with Peek or bind them). Each area of the window is a region
@@ -173,43 +165,30 @@ type regionKey[K comparable] struct {
 // build runs with the m3 theme of the window given. A panic while building
 // shows the crash dialog.
 //
-// The m3 elements follow the theme in place, glide included, so a theme
-// change remakes nothing. Code that takes colors once with m3.Of() holds
-// them from the moment it runs: a region that did so is made anew when the
-// theme changes (to its target, once, with no glide), and one that did not
-// is left as it is, with its focus, scroll and animations.
+// The m3 elements and the bound colours (m3.Live, s.Palette) follow the
+// theme in place, glide included, so a theme change remakes nothing: the
+// focus, scroll and animations of a region stay.
 func region[K comparable](a *app, where string, key func() K, build func(K)) {
-	regionWith(a, where, a.shownTheme(ui.Current()), a.th.Get, false, key, build)
+	regionWith(a, where, a.shownTheme(ui.Current()), false, key, build)
 }
 
 // regionTheme is region for a window that has a theme of its own (the
 // notch's), a memo's Get.
 func regionTheme[K comparable](a *app, where string, theme func() *m3.Theme, key func() K, build func(K)) {
-	regionWith(a, where, theme, theme, true, key, build)
+	regionWith(a, where, theme, true, key, build)
 }
 
-// regionWith is region with the theme the elements follow (shown), the one
-// that sets in the end (target), and whether the region gives the window its
-// colors (the windows of the app do in openTheme).
-func regionWith[K comparable](a *app, where string, shown, target func() *m3.Theme, own bool, key func() K, build func(K)) {
-	bump := ui.NewSignal(uint64(0))
-	ui.DynamicOn(func() regionKey[K] { return regionKey[K]{key(), bump.Get()} }, func(k regionKey[K]) {
+// regionWith is region with the theme the elements follow (shown), and
+// whether the region gives the window its colors (the windows of the app do
+// in openTheme).
+func regionWith[K comparable](a *app, where string, shown func() *m3.Theme, own bool, key func() K, build func(K)) {
+	ui.DynamicOn(key, func(k K) {
 		c := ui.Current()
 		m3.ProvideLive(shown)
 		if own {
 			ui.Watch(shown, func(th, _ *m3.Theme) { c.SetTheme(th.UI(c.Theme())) })
 		}
-		before := m3.Baked()
-		a.built("drawing "+where, func() { build(k.k) })
-		if m3.Baked() != before {
-			ui.Watch(target, func(th, prev *m3.Theme) {
-				if prev != nil {
-					bump.Set(bump.Peek() + 1)
-				}
-			})
-		}
-		// What a region inside took is its own, not this one's.
-		m3.SetBaked(before)
+		a.built("drawing "+where, func() { build(k) })
 	})
 }
 

@@ -11,17 +11,17 @@ import (
 )
 
 func (a *app) accountButton() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	open := ui.NewSignal(false)
 	button := ui.ButtonBase().Key("account")
 	button.Style(s.Width(48), s.Height(48), s.Radius(m3.Full), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 		s.Background(func() s.Color {
 			if open.Get() {
-				return sc.OnSurface.Alpha(m3.StateHover)
+				return sc.OnSurface().Alpha(m3.StateHover)
 			}
 			return s.Transparent
 		}),
-		s.Hover(s.Background(sc.OnSurface.Alpha(m3.StateHover)))).Label("Account").Tooltip("Account")
+		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover)))).Label("Account").Tooltip("Account")
 	currentSession := func() *session { a.t.account.Get(); return a.account.session }
 	// The picture follows the session's details, which can arrive after it.
 	type pictureKey struct {
@@ -89,15 +89,15 @@ func (a *app) channelItems(current *session, open *ui.Signal[bool]) {
 			break
 		}
 	}
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	m3.Text(m3.LabelMedium, "Account / channel").Style(s.Padding(12, 12, 4), s.TextColor(sc.OnSurfaceVariant))
 	for i, channel := range current.channels {
 		name := channelName(channel)
 		row := ui.ButtonBase().Key("channel-" + channel.ChannelID + "-" + strconv.Itoa(i))
 		row.Style(s.Height(48), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
-			s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface, false, false, row.FocusVisible()) }),
-			s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
-			s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+			s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, row.FocusVisible()) }),
+			s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
+			s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 			Label(name).Disabled(channel.Disabled)
 		selected := channel.AccountIndex == current.accountIndex && accountChannelSelected(channel, hasSelectedChannel, current.channel)
 		row.Children(func() {

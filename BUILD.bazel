@@ -277,6 +277,7 @@ go_test(
         "states_test.go",
         "subscription_test.go",
         "swipe_test.go",
+        "theme_focus_test.go",
         "zoom_test.go",
     ],
     embed = [":meiro_lib"],

@@ -24,7 +24,7 @@ type lastFMKey struct {
 
 func (a *app) lastFMCard() {
 	s := &a.scrobble
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	a.settingsCard("Last.fm", m3.IconMusicNote, func() {
 		region(a, "the Last.fm settings", func() lastFMKey {
 			a.t.lastfm.Get()
@@ -58,7 +58,7 @@ func (a *app) lastFMCard() {
 }
 
 func (a *app) lastFMConnected(k lastFMKey) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	scrobbling := settingSignal(a, func() bool { return !a.settings.LastFMPaused }, func(on bool) { a.setLastFMPaused(!on) })
 	ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
 		body := "Plays are sent to Last.fm after you have listened to them for long enough."

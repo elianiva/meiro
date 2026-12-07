@@ -215,7 +215,7 @@ func (a *app) settingsPage() {
 					return 16
 				}
 				ui.Row().Style(s.Width(s.Fill), s.PaddingTop(top), s.PaddingX(pageGutter), s.PaddingBottom(12)).Children(func() {
-					m3.EmphasizedText(m3.TitleMedium, row.heading).Style(s.TextColor(m3.Of().Scheme.Primary))
+					m3.EmphasizedText(m3.TitleMedium, row.heading).Style(s.TextColor(m3.Live().Primary))
 				})
 				return
 			}
@@ -227,7 +227,7 @@ func (a *app) settingsPage() {
 }
 
 func (a *app) settingsCard(title string, icon *ui.SVG, build func()) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	ui.Column().Style(s.Padding(24), s.Gap(22), s.Radius(m3.ExtraLarge), s.Background(sc.SurfaceContainerLow)).Children(func() {
 		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Icon(icon).Style(s.FontSize(24), s.TextColor(sc.Primary))
@@ -238,7 +238,7 @@ func (a *app) settingsCard(title string, icon *ui.SVG, build func()) {
 }
 
 func settingLabel(title, body string) ui.Element {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	return ui.Column().Style(s.Gap(2), s.MinWidth(0)).Children(func() {
 		m3.EmphasizedText(m3.TitleMedium, title)
 		if body != "" {
@@ -261,13 +261,13 @@ func settingSwitchRow(title, body, label string, sig *ui.Signal[bool]) {
 }
 
 // boundText is a role's text that follows text, in color.
-func boundText(role m3.Role, text func() string, color s.Color) ui.Element {
+func boundText(role m3.Role, text func() string, color m3.Source) ui.Element {
 	return role.Style(ui.Text(text), false).Style(s.TextColor(color))
 }
 
 func (a *app) appearanceCard() {
-	sc := m3.Of().Scheme
-	th := m3.Of()
+	sc := m3.Live()
+	th := a.th.Peek()
 	mode := settingSignal(a, func() int { return int(a.th.Peek().Mode) }, func(v int) {
 		a.settings.SetMode(m3.Modes()[v])
 		a.saveSettings()
@@ -402,7 +402,7 @@ func (a *app) hueSlider(th *m3.Theme) {
 }
 
 func (a *app) playbackCacheCard() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	text := ui.NewSignal(a.cacheSongsText)
 	ui.Watch(func() string { a.t.cache.Get(); a.t.settings.Get(); return a.cacheSongsText }, func(v, _ string) { text.Set(v) })
 	ui.Watch(text.Get, func(v, _ string) { a.cacheSongsText = v })
@@ -454,7 +454,7 @@ func (a *app) playbackCacheCard() {
 }
 
 func (a *app) soundCard() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	normalize := settingSignal(a, func() bool { return a.settings.NormalizeLoudness }, a.setNormalizeLoudness)
 	logVolume := settingSignal(a, func() bool { return a.settings.LogVolume }, func(on bool) {
 		a.settings.LogVolume = on
@@ -544,7 +544,7 @@ func (a *app) playbackCard() {
 }
 
 func (a *app) crossfadeCard() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	on := settingSignal(a, func() bool { return a.settings.Crossfade }, func(on bool) {
 		a.settings.Crossfade = on
 		a.applyCrossfade()
@@ -641,8 +641,10 @@ func (a *app) stylePreview(seed s.Color, dark bool, style m3.Style) m3.Scheme {
 // styleTile is a palette to choose; like a swatch it shows whether it is
 // chosen as the theme changes.
 func (a *app) styleTile(style m3.Style) {
-	th := m3.Of()
-	preview := a.stylePreview(th.Seed, th.Dark, style)
+	preview := ui.NewMemo(func() m3.Scheme {
+		th := a.th.Get()
+		return a.stylePreview(th.Seed, th.Dark, style)
+	})
 	selected := ui.NewMemo(func() bool { return a.th.Get().Style == style })
 	hovered := ui.NewSignal(false)
 	border := func() s.Color {
@@ -656,7 +658,7 @@ func (a *app) styleTile(style m3.Style) {
 	}
 	b := ui.ButtonBase().Key("style-" + style.String())
 	b.Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Width(138), s.MinHeight(120), s.Padding(14), s.Gap(10), s.Radius(m3.ExtraLarge-4),
-		s.Background(preview.PrimaryContainer), s.Cursor(s.CursorPointer), s.BorderWidth(3), s.BorderColor(border)).
+		s.Background(func() s.Color { return preview.Get().PrimaryContainer }), s.Cursor(s.CursorPointer), s.BorderWidth(3), s.BorderColor(border)).
 		Label(style.String()).OnHover(func(in bool) { hovered.Set(in) }).
 		OnClick(a.on(func() {
 			a.settings.Style = int(style)
@@ -664,23 +666,27 @@ func (a *app) styleTile(style m3.Style) {
 		}))
 	b.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			for _, dot := range []s.Color{preview.Primary, preview.Secondary, preview.Tertiary} {
-				ui.Box().Style(s.Width(22), s.Height(22), s.Radius(m3.Full), s.Background(dot))
+			for _, dot := range []func(m3.Scheme) s.Color{
+				func(p m3.Scheme) s.Color { return p.Primary },
+				func(p m3.Scheme) s.Color { return p.Secondary },
+				func(p m3.Scheme) s.Color { return p.Tertiary },
+			} {
+				ui.Box().Style(s.Width(22), s.Height(22), s.Radius(m3.Full), s.Background(func() s.Color { return dot(preview.Get()) }))
 			}
 			ui.Spacer()
 			ui.Show(selected, func() {
-				ui.Icon(m3.IconCheck).Style(s.FontSize(20), s.TextColor(preview.OnPrimaryContainer))
+				ui.Icon(m3.IconCheck).Style(s.FontSize(20), s.TextColor(func() s.Color { return preview.Get().OnPrimaryContainer }))
 			})
 		})
 		ui.Column().Style(s.Gap(2)).Children(func() {
-			m3.EmphasizedText(m3.TitleSmall, style.String()).Style(s.TextColor(preview.OnPrimaryContainer))
-			m3.Text(m3.BodySmall, style.Blurb()).Style(s.TextColor(preview.OnPrimaryContainer.Alpha(0.8)), s.MaxLines(2))
+			m3.EmphasizedText(m3.TitleSmall, style.String()).Style(s.TextColor(func() s.Color { return preview.Get().OnPrimaryContainer }))
+			m3.Text(m3.BodySmall, style.Blurb()).Style(s.TextColor(func() s.Color { return preview.Get().OnPrimaryContainer.Alpha(0.8) }), s.MaxLines(2))
 		})
 	})
 }
 
 func (a *app) accountCard() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	type accountKey struct {
 		session *session
 		thumb   string

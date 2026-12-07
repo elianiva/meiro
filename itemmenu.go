@@ -222,7 +222,7 @@ func (a *app) songMenu(anchor ui.Element, key string, item youtube.MusicItem, o 
 
 func (a *app) copyMenuPage(entry func(string, *ui.SVG) ui.Element, item youtube.MusicItem) {
 	c := ui.Current()
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	ui.Row().Style(s.Height(48), s.Gap(4), s.Align(s.Center)).Children(func() {
 		m3.IconButton(m3.IconButtonSpec{
 			Icon: m3.IconChevronLeft, Label: "Back to the song menu", Size: m3.Small40, Key: "copy-back",

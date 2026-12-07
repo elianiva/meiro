@@ -157,7 +157,7 @@ func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current fu
 		}
 	case rowHeading:
 		if r.shelf == "playlist-sort-header" {
-			sc := m3.Of().Scheme
+			sc := m3.Live()
 			ui.Row().Style(s.Padding(8, pageGutter-8, 8, pageGutter), s.Gap(12), s.Align(s.Center), s.Background(sc.Surface)).Children(func() {
 				m3.EmphasizedText(m3.TitleLarge, r.title).Style(s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextColor(sc.OnSurface))
 				a.playlistSearch()
@@ -193,7 +193,7 @@ func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current fu
 			})
 		}
 	case rowSimilar:
-		sc := m3.Of().Scheme
+		sc := m3.Live()
 		ui.Column().Style(s.Padding(24, pageGutter, 4, pageGutter)).Children(func() {
 			ui.Box().Style(s.Height(1), s.Background(sc.OutlineVariant))
 		})
@@ -232,7 +232,7 @@ func (a *app) carousel(key string) *m3.CarouselState {
 }
 
 func (a *app) sectionHeading(r row, paged, first bool) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	top := float32(28)
 	if first {
 		top = 4
@@ -461,7 +461,7 @@ func artSource(bmp *ui.Memo[*ui.Bitmap]) func() ui.ImageSource {
 // art is a cover: the placeholder until the picture has loaded, then the
 // picture, with the overlays over it.
 func (a *app) art(url string, pixels int, size, radius float32, overlays ...func()) ui.Element {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	bmp := a.bitmap(url, a.artPixels(pixels, size))
 	box := ui.Box().Style(s.Radius(radius), s.Background(sc.SurfaceContainerHighest), s.NoShrink(true))
 	if size > 0 {
@@ -477,10 +477,10 @@ func (a *app) art(url string, pixels int, size, radius float32, overlays ...func
 }
 
 func (a *app) artFace(bmp *ui.Memo[*ui.Bitmap], size, radius float32) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	ui.Show(func() bool { return bmp.Get() == nil }, func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Icon(m3.IconMusicNote).Style(s.FontSize(max(size*0.4, 18)), s.TextColor(sc.OnSurfaceVariant.Alpha(0.6)))
+			ui.Icon(m3.IconMusicNote).Style(s.FontSize(max(size*0.4, 18)), s.TextColor(m3.Alpha(sc.OnSurfaceVariant, 0.6)))
 		})
 	}, func() {
 		ui.Image(artSource(bmp)).Fit(ui.Cover).Key("art").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(radius)).ContentTransition(ui.ContentTransition{})
@@ -513,7 +513,7 @@ func (a *app) playerArtworkOf(st *coverState, url func() string, pixels int, siz
 // signals; a url that does not is read once, as a Watch of it would never run
 // again.
 func (a *app) playerArtworkFollowing(follows bool, st *coverState, url func() string, pixels int, size, radius float32, overlays ...func()) ui.Element {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	if st.rev == nil {
 		st.rev = ui.NewSignal(0)
 	}
@@ -565,7 +565,7 @@ func (a *app) playerArtworkFollowing(follows bool, st *coverState, url func() st
 	box.Children(func() {
 		ui.Show(func() bool { return current() == nil }, func() {
 			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Icon(m3.IconMusicNote).Style(s.FontSize(max(size*0.4, 18)), s.TextColor(sc.OnSurfaceVariant.Alpha(0.6)))
+				ui.Icon(m3.IconMusicNote).Style(s.FontSize(max(size*0.4, 18)), s.TextColor(m3.Alpha(sc.OnSurfaceVariant, 0.6)))
 			})
 		}, func() {
 			ui.Image(func() ui.ImageSource { return current() }).Fit(ui.Cover).Key("art").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(radius)).ContentTransition(ui.ContentTransition{})
@@ -578,7 +578,7 @@ func (a *app) playerArtworkFollowing(follows bool, st *coverState, url func() st
 }
 
 func (a *app) avatar(name, url string, pixels int, size float32) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	bmp := a.bitmap(url, a.artPixels(pixels, size))
 	ui.Box().Style(s.Width(size), s.Height(size), s.Radius(m3.Full), s.Background(sc.PrimaryContainer), s.NoShrink(true)).Children(func() {
 		ui.Show(func() bool { return bmp.Get() != nil }, func() {
@@ -612,7 +612,7 @@ func (a *app) artPixels(pixels int, size float32) int {
 }
 
 func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicItem) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	kind := view.kind
 	key := view.key
 	card := ui.ButtonBase().Key(key)
@@ -623,8 +623,9 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicI
 	shown := func() bool { return hov.Get() || card.FocusWithin() }
 	hasMenu := kind != youtube.TargetNone
 	card.Style(s.Direction(s.Vertical), s.Align(s.Start), s.Width(cardWidth), s.NoShrink(true), s.Padding(0, 0, 12, 0), s.Gap(10), s.Radius(m3.ExtraLarge), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color { return m3.Layer(sc.Surface, sc.OnSurface, hoverOpacity(card.FocusVisible())) }),
-		s.Hover(s.Background(m3.Layer(sc.Surface, sc.OnSurface, m3.StateHover)))).Label(item.Title)
+		s.Background(func() s.Color {
+			return m3.Layer(sc.Surface(), sc.OnSurface(), hoverOpacity(hov.Get() || card.FocusVisible()))
+		})).Label(item.Title)
 	var menuButton ui.Element
 	card.OnClick(a.on(func() {
 		if isNewPlaylist(item) {
@@ -658,13 +659,13 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicI
 			ui.Show(opening, func() {
 				ui.Box().Style(s.Width(40), s.Height(40), s.Radius(m3.Full), s.Align(s.Center), s.Justify(s.Center), s.Background(sc.PrimaryContainer), s.Attach(
 					s.AnchorBottomRight, s.AnchorBottomRight), s.Right(8), s.Bottom(8)).Children(func() {
-					m3.LoadingIndicatorIn(28, sc.OnPrimaryContainer)
+					m3.LoadingIndicatorLive(28, sc.OnPrimaryContainer)
 				})
 			})
 			if hasMenu {
 				menuButton = m3.IconButton(m3.IconButtonSpec{
 					Icon: m3.IconMore, Label: view.menuLabel, Key: view.menu,
-					Container: sc.SurfaceContainerHighest.Alpha(0.85),
+					Container: m3.Alpha(sc.SurfaceContainerHighest, 0.85),
 					OnClick:   a.on(func() { a.menu.show(view.menu, false, 0, 0) }),
 				}).Style(s.Attach(s.AnchorTopRight, s.AnchorTopRight), s.Top(0), s.Right(0),
 					s.Opacity(func() float32 {

@@ -2,7 +2,6 @@ package m3
 
 import (
 	"sync"
-	"sync/atomic"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -131,24 +130,6 @@ func (p pal) peek() *Scheme { return ui.Untrack(p) }
 // repaintOnTheme repaints e when the theme changes.
 func repaintOnTheme(e ui.Element, p pal) {
 	ui.Watch(func() Scheme { return *p() }, func(_, _ Scheme) { e.Repaint() })
-}
-
-var baked atomic.Int64
-
-// Baked counts how often Of was called: code that takes colors from Of
-// holds them from the moment it runs, so what it makes must be made anew
-// when the theme changes. Regions use it to tell.
-func Baked() int64 { return baked.Load() }
-
-// SetBaked sets the count back, for a region that measured its own build.
-func SetBaked(n int64) { baked.Store(n) }
-
-// Of is the theme now, for code that takes its colors once as it builds.
-// What it makes holds those colors: prefer the colors of the elements of
-// this package, which follow the theme.
-func Of() *Theme {
-	baked.Add(1)
-	return ui.Untrack(source())
 }
 
 func (t *Theme) UI(base *ui.Theme) *ui.Theme {

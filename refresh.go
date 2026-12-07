@@ -70,13 +70,14 @@ func (a *app) pullIndicator() {
 		if !on {
 			return
 		}
-		sc := m3.Of().Scheme
+		sc := m3.Live()
 		ui.Row().Style(s.Position(s.Absolute), s.Top(10), s.Left(0), s.Right(0), s.Height(pullDisc), s.Justify(s.Center), s.Align(s.Center)).PassThrough(true).Children(func() {
 			disc := ui.Box().Style(s.Width(pullDisc), s.Height(pullDisc), s.Radius(m3.Full), s.Background(sc.SurfaceContainerHigh)).
 				Label("Pull to refresh")
 			m3.Elevation(disc, 2)
 			ui.Effect(func() {
 				a.t.pull.Get()
+				sc.Surface() // the theme
 				disc.Repaint()
 			})
 			disc.Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -86,7 +87,7 @@ func (a *app) pullIndicator() {
 				centre := [2]float32{r.X + r.W/2, r.Y + r.H/2}
 				var track ui.Path
 				track.Circle(centre[0], centre[1], reach)
-				pt.StrokePath(&track, width, sc.OutlineVariant)
+				pt.StrokePath(&track, width, ui.Untrack(sc.OutlineVariant))
 				turn := 2 * math.Pi * float64(progress)
 				var arc ui.Path
 				const steps = 48
@@ -100,7 +101,7 @@ func (a *app) pullIndicator() {
 						arc.LineTo(x, y)
 					}
 				}
-				pt.StrokePath(&arc, width, sc.Primary)
+				pt.StrokePath(&arc, width, ui.Untrack(sc.Primary))
 			})
 		})
 	})

@@ -98,7 +98,7 @@ func (a *app) blockArtistButton(r *route, id string) {
 }
 
 func (a *app) blockedArtistsCard() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	a.settingsCard("Blocked artists", m3.IconBlock, func() {
 		settingLabel("Skip these artists",
 			"Meiro skips their songs and hides them from lists and recommendations. Songs that only feature them still play. Block an artist from a song's menu or from their page.")

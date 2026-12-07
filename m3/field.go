@@ -12,7 +12,7 @@ type SearchSpec struct {
 	Focus           *ui.Element
 	Height          float32
 	MaxWidth        float32
-	Container       s.Color
+	Container       Source
 	TrailingPadding float32
 	Dismiss         bool
 	Underline       bool
@@ -65,8 +65,8 @@ func SearchBar(spec SearchSpec) (bar, field ui.Element) {
 		bar.Style(s.PaddingX(8), s.Cursor(s.CursorText))
 	} else {
 		containerOf := func() s.Color {
-			if spec.Container.A != 0 {
-				return spec.Container
+			if spec.Container != nil {
+				return spec.Container()
 			}
 			return sc().SurfaceContainerHigh
 		}
@@ -80,7 +80,7 @@ func SearchBar(spec SearchSpec) (bar, field ui.Element) {
 			s.Background(func() s.Color {
 				container := containerOf()
 				switch {
-				case bar.FocusWithin() && spec.Container.A != 0:
+				case bar.FocusWithin() && spec.Container != nil:
 					return Layer(container, sc().OnSurface, 0.08)
 				case bar.FocusWithin():
 					return sc().SurfaceContainerHighest

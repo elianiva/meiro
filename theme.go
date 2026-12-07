@@ -21,8 +21,7 @@ type themeState struct {
 	previewDark             bool
 	buttonsDark, buttonsSet bool
 	// glides is the theme each window shows: the target, glided to.
-	glides  map[*ui.Context]func() *m3.Theme
-	refocus []*ui.Element
+	glides map[*ui.Context]func() *m3.Theme
 }
 
 // themeGlide is how long the colors take to go from one theme to the next.
@@ -93,31 +92,4 @@ func (a *app) followArtwork() bool {
 		return true
 	}
 	return false
-}
-
-// keepFocusThroughTheme and restoreFocus keep the focus in the search fields
-// when a theme change makes the region holding them anew (it did, because
-// something in it took its colors once with m3.Of): call the first before
-// building the fields and the second after.
-func (a *app) keepFocusThroughTheme() {
-	ui.Watch(a.th.Get, func(_, prev *m3.Theme) {
-		if prev == nil {
-			return
-		}
-		a.theme.refocus = nil
-		for _, f := range []*ui.Element{&a.searchField, &a.settingsSearch.field} {
-			if f.Valid() && f.Focused() {
-				a.theme.refocus = append(a.theme.refocus, f)
-			}
-		}
-	})
-}
-
-func (a *app) restoreFocus() {
-	for _, f := range a.theme.refocus {
-		if f.Valid() {
-			f.Focus()
-		}
-	}
-	a.theme.refocus = nil
 }

@@ -124,7 +124,7 @@ func (a *app) reportCrash(crash sentry.Crash) bool {
 // The dialog is made once per theme: its signal follows the plain field,
 // and answers it when the dialog is closed any other way.
 func (a *app) privacyDialog() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	open := ui.NewSignal(false)
 	ui.Watch(func() bool { a.t.dialogs.Get(); return a.privacy.ask }, func(ask, _ bool) { open.Set(ask) })
 	ui.Watch(open.Get, func(v, _ bool) {
@@ -164,7 +164,7 @@ func (a *app) privacyCard() {
 	if a.capture == nil && a.sendCrash == nil {
 		return
 	}
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	ping := settingSignal(a, a.usagePingOn, a.setUsagePing)
 	details := settingSignal(a, func() bool { return a.settings.UsagePingDetails }, func(on bool) {
 		a.settings.UsagePingDetails = on

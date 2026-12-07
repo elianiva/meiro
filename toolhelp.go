@@ -32,7 +32,7 @@ func (a *app) toolHelpDialog() {
 			a.on(func() { a.toolHelp = nil })()
 		}
 	})
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	full := a.ytdlpBundled()
 	m3.Dialog(d.open, 520, func() {
 		m3.EmphasizedText(m3.HeadlineSmall, "yt-dlp may be out of date")

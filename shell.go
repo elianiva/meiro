@@ -481,7 +481,7 @@ func (a *app) topBar() {
 	topbar.Children(func() {
 		region(a, "the top bar title", func() string { return a.loc.Get() }, func(loc string) {
 			c := ui.Current()
-			sc := m3.Of().Scheme
+			sc := m3.Live()
 			r, _ := a.routeAt(loc)
 			ui.Row().Style(s.Width(topbarLeftBlock), s.NoShrink(true), s.Gap(16), s.Align(s.Center)).Children(func() {
 				if r.isDetail() {
@@ -502,19 +502,17 @@ func (a *app) topBar() {
 		})
 		ui.Spacer()
 		region(a, "the top bar tools", func() struct{} { return struct{}{} }, func(struct{}) {
-			a.keepFocusThroughTheme()
 			ui.Show(settingsPage, a.settingsSearchBar)
 			var bar, field ui.Element
 			a.hinted(func() { bar, field = a.searchBar() }, keymap.Search).Style(s.Width(520), s.NoShrink(false), s.Shrink(1), s.MinWidth(0)).Hidden(appOwned)
 			a.searchSuggestions(bar, field)
 			ui.Row().Style(s.NoShrink(true)).Hidden(appOwned).Children(a.accountButton)
-			a.restoreFocus()
 		})
 	})
 }
 
 func (a *app) message(icon *ui.SVG, title, body, action string, run func()) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(56, 32)).Children(func() {
 		ui.Box().Style(s.Width(96), s.Height(96), s.Radius(m3.ExtraLarge), s.Background(sc.SecondaryContainer), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Icon(icon).Style(s.FontSize(40), s.TextColor(sc.OnSecondaryContainer))

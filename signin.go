@@ -260,7 +260,7 @@ func (a *app) signInDialog() {
 
 func (a *app) signInForm(k signInKey) {
 	s := &a.account.signIn
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	busy := k.busy
 	ui.Box().Style(style.Width(56), style.Height(56), style.Radius(m3.Large), style.Background(sc.PrimaryContainer), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		ui.Icon(m3.IconLogin).Style(style.FontSize(28), style.TextColor(sc.OnPrimaryContainer))
@@ -294,7 +294,7 @@ func (a *app) signInForm(k signInKey) {
 		cookie := s.cookieSignal()
 		ui.Watch(cookie.Get, func(v, _ string) { s.cookie = v })
 		ui.Column().Key("cookie-box").Style(style.Padding(12, 16), style.Radius(m3.Large), style.Background(sc.SurfaceContainerHighest),
-			style.FocusWithin(style.BorderWidth(2), style.BorderColor(sc.Primary))).Children(func() {
+			style.FocusWithin(style.BorderWidth(2), style.BorderColor(style.Palette.Accent))).Children(func() {
 			ui.TextAreaBase(cookie).Placeholder("Paste the Cookie header").Key("cookie").Label("Cookie header").
 				Style(style.Height(96), style.FontSize(14), style.TextColor(sc.OnSurface)).AutoFocus()
 		})
@@ -318,17 +318,17 @@ func (a *app) signInForm(k signInKey) {
 func (a *app) signInAccountPicker(k signInKey) {
 	s := &a.account.signIn
 	busy := k.busy
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	m3.EmphasizedText(m3.HeadlineSmall, "Choose your YouTube account")
 	m3.Text(m3.BodyMedium, "Choose the account or channel to use from "+s.source+". Meiro remembers your choice.").Style(style.TextColor(sc.OnSurfaceVariant))
 	for i, account := range s.accounts {
 		row := ui.ButtonBase().Key("sign-in-account-" + strconv.Itoa(i))
 		row.Style(style.Height(72), style.PaddingX(16), style.Gap(12), style.Align(style.Center), style.Radius(m3.Medium), style.Cursor(style.CursorPointer),
 			style.Background(func() style.Color {
-				return m3.StateFill(sc.SurfaceContainerHigh, sc.OnSurface, false, false, row.FocusVisible())
+				return m3.StateFill(sc.SurfaceContainerHigh(), sc.OnSurface(), false, false, row.FocusVisible())
 			}),
-			style.Hover(style.Background(m3.StateFill(sc.SurfaceContainerHigh, sc.OnSurface, true, false, false))),
-			style.Pressed(style.Background(m3.StateFill(sc.SurfaceContainerHigh, sc.OnSurface, false, true, false)))).
+			style.Hover(style.Background(style.Palette.SurfaceHover)),
+			style.Pressed(style.Background(style.Palette.SurfacePressed))).
 			Label(account.Name).Disabled(busy || account.Disabled)
 		row.Children(func() {
 			a.avatar(account.Name, account.Thumbnail, 96, 40)

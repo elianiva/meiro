@@ -196,7 +196,7 @@ func (a *app) lyricsView() {
 		timed := len(l.synced) > 0
 		return lyricsKey{state: 2, videoID: l.videoID, timed: timed, synced: timed && !a.settings.StaticLyrics, footer: l.footer, textLen: len(l.text)}
 	}, func(k lyricsKey) {
-		sc := m3.Of().Scheme
+		sc := m3.Live()
 		switch k.state {
 		case 0:
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { m3.LoadingIndicator(56, true) })
@@ -223,7 +223,7 @@ func (a *app) lyricsView() {
 }
 
 func (a *app) lyricsModes(synced bool) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	l := &a.nowPlaying.lyrics
 	ui.Row().Style(s.Padding(0, 16, 0), s.Gap(18), s.Align(s.Center)).Children(func() {
 		ui.Icon(m3.IconSchedule).Style(s.FontSize(18), s.TextColor(sc.OnSurfaceVariant))
@@ -252,7 +252,7 @@ func (a *app) lyricsModes(synced bool) {
 
 func (a *app) lyricsSourceDialog() {
 	l := &a.nowPlaying.lyrics
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	m3.Dialog(l.explain, 460, func() {
 		m3.EmphasizedText(m3.HeadlineSmall, "Where these lyrics come from")
 		if source := strings.TrimPrefix(l.footer, "Source: "); source != "" {
@@ -276,7 +276,7 @@ const lyricFade = 48
 // position signal, and each line follows it: its look, its words, and the
 // scroll that keeps the line in the middle.
 func (a *app) syncedLyrics() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	l := &a.nowPlaying.lyrics
 	scroll := a.nowPlaying.lyricsScroll
 	now := ui.NewMemo(func() int { return lyrics.IndexAt(l.synced, a.followPos()) })
@@ -348,8 +348,12 @@ func (a *app) syncedLyrics() {
 			centring.Start()
 		})
 		surface := panelSurface(sc)
-		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(lyricFade), ui.GradientFill(ui.LinearGradient{From: surface, To: s.Transparent, Angle: 180})).PassThrough(true)
-		ui.Box().Style(s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0), s.Height(lyricFade), ui.GradientFill(ui.LinearGradient{From: s.Transparent, To: surface, Angle: 180})).PassThrough(true)
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(lyricFade), s.Dynamic(func() s.Attr {
+			return ui.GradientFill(ui.LinearGradient{From: surface(), To: s.Transparent, Angle: 180})
+		})).PassThrough(true)
+		ui.Box().Style(s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0), s.Height(lyricFade), s.Dynamic(func() s.Attr {
+			return ui.GradientFill(ui.LinearGradient{From: s.Transparent, To: surface(), Angle: 180})
+		})).PassThrough(true)
 	})
 }
 

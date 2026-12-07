@@ -71,7 +71,7 @@ func (a *app) mcpSetting() {
 }
 
 func (a *app) mcpStatus() {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	problem := a.mcpError
 	if a.mcp != nil {
 		problem = a.mcp.Failure()
@@ -103,7 +103,7 @@ func (a *app) mcpStatus() {
 
 func (a *app) mcpSetup() {
 	c := ui.Current()
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	executable, err := os.Executable()
 	if err != nil {
 		m3.Text(m3.BodySmall, "Could not find Meiro's executable for setup.").Style(s.TextColor(sc.Error))

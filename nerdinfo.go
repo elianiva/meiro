@@ -161,7 +161,7 @@ func streamRows(stream string) []detailRow {
 // plays and the settings while it shows.
 func (a *app) nerdDialog() {
 	c := ui.Current()
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	open := ui.NewSignal(false)
 	ui.Watch(func() bool { a.t.dialogs.Get(); return a.nerd != nil && a.nerd.open }, func(v, _ bool) { open.Set(v) })
 	ui.Watch(open.Get, func(v, _ bool) {

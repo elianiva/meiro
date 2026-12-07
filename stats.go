@@ -143,7 +143,7 @@ func (a *app) statsPage() {
 }
 
 func (a *app) statsTotals(summary history.Summary) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	ui.Row().Style(s.Gap(16)).Children(func() {
 		for _, total := range []struct{ value, label string }{
 			{strconv.Itoa(summary.Plays), "plays"},
@@ -158,7 +158,7 @@ func (a *app) statsTotals(summary history.Summary) {
 }
 
 func (a *app) playsChart(summary history.Summary) {
-	sc := m3.Of().Scheme
+	sc := m3.Live()
 	a.settingsCard("Plays per day", m3.IconTrending, func() {
 		most := 1
 		labels := make([]string, len(summary.ByDay))
@@ -192,7 +192,7 @@ func (a *app) topList(title string, counts []history.Count, showArtist bool) {
 		ui.Column().Style(s.Gap(4)).Children(func() {
 			for i, tc := range counts {
 				ui.Row().Style(s.Gap(12), s.Align(s.Center), s.Padding(8, 4)).Children(func() {
-					m3.Text(m3.TitleMedium, strconv.Itoa(i+1)+".").Style(s.Width(28), s.NoShrink(true), s.TextColor(m3.Of().Scheme.OnSurfaceVariant))
+					m3.Text(m3.TitleMedium, strconv.Itoa(i+1)+".").Style(s.Width(28), s.NoShrink(true), s.TextColor(m3.Live().OnSurfaceVariant))
 					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 						name := tc.Title
 						if name == "" {
@@ -200,10 +200,10 @@ func (a *app) topList(title string, counts []history.Count, showArtist bool) {
 						}
 						m3.EmphasizedText(m3.BodyLarge, name).Style(s.SingleLine(true))
 						if showArtist && tc.Artist != "" {
-							m3.Text(m3.BodySmall, tc.Artist).Style(s.SingleLine(true), s.TextColor(m3.Of().Scheme.OnSurfaceVariant))
+							m3.Text(m3.BodySmall, tc.Artist).Style(s.SingleLine(true), s.TextColor(m3.Live().OnSurfaceVariant))
 						}
 					})
-					m3.Text(m3.LabelLarge, pluralPlays(tc.Plays)).Style(s.TextColor(m3.Of().Scheme.OnSurfaceVariant))
+					m3.Text(m3.LabelLarge, pluralPlays(tc.Plays)).Style(s.TextColor(m3.Live().OnSurfaceVariant))
 				})
 			}
 		})

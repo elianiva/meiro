@@ -188,7 +188,7 @@ func (a *app) captureKey(action keymap.Action, ev ui.KeyEvent) bool {
 func (a *app) keyboardCard() {
 	a.settingsCard("Keyboard", m3.IconLyrics, func() {
 		region(a, "the keyboard card", func() uint64 { return a.t.keyboard.Get() }, func(uint64) {
-			sc := m3.Of().Scheme
+			sc := m3.Live()
 			keys := a.keyMap()
 			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
 				settingLabel("Shortcuts", "Choose a shortcut to change it. Hold "+keymap.CmdLabel(keymap.OS())+" anywhere to see the key over each button.").Style(s.Grow(1))
