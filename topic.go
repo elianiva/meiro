@@ -39,7 +39,7 @@ type topics struct {
 	settings *topic
 	// lyrics: a.nowPlaying.lyrics, details and related.
 	lyrics *topic
-	// library: likes, subscriptions, blocked artists, the AI filter,
+	// library: likes, subscriptions, the AI filter,
 	// a.writing: what makes a row or a button look saved or busy.
 	library *topic
 	// downloads: a.downloads.
@@ -275,7 +275,6 @@ type engineState struct {
 type watched struct {
 	historyLen, historyRev int
 	historyLoaded          bool
-	blocked                uint64
 	page                   *pageData
 	pageLoading            bool
 	pageErr                string
@@ -284,8 +283,7 @@ type watched struct {
 func (a *app) watch() watched {
 	w := watched{
 		historyLen: len(a.history), historyRev: a.historyRev, historyLoaded: a.historyLoaded,
-		blocked: a.blockedVersion,
-		page:    a.page, pageLoading: a.page.feed.loading, pageErr: a.page.feed.err,
+		page: a.page, pageLoading: a.page.feed.loading, pageErr: a.page.feed.err,
 	}
 	return w
 }
@@ -302,9 +300,6 @@ func (a *app) sync() {
 	if now != was {
 		if now.historyLen != was.historyLen || now.historyRev != was.historyRev || now.historyLoaded != was.historyLoaded {
 			a.touch(a.t.history)
-		}
-		if now.blocked != was.blocked {
-			a.touch(a.t.library)
 		}
 	}
 	if a.page.rowsDirty || now.page != was.page || now.pageLoading != was.pageLoading || now.pageErr != was.pageErr {

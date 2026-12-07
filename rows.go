@@ -140,7 +140,7 @@ func (a *app) syncRows() {
 		loading: s.loading, partial: s.partial, err: s.err, offline: s.offline, more: s.more, moreErr: s.moreErr,
 		moreBusy: a.pageMore.busy(), similar: len(s.similar), similarShown: s.similarShown,
 		shelves: s.shelfShape(), loose: len(s.items),
-		columns: a.gridColumns(r), aiVersion: a.aiFilter.generation(), excludeAI: a.settings.ExcludeAIGenerated, blocked: a.blockedVersion,
+		columns: a.gridColumns(r), aiVersion: a.aiFilter.generation(), excludeAI: a.settings.ExcludeAIGenerated, blocked: a.blockedVersion.Peek(),
 	}
 	if r.id == routeSearch {
 		key.submitted, key.top = a.search.submitted, a.search.top

@@ -153,7 +153,7 @@ type app struct {
 	notch      notchState
 
 	historyPath         string
-	blockedVersion      uint64 // counts blocked-artist changes, so the rows are built again
+	blockedVersion      *ui.Signal[uint64] // counts blocked-artist changes, so the rows are built again
 	history             []history.Entry
 	historyRev          int // changes whenever the plays or the account history do
 	historyLoaded       bool
@@ -216,6 +216,7 @@ func newApp() *app {
 	}
 	a.menu = newItemMenu()
 	a.notch = newNotchState()
+	a.blockedVersion = ui.NewSignal(uint64(0))
 	a.crash = ui.NewSignal[*crashState](nil)
 	a.page = newPageData()
 	a.search = newSearchState()

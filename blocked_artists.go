@@ -63,7 +63,7 @@ func (a *app) unblockArtist(id string) {
 // artist leave the queue and the lists, and the song playing is skipped if
 // its artist was just blocked.
 func (a *app) blockedArtistsChanged() {
-	a.blockedVersion++
+	a.blockedVersion.Update(func(v uint64) uint64 { return v + 1 })
 	a.applyAIFilterChange()
 	if a.current.Peek().VideoID != "" && a.artistBlocks(a.current.Peek()) {
 		a.skipExcluded(a.current.Peek())
@@ -80,7 +80,7 @@ func (a *app) blockArtistButton(r *route, id string) {
 	}
 	p := a.page
 	region(a, "the block button", func() blockKey {
-		a.t.library.Get()
+		a.blockedVersion.Get()
 		return blockKey{a.artistIsBlocked(id), a.heroButtonSize()}
 	}, func(k blockKey) {
 		label, icon, kind := "Block", m3.IconBlock, m3.Outlined
@@ -102,7 +102,7 @@ func (a *app) blockedArtistsCard() {
 	a.settingsCard("Blocked artists", m3.IconBlock, func() {
 		settingLabel("Skip these artists",
 			"Meiro skips their songs and hides them from lists and recommendations. Songs that only feature them still play. Block an artist from a song's menu or from their page.")
-		region(a, "the blocked artists", func() uint64 { a.t.library.Get(); return a.blockedVersion }, func(uint64) {
+		region(a, "the blocked artists", a.blockedVersion.Get, func(uint64) {
 			artists := slices.Clone(a.settings.BlockedArtists)
 			if len(artists) == 0 {
 				m3.Text(m3.BodyMedium, "No blocked artists.").Style(s.TextColor(sc.OnSurfaceVariant))

@@ -123,7 +123,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 	}
 	playing := ui.NewMemo(func() bool { return a.playingRow(item, now()) })
 	loading := derive(func() bool { return a.engine.Get().loading })
-	blocked := derive(func() bool { return o.list != queueList && a.artistBlocks(item) }, a.t.library)
+	blocked := ui.NewMemo(func() bool { a.blockedVersion.Get(); return o.list != queueList && a.artistBlocks(item) })
 	downloaded := derive(func() bool { return isSong && o.list != queueList && a.isDownloaded(item.VideoID) }, a.t.downloads)
 	playingQueueRow := ui.NewMemo(func() bool { return o.list == queueList && now().position == a.queue.playing.Get() })
 	selected := func() bool {
