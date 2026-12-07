@@ -1144,10 +1144,12 @@ func newTester(t testing.TB, view func(), width, height float32) *ui.Tester {
 			// Deliberate writes: remade (playerbar.go) puts the keyboard focus
 			// back on the button it made anew, and the command palette of mygo
 			// resets its list in an effect.
-			if strings.HasSuffix(w, "/playerbar.go:23") || strings.HasSuffix(w, "/ui/command/command.go:223") {
+			// Bazel reports a path without the leading directory, so match on
+			// "/" + w.
+			if w = "/" + w; strings.HasSuffix(w, "/playerbar.go:23") || strings.HasSuffix(w, "/ui/command/command.go:223") {
 				continue
 			}
-			writes = append(writes, w)
+			writes = append(writes, strings.TrimPrefix(w, "/"))
 		}
 		if len(writes) > 0 {
 			t.Errorf("signals written in a body, effect, memo or binding: %v", writes)
