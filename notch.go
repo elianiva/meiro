@@ -87,7 +87,7 @@ func (a *app) notchSetting() {
 	ui.Row().Key("notch-setting").Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
 		region(a, "the notch setting's description", func() string {
 			a.t.settings.Get()
-			a.t.panel.Get()
+			a.t.notch.Get()
 			description := "Show album art and playback beside the MacBook notch. Turn off to use the menu bar mini player."
 			if !a.settings.ShowNotch {
 				description = "The menu bar mini player is active. Turn on to use the MacBook notch."
@@ -115,7 +115,7 @@ func (a *app) setupNotch() {
 
 func (a *app) setNotchCutout(cutout mygo.Rectangle) {
 	a.notch.cutout = cutout
-	a.touch(a.t.panel)
+	a.touch(a.t.notch)
 	a.syncDesktop()
 }
 
@@ -136,7 +136,7 @@ func (a *app) syncNotch() {
 	d := a.desktop
 	if !a.notchEnabled() || a.current.Peek().VideoID == "" {
 		if a.notch.expanded || a.notch.transitioning {
-			a.touch(a.t.panel)
+			a.touch(a.t.notch)
 		}
 		a.notch.expanded, a.notch.transitioning = false, false
 		a.notch.scrubbing = false
@@ -198,7 +198,7 @@ func (a *app) setNotchExpanded(open bool) {
 	}
 	a.notch.expanded, a.notch.transitioning = open, true
 	a.notch.scrubbing = false
-	a.touch(a.t.panel)
+	a.touch(a.t.notch)
 	if n := &a.notch; n.settle != nil {
 		n.settle.Start()
 	}
@@ -245,7 +245,7 @@ func (a *app) notchView() {
 		return &theme
 	})
 	regionTheme(a, "the notch", n.theme.Get, func() notchKey {
-		a.t.panel.Get()
+		a.t.notch.Get()
 		a.t.settings.Get()
 		return notchKey{a.current.Get().VideoID != "" && a.notchEnabled(), n.cutout.Width, n.cutout.Height}
 	}, a.notchPanel)
@@ -268,8 +268,8 @@ func (a *app) notchPanel(k notchKey) {
 	headerHeight := float32(k.h + 6)
 	compactWidth := float32(k.w + 2*notchWing)
 	fullWidth := max(compactWidth+2*notchOpenTarget, float32(notchLyricsWidth))
-	open := derive(func() bool { return n.expanded }, a.t.panel)
-	shown := derive(func() bool { return n.expanded || n.transitioning }, a.t.panel)
+	open := derive(func() bool { return n.expanded }, a.t.notch)
+	shown := derive(func() bool { return n.expanded || n.transitioning }, a.t.notch)
 
 	// The animations differ by direction, so the target is set with the
 	// animation of the direction.
@@ -312,7 +312,7 @@ func (a *app) notchPanel(k notchKey) {
 			return true
 		}
 		n.transitioning = false
-		a.touch(a.t.panel)
+		a.touch(a.t.notch)
 		a.syncNotch()
 		a.notchArm()
 		a.sync()
@@ -446,7 +446,7 @@ func (a *app) notchBody(headerHeight, fullWidth float32, width func() float32, f
 		})
 		cover.OnClick(a.on(func() {
 			a.setNotchExpanded(false)
-			a.openPlayer(a.nowPlaying.tab, false)
+			a.openPlayer(a.nowPlaying.tab.Peek(), false)
 			a.desktop.bringToFront()
 			a.refresh()
 		}))

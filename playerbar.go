@@ -262,8 +262,8 @@ func (a *app) compactVolumeControl() {
 			}
 		}
 		ui.Watch(open.Get, func(o, _ bool) {
-			if a.nowPlaying.volumePopup != o {
-				a.nowPlaying.volumePopup = o
+			if a.nowPlaying.volumePopup.Peek() != o {
+				a.nowPlaying.volumePopup.Set(o)
 				a.sync()
 			}
 		})
@@ -296,9 +296,9 @@ func (a *app) speedButton(key string) {
 	ui.Watch(open.Get, func(o, _ bool) {
 		switch {
 		case o:
-			a.nowPlaying.speedMenu = key
-		case a.nowPlaying.speedMenu == key:
-			a.nowPlaying.speedMenu = ""
+			a.nowPlaying.speedMenu.Set(key)
+		case a.nowPlaying.speedMenu.Peek() == key:
+			a.nowPlaying.speedMenu.Set("")
 		}
 		if !o {
 			choices.Set(false)
@@ -423,7 +423,7 @@ func (a *app) trackLine(title, subtitle m3.Role, links bool) ui.Element {
 				return
 			}
 			parts := a.playerByline()
-			closing := derive(func() bool { return a.nowPlaying.closing }, a.t.panel)
+			closing := a.nowPlaying.closing
 			subtitle.Style(ui.RichText(func() {
 				for i, part := range parts {
 					if !part.Target().Opens() {
@@ -444,10 +444,10 @@ func (a *app) trackLine(title, subtitle m3.Role, links bool) ui.Element {
 }
 
 func (a *app) openPlayerLink(part youtube.BylinePart) {
-	if a.nowPlaying.open {
+	if a.nowPlaying.open.Peek() {
 		a.nowPlaying.navigateTo = part
 		a.nowPlaying.navigateToSet = true
-		a.nowPlaying.closing = true
+		a.nowPlaying.closing.Set(true)
 		return
 	}
 	a.openTarget(part.Target(), detail{title: part.Text})
@@ -490,7 +490,8 @@ func (a *app) playerBar() {
 				a.trackLine(m3.TitleSmall, m3.BodySmall, true).Style(s.Grow(1))
 			})
 			info.OnClick(a.on(func() {
-				a.nowPlaying.open, a.nowPlaying.closing = true, false
+				a.nowPlaying.open.Set(true)
+				a.nowPlaying.closing.Set(false)
 				a.loadPanel()
 			}))
 
@@ -517,7 +518,7 @@ func (a *app) playerBar() {
 				}
 				a.speedButton("bar-speed")
 				m3.IconButton(m3.IconButtonSpec{Icon: m3.IconQueue, Label: "Up next", Key: "bar-queue", OnClick: a.on(func() { a.openPlayer(tabQueue, true) })})
-				m3.IconButton(m3.IconButtonSpec{Icon: m3.IconExpandLess, Label: "Open the player", Key: "bar-expand", OnClick: a.on(func() { a.openPlayer(a.nowPlaying.tab, false) })})
+				m3.IconButton(m3.IconButtonSpec{Icon: m3.IconExpandLess, Label: "Open the player", Key: "bar-expand", OnClick: a.on(func() { a.openPlayer(a.nowPlaying.tab.Peek(), false) })})
 			})
 		})
 	})

@@ -145,8 +145,7 @@ type shortcutsKey struct {
 func (a *app) shortcutsRegion() {
 	region(a, "the shortcuts", func() shortcutsKey {
 		rev := a.t.keyboard.Get()
-		a.t.panel.Get()
-		return shortcutsKey{rev, a.nowPlaying.open}
+		return shortcutsKey{rev, a.nowPlaying.open.Get()}
 	}, func(shortcutsKey) { a.shortcuts() })
 }
 
@@ -238,8 +237,8 @@ func (a *app) rail(bar ui.Reader[ui.TitleBar]) {
 				switch {
 				case id != selected.Peek():
 					a.router.Push(id)
-				case a.nowPlaying.open && !a.nowPlaying.closing:
-					a.nowPlaying.closing = true
+				case a.nowPlaying.open.Peek() && !a.nowPlaying.closing.Peek():
+					a.nowPlaying.closing.Set(true)
 					a.sync()
 				}
 			},
@@ -272,7 +271,7 @@ func (a *app) sheet(bar ui.Reader[ui.TitleBar]) {
 	for _, at := range []s.Attr{s.Of(s.Top(0), s.Left(0)), s.Of(s.Top(0), s.Right(0)), s.Of(s.Bottom(0), s.Left(0)), s.Of(s.Bottom(0), s.Right(0))} {
 		ui.Box().Style(s.Position(s.Absolute), at, s.Width(sheetCorner), s.Height(sheetCorner), s.Background(tint))
 	}
-	covering := derive(func() bool { return a.nowPlaying.open && !a.nowPlaying.closing }, a.t.panel)
+	covering := derive(func() bool { return a.nowPlaying.open.Get() && !a.nowPlaying.closing.Get() })
 	ui.Column().Key("sheet").Style(s.Position(s.Absolute), s.Top(top), s.Left(0), s.Right(sheetInset), s.Bottom(sheetInset), s.Radius(m3.ExtraLarge),
 		s.Background(func() s.Color {
 			if covering.Get() {
@@ -281,11 +280,10 @@ func (a *app) sheet(bar ui.Reader[ui.TitleBar]) {
 			return a.scheme().Surface
 		})).Children(func() {
 		region(a, "the sheet", func() panelMode {
-			a.t.panel.Get()
 			switch {
-			case !a.nowPlaying.open:
+			case !a.nowPlaying.open.Get():
 				return pageOnly
-			case a.nowPlaying.closing:
+			case a.nowPlaying.closing.Get():
 				return panelClosing
 			}
 			return panelOnly

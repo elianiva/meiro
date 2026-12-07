@@ -18,7 +18,7 @@ func (a *app) commandPalette() {
 		}
 		keys := a.keyMap()
 		for _, info := range keymap.Actions {
-			if info.Action == keymap.Palette || info.Action == keymap.ClosePlayer && !a.nowPlaying.open {
+			if info.Action == keymap.Palette || info.Action == keymap.ClosePlayer && !a.nowPlaying.open.Get() {
 				continue
 			}
 			item := command.Item{ID: string(info.Action), Title: info.Title, Detail: info.Group, Keywords: info.Group}
@@ -28,7 +28,7 @@ func (a *app) commandPalette() {
 			items = append(items, item)
 		}
 		return items
-	}, nil, a.t.keyboard, a.t.panel)
+	}, nil, a.t.keyboard)
 	a.palette.Label, a.palette.Placeholder = "Commands", "Type a command"
 	command.Palette(a.palette, items, func(id string) {
 		a.perform(keymap.Action(id))

@@ -62,7 +62,7 @@ func (a *app) shortcuts() {
 	}
 	keys := a.keyMap()
 	for _, info := range keymap.Actions {
-		playerNotOpen := info.Action == keymap.ClosePlayer && !a.nowPlaying.open
+		playerNotOpen := info.Action == keymap.ClosePlayer && !a.nowPlaying.open.Peek()
 		if playerNotOpen {
 			continue
 		}
@@ -145,7 +145,7 @@ func (a *app) perform(action keymap.Action) {
 			a.reloadPage()
 		}
 	case keymap.ClosePlayer:
-		a.nowPlaying.closing = true
+		a.nowPlaying.closing.Set(true)
 	case keymap.ZoomIn:
 		a.zoomBy(1)
 	case keymap.ZoomOut:

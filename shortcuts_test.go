@@ -263,7 +263,7 @@ func TestKeyboardPlayerTabsAndQueue(t *testing.T) {
 		label string
 	}{{ui.KeyRight, tabLyrics, "Lyrics"}, {ui.KeyEnd, tabRelated, "Related"}, {ui.KeyHome, tabQueue, "Up next"}} {
 		tt.Key(0, step.key)
-		if a.nowPlaying.tab != step.tab || !tt.Focused(step.label) {
+		if a.nowPlaying.tab.Peek() != step.tab || !tt.Focused(step.label) {
 			t.Fatalf("%v did not select and focus %s", step.key, step.label)
 		}
 	}

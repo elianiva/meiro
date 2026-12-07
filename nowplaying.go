@@ -32,13 +32,16 @@ var panelTabs = [...]struct {
 }{{tabQueue, "Up next"}, {tabLyrics, "Lyrics"}, {tabRelated, "Related"}}
 
 type nowPlayingState struct {
-	open          bool
-	closing       bool
+	// open, closing, queueOnly, tab, miniOpen, volumePopup and speedMenu are
+	// the panel's state: signals that the main thread writes, which what
+	// shows the panel follows.
+	open          *ui.Signal[bool]
+	closing       *ui.Signal[bool]
 	navigateTo    youtube.BylinePart
 	navigateToSet bool
-	tab           panelTab
+	tab           *ui.Signal[panelTab]
 	playerShown   bool
-	queueOnly     bool
+	queueOnly     *ui.Signal[bool]
 	// queueList is the queue's list while it shows, nil otherwise.
 	queueList            *ui.ListElement[queueRef, string]
 	queueSelection       *ui.Set[string]
@@ -54,7 +57,7 @@ type nowPlayingState struct {
 	queueDrops   *ui.Signal[int]
 	queueViews   map[queueCallKey]queueRowView
 	cover        coverState
-	volumePopup  bool
+	volumePopup  *ui.Signal[bool]
 	lyrics       lyricsState
 	lyricsScroll *ui.ScrollState
 	details      detailsState
@@ -62,8 +65,8 @@ type nowPlayingState struct {
 	// lift is how far the panel is below its place: it rises as it opens
 	// and sinks as it closes.
 	lift      *ui.Animated
-	miniOpen  bool
-	speedMenu string
+	miniOpen  *ui.Signal[bool]
+	speedMenu *ui.Signal[string]
 }
 
 type relatedState struct {
@@ -83,13 +86,15 @@ type detailsState struct {
 
 func (a *app) openPlayer(tab panelTab, queueOnly bool) {
 	a.nowPlaying.navigateToSet = false
-	a.nowPlaying.open, a.nowPlaying.closing = true, false
-	a.nowPlaying.tab, a.nowPlaying.queueOnly = tab, queueOnly
+	a.nowPlaying.open.Set(true)
+	a.nowPlaying.closing.Set(false)
+	a.nowPlaying.tab.Set(tab)
+	a.nowPlaying.queueOnly.Set(queueOnly)
 	a.loadPanel()
 }
 
 func (a *app) setMiniShown(open bool) {
-	a.nowPlaying.miniOpen = open
+	a.nowPlaying.miniOpen.Set(open)
 	a.loadPanel()
 }
 
@@ -97,10 +102,10 @@ func (a *app) loadPanel() {
 	if a.notch.expanded {
 		a.loadLyrics()
 	}
-	if !a.nowPlaying.open && !a.nowPlaying.miniOpen {
+	if !a.nowPlaying.open.Peek() && !a.nowPlaying.miniOpen.Peek() {
 		return
 	}
-	switch a.nowPlaying.tab {
+	switch a.nowPlaying.tab.Peek() {
 	case tabLyrics:
 		if a.current.Peek().IsEpisode() {
 			a.loadDetails()
@@ -185,7 +190,7 @@ func (a *app) nowPlayingView() {
 	np := &a.nowPlaying
 	size := c.Size()
 	target := float32(0)
-	if np.closing {
+	if np.closing.Peek() {
 		target = riseDistance
 	}
 	// The animated value belongs to the region that made it, so each run
@@ -201,12 +206,13 @@ func (a *app) nowPlayingView() {
 	np.lift = m3.Rise(from, target, true, m3.SpatialDefault)
 	np.playerShown = true
 	lift := np.lift
-	if np.closing {
+	if np.closing.Peek() {
 		ui.Watch(func() bool { return lift.Get() >= riseDistance-0.5 }, func(done, _ bool) {
-			if !done || !np.closing {
+			if !done || !np.closing.Peek() {
 				return
 			}
-			np.open, np.closing = false, false
+			np.open.Set(false)
+			np.closing.Set(false)
 			if np.navigateToSet {
 				part := np.navigateTo
 				np.navigateToSet = false
@@ -219,20 +225,19 @@ func (a *app) nowPlayingView() {
 		ui.LivePose(ui.AnimatedPose{Y: lift}),
 		ui.LiveOpacity(func() float32 { return 1 - min(max(lift.Get()/riseDistance, 0), 1) })).Children(func() {
 		layout := func() panelLayout {
-			a.t.panel.Get()
 			sz := size.Get()
-			return panelLayout{wide: sz.Width > 1040 && (sz.Height >= 700 || sz.Width > 1320), short: sz.Height < 700, queueOnly: np.queueOnly}
+			return panelLayout{wide: sz.Width > 1040 && (sz.Height >= 700 || sz.Width > 1320), short: sz.Height < 700, queueOnly: np.queueOnly.Get()}
 		}
 		region(a, "the player header", func() panelLayout { l := layout(); return panelLayout{wide: l.wide, queueOnly: l.queueOnly} }, func(l panelLayout) {
 			ui.Row().Style(s.Height(76), s.Padding(0, pageGutter-8, 0, pageGutter-8), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				a.hinted(func() {
-					m3.IconButton(m3.IconButtonSpec{Icon: m3.IconExpandMore, Label: "Close the player", Key: "np-close", OnClick: a.on(func() { np.closing = true })})
+					m3.IconButton(m3.IconButtonSpec{Icon: m3.IconExpandMore, Label: "Close the player", Key: "np-close", OnClick: a.on(func() { np.closing.Set(true) })})
 				}, keymap.ClosePlayer)
 				m3.EmphasizedText(m3.TitleMedium, "Now playing").Style(s.TextColor(sc.OnSurfaceVariant), s.Grow(1))
 				if !l.wide {
 					m3.IconButton(m3.IconButtonSpec{
 						Icon: m3.IconQueue, Label: "Up next", Toggle: true, Selected: l.queueOnly, Kind: m3.TonalIcon, Key: "np-queue",
-						OnClick: a.on(func() { np.queueOnly = !np.queueOnly }),
+						OnClick: a.on(func() { np.queueOnly.Set(!np.queueOnly.Peek()) }),
 					})
 				}
 			})
@@ -350,8 +355,7 @@ func (a *app) sidePanel(wide, compactQueue bool) {
 	card.Children(func() {
 		a.nowPlayingTabs(compactQueue)
 		region(a, "the player tab", func() contentKey {
-			a.t.panel.Get()
-			return contentKey{a.nowPlaying.tab, a.current.Get().IsEpisode()}
+			return contentKey{a.nowPlaying.tab.Get(), a.current.Get().IsEpisode()}
 		}, func(k contentKey) {
 			switch k.tab {
 			case tabLyrics:
@@ -373,11 +377,11 @@ func (a *app) sidePanel(wide, compactQueue bool) {
 func (a *app) nowPlayingTabs(compact bool) {
 	sc := m3.Live()
 	np := &a.nowPlaying
-	selected := ui.NewSignal(int(np.tab))
-	ui.Watch(a.t.panel.Get, func(_, _ uint64) { selected.Set(int(np.tab)) })
+	selected := ui.NewSignal(int(np.tab.Peek()))
+	ui.Watch(np.tab.Get, func(tab, _ panelTab) { selected.Set(int(tab)) })
 	ui.Watch(selected.Get, func(v, _ int) {
-		if tab := panelTabs[v].tab; tab != np.tab {
-			np.tab = tab
+		if tab := panelTabs[v].tab; tab != np.tab.Peek() {
+			np.tab.Set(tab)
 			a.loadPanel()
 			a.sync()
 		}

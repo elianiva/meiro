@@ -112,7 +112,8 @@ func (a *app) onNavigate() {
 	a.closeSettingsSearch()
 	a.pageLoad.stop()
 	a.pageMore.stop()
-	a.nowPlaying.open, a.nowPlaying.closing = false, false
+	a.nowPlaying.open.Set(false)
+	a.nowPlaying.closing.Set(false)
 	a.nowPlaying.navigateToSet = false
 	a.pull = pullState{}
 	location := ui.Untrack(a.router.Location)
@@ -147,7 +148,7 @@ func (a *app) openTarget(target youtube.Target, heading detail) {
 	}
 	a.details.Put(path, heading)
 	a.router.Push(path)
-	if a.nowPlaying.miniOpen {
+	if a.nowPlaying.miniOpen.Peek() {
 		a.setMiniShown(false)
 		a.desktop.closeMini()
 		a.desktop.bringToFront()

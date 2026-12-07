@@ -158,7 +158,7 @@ func TestTheSungLineSitsInTheMiddleOfTheLyrics(t *testing.T) {
 	a.current.Set(a.queue.current())
 	a.total.Set(4 * time.Minute)
 	a.resumeID, a.scrub = a.current.Peek().VideoID, 24
-	a.nowPlaying.tab = tabLyrics
+	a.nowPlaying.tab.Set(tabLyrics)
 	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
 	a.sync()
@@ -195,7 +195,7 @@ func TestTheOpeningLyricStartsNearTheLyricsControls(t *testing.T) {
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
 	a.current.Set(a.queue.current())
 	a.total.Set(3 * time.Minute)
-	a.nowPlaying.tab = tabLyrics
+	a.nowPlaying.tab.Set(tabLyrics)
 	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
 	for range 4 {

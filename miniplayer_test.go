@@ -222,7 +222,7 @@ func TestGoToArtistFromMiniPlayerOpensTheArtistPage(t *testing.T) {
 	if a.path() != "/artist/"+fakeArtist {
 		t.Fatalf("Go to artist opened %q", a.path())
 	}
-	if a.nowPlaying.miniOpen {
+	if a.nowPlaying.miniOpen.Peek() {
 		t.Fatal("the mini player stayed open after opening the artist page")
 	}
 	if !main.HasText("Aurora Vale") || !main.HasText("Artist Track") {
@@ -721,7 +721,7 @@ func TestNotchLyricsFollowSeekingAndTrackChanges(t *testing.T) {
 	if expanded.Y != compact.Y || expanded.X+expanded.Width/2 != compact.X+compact.Width/2 {
 		t.Fatal("expanded panel moved away from camera")
 	}
-	if a.nowPlaying.open || a.nowPlaying.tab != tabQueue || a.nowPlaying.lyrics.followed != -1 {
+	if a.nowPlaying.open.Peek() || a.nowPlaying.tab.Peek() != tabQueue || a.nowPlaying.lyrics.followed != -1 {
 		t.Fatal("notch changed the main player's presentation")
 	}
 	mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
@@ -1116,7 +1116,7 @@ func TestNotchCollapsesTwoSecondsAfterPointerLeaves(t *testing.T) {
 	if bounds.Width != 284 || bounds.Height != 38 || a.notch.transitioning || nt.HasText("Next") {
 		t.Fatal("auto-collapse left an expanded panel")
 	}
-	if a.current.Peek().VideoID != "a" || a.player.Playing() || a.playbackPosition() != 0 || a.nowPlaying.open {
+	if a.current.Peek().VideoID != "a" || a.player.Playing() || a.playbackPosition() != 0 || a.nowPlaying.open.Peek() {
 		t.Fatal("auto-collapse changed playback or the main player")
 	}
 }
@@ -1276,11 +1276,11 @@ func TestNotchCoverOpensNowPlaying(t *testing.T) {
 					t.Fatal(err)
 				}
 				main.Advance(time.Second)
-				if !a.nowPlaying.queueOnly {
+				if !a.nowPlaying.queueOnly.Peek() {
 					t.Fatal("precondition: main window did not open the queue")
 				}
 			}
-			wasOpen, wasQueue := a.nowPlaying.open, a.nowPlaying.queueOnly
+			wasOpen, wasQueue := a.nowPlaying.open.Peek(), a.nowPlaying.queueOnly.Peek()
 			nt := newTester(t, a.notchView, 284, 38)
 			if err := nt.Click("Open notch lyrics"); err != nil {
 				t.Fatal(err)
@@ -1293,7 +1293,7 @@ func TestNotchCoverOpensNowPlaying(t *testing.T) {
 			}
 			nt.Press(ui.Point{X: cover.X + cover.W/2, Y: cover.Y + cover.H/2}, 0)
 			nt.Release(ui.Point{X: cover.X + cover.W/2, Y: cover.Y + cover.H/2})
-			if !a.notch.expanded || a.nowPlaying.open != wasOpen || a.nowPlaying.queueOnly != wasQueue {
+			if !a.notch.expanded || a.nowPlaying.open.Peek() != wasOpen || a.nowPlaying.queueOnly.Peek() != wasQueue {
 				t.Fatal("compact cover or fading artwork changed the main player")
 			}
 			nt.Advance(300 * time.Millisecond)
@@ -1306,7 +1306,7 @@ func TestNotchCoverOpensNowPlaying(t *testing.T) {
 			} else if err := nt.Click("Open Now Playing"); err != nil {
 				t.Fatal(err)
 			}
-			if !a.nowPlaying.open || a.nowPlaying.queueOnly || a.nowPlaying.closing || a.notch.expanded || !a.notch.transitioning || a.notch.bounds().Height != 190 {
+			if !a.nowPlaying.open.Peek() || a.nowPlaying.queueOnly.Peek() || a.nowPlaying.closing.Peek() || a.notch.expanded || !a.notch.transitioning || a.notch.bounds().Height != 190 {
 				t.Fatal("cover did not open Now Playing and begin collapsing the notch")
 			}
 			main.Frame()
@@ -1336,7 +1336,7 @@ func TestNotchCoverOpensNowPlaying(t *testing.T) {
 			nt.Advance(40 * time.Millisecond)
 			nt.Press(ui.Point{X: cover.X + cover.W/2, Y: cover.Y + cover.H/2}, 0)
 			nt.Release(ui.Point{X: cover.X + cover.W/2, Y: cover.Y + cover.H/2})
-			if a.nowPlaying.open || a.notch.expanded {
+			if a.nowPlaying.open.Peek() || a.notch.expanded {
 				t.Fatal("closing artwork accepted a click")
 			}
 		})
@@ -1424,7 +1424,7 @@ func TestNotchOpenMeiroCollapsesWithoutChangingPlayback(t *testing.T) {
 		if bounds.Width != cutoutWidth+2*notchWing || bounds.Height != 38 || a.notch.transitioning || tt.HasText("Open Meiro") || tt.HasText("Keep these lyrics") || tt.HasText("Next") {
 			t.Fatalf("%s: opening Meiro left an expanded notch", input)
 		}
-		if a.current.Peek().VideoID != "a" || a.player.Playing() || a.playbackPosition() != position || a.seekVersion != seekVersion || calls != 1 || a.nowPlaying.open || a.router.Path() != "/home" {
+		if a.current.Peek().VideoID != "a" || a.player.Playing() || a.playbackPosition() != position || a.seekVersion != seekVersion || calls != 1 || a.nowPlaying.open.Peek() || a.router.Path() != "/home" {
 			t.Fatalf("%s: opening Meiro changed playback, the main page, or fetched lyrics again", input)
 		}
 		if err := tt.Click("Open notch lyrics from playback indicator"); err != nil {

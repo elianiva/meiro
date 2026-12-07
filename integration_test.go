@@ -2017,13 +2017,13 @@ func TestEscapeClosesTheDialogAndLeavesThePlayer(t *testing.T) {
 	a.account.signIn.open = true
 	tt := newTester(t, a.view, 800, 700)
 	tt.Frame()
-	a.nowPlaying.open = true
+	a.nowPlaying.open.Set(true)
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	if a.account.signIn.open {
 		t.Error("Escape left the dialog open")
 	}
-	if !a.nowPlaying.open || a.nowPlaying.closing {
+	if !a.nowPlaying.open.Peek() || a.nowPlaying.closing.Peek() {
 		t.Error("Escape closed the player as well as the dialog")
 	}
 }
@@ -2239,7 +2239,8 @@ func TestADeclinedPlaylistDeleteKeepsItsQuestion(t *testing.T) {
 func TestTheCurrentTabPutsThePlayerAway(t *testing.T) {
 	a, _ := playbackApp(t)
 	tt := open(t, a, "/home")
-	a.nowPlaying.open, a.nowPlaying.playerShown = true, true
+	a.nowPlaying.open.Set(true)
+	a.nowPlaying.playerShown = true
 	tt.Frame()
 	if before, _ := a.route(); before.nav != routeHome {
 		t.Fatalf("the window shows %q", before.title)
@@ -2248,7 +2249,7 @@ func TestTheCurrentTabPutsThePlayerAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.nowPlaying.open && !a.nowPlaying.closing {
+	if a.nowPlaying.open.Peek() && !a.nowPlaying.closing.Peek() {
 		t.Fatal("the current tab left the player open")
 	}
 	if after, _ := a.route(); after.nav != routeHome {

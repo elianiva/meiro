@@ -1262,7 +1262,9 @@ func TestEditingTheQueueFromItsPanel(t *testing.T) {
 	a, _ := playbackApp(t)
 	q := tracks("a", "b", "c", "d")
 	a.play(q[0], q)
-	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
+	a.nowPlaying.open.Set(true)
+	a.nowPlaying.queueOnly.Set(true)
+	a.nowPlaying.playerShown = true
 	tt := newTester(t, panelView(a), 1000, 700)
 
 	rowB, ok := tt.Find("Track b")
@@ -1333,7 +1335,9 @@ func TestPlayingAQueuedTrackNext(t *testing.T) {
 	a, _ := playbackApp(t)
 	q := tracks("a", "b", "c", "d")
 	a.play(q[0], q)
-	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
+	a.nowPlaying.open.Set(true)
+	a.nowPlaying.queueOnly.Set(true)
+	a.nowPlaying.playerShown = true
 	tt := newTester(t, panelView(a), 1000, 700)
 
 	rowD, ok := tt.Find("Track d")
@@ -1381,7 +1385,9 @@ func TestAQueueRowShowsItsActionsUnderThePointer(t *testing.T) {
 	}
 	a.downloads.lib.Add(offline.Song{Item: youtube.MusicItem{VideoID: "b", Title: "Track b"}})
 	a.play(q[0], q)
-	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
+	a.nowPlaying.open.Set(true)
+	a.nowPlaying.queueOnly.Set(true)
+	a.nowPlaying.playerShown = true
 	tt := newTester(t, panelView(a), 1000, 700)
 	tt.Frame()
 
@@ -1486,7 +1492,9 @@ func TestAMenuButtonShowsOnHoverInEveryList(t *testing.T) {
 	b, _ := playbackApp(t)
 	q := tracks("a", "b", "c")
 	b.play(q[0], q)
-	b.nowPlaying.open, b.nowPlaying.queueOnly, b.nowPlaying.playerShown = true, true, true
+	b.nowPlaying.open.Set(true)
+	b.nowPlaying.queueOnly.Set(true)
+	b.nowPlaying.playerShown = true
 	qt := newTester(t, panelView(b), 1000, 700)
 	qt.Frame()
 	row, ok = qt.Find("Track b")
@@ -1522,7 +1530,9 @@ func TestQueueSelectionCursorUsesRenderedRowWithRecommendations(t *testing.T) {
 	q := tracks("a", "b", "c")
 	a.play(q[0], q)
 	a.queue.appendGenerated(tracks("recommended"))
-	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
+	a.nowPlaying.open.Set(true)
+	a.nowPlaying.queueOnly.Set(true)
+	a.nowPlaying.playerShown = true
 	tt := newTester(t, panelView(a), 1000, 700)
 
 	if err := clickWith(tt, ui.Cmd, "Track recommended"); err != nil {
@@ -1545,7 +1555,9 @@ func TestQueueSelectionMovesAndRemovesTogether(t *testing.T) {
 	a, _ := playbackApp(t)
 	q := tracks("a", "b", "c", "d")
 	a.play(q[0], q)
-	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
+	a.nowPlaying.open.Set(true)
+	a.nowPlaying.queueOnly.Set(true)
+	a.nowPlaying.playerShown = true
 	tt := newTester(t, panelView(a), 1000, 700)
 	tt.Frame()
 
@@ -1833,15 +1845,15 @@ func TestPlayerMetadataLinksNavigateWithoutInterruptingPlayback(t *testing.T) {
 			if full {
 				tabTo(t, tt, dest.label)
 				tt.Key(0, ui.KeyEnter)
-				if !a.nowPlaying.closing {
+				if !a.nowPlaying.closing.Peek() {
 					t.Fatal("metadata navigation skipped the close animation")
 				}
 			} else if err := tt.Click(dest.label); err != nil {
 				t.Fatal(err)
 			}
 			tt.Advance(time.Second)
-			if a.router.Path() != dest.path || a.nowPlaying.open || !tt.HasText(dest.heading) {
-				t.Fatalf("metadata did not reveal its page: path %s, player %v, texts %q", a.router.Path(), a.nowPlaying.open, tt.Texts())
+			if a.router.Path() != dest.path || a.nowPlaying.open.Peek() || !tt.HasText(dest.heading) {
+				t.Fatalf("metadata did not reveal its page: path %s, player %v, texts %q", a.router.Path(), a.nowPlaying.open.Peek(), tt.Texts())
 			}
 			if !a.player.Playing() || a.player.Position() < position || a.current.Peek().VideoID != "linked-track" || a.queue.index() != index || !slices.Equal(queue, ids(a.queue.items())) || a.seekVersion != seek || r.count("linked-track") != resolves {
 				t.Fatalf("metadata navigation changed playback: playing=%v position=%v (was %v) current=%q index=%d (was %d) queue=%v (was %v) seek=%d (was %d) resolves=%d (was %d)", a.player.Playing(), a.player.Position(), position, a.current.Peek().VideoID, a.queue.index(), index, ids(a.queue.items()), queue, a.seekVersion, seek, r.count("linked-track"), resolves)
@@ -2158,7 +2170,9 @@ func TestRemovingAQueuedTrackGlidesTheRowsBelowIntoPlace(t *testing.T) {
 	a, _ := playbackApp(t)
 	q := tracks("a", "b", "c", "d")
 	a.play(q[0], q)
-	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
+	a.nowPlaying.open.Set(true)
+	a.nowPlaying.queueOnly.Set(true)
+	a.nowPlaying.playerShown = true
 	tt := newTester(t, panelView(a), 1000, 700)
 	top := func() float32 {
 		r, ok := tt.Find("Track d")
