@@ -138,7 +138,7 @@ type app struct {
 	bylineFor                      bylineKey
 	bylineParts                    []youtube.BylinePart
 
-	crash          *crashState
+	crash          *ui.Signal[*crashState]
 	toolHelp       *ui.Signal[*toolHelpState]
 	newPlaylist    *ui.Signal[*newPlaylistState]
 	deletePlaylist *ui.Signal[*deletePlaylistState]
@@ -215,6 +215,7 @@ func newApp() *app {
 		keyboard:       keyboardState{hintDelay: hintDelay},
 	}
 	a.menu = newItemMenu()
+	a.crash = ui.NewSignal[*crashState](nil)
 	a.page = newPageData()
 	a.search = newSearchState()
 	a.detailCompact = ui.NewSignal(false)

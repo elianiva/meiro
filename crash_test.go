@@ -52,7 +52,7 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(t *testing.T) {
 	}
 
 	tt.Frame()
-	if a.crash == nil {
+	if a.crash.Peek() == nil {
 		t.Fatal("the dialog went away by itself")
 	}
 	boom = false
@@ -61,7 +61,7 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.crash != nil || tt.HasText("Meiro hit a problem") {
+	if a.crash.Peek() != nil || tt.HasText("Meiro hit a problem") {
 		t.Errorf("the dialog is still there: %q", tt.Texts())
 	}
 	if a.path() != routeByID(routeHome).path("") {
@@ -80,13 +80,13 @@ func TestAPanicInBackgroundWorkShowsTheCrashDialog(t *testing.T) {
 	if !tt.HasText("Meiro hit a problem") || !tt.HasText("worker failed") {
 		t.Fatalf("no crash dialog for a background panic: %q", tt.Texts())
 	}
-	if a.crash.inView {
+	if a.crash.Peek().inView {
 		t.Error("a background panic must not replace the window")
 	}
 	if err := tt.Click("Continue"); err != nil {
 		t.Fatal(err)
 	}
-	if a.crash != nil {
+	if a.crash.Peek() != nil {
 		t.Error("Continue left the crash open")
 	}
 }

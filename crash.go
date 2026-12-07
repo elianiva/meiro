@@ -66,16 +66,15 @@ func (a *app) crashed(where string, v any, stack []byte, inView bool) {
 	message := fmt.Sprint(v)
 	details := applog.Redact(crashDetails(where, message, stack))
 	log.Printf("panic while %s: %s\n%s", where, message, stack)
-	if a.crash != nil {
-		a.crash.inView = a.crash.inView || inView
+	if d := a.crash.Peek(); d != nil {
+		d.inView = d.inView || inView
 		return
 	}
-	a.crash = &crashState{
+	a.crash.Set(&crashState{
 		open: ui.NewSignal(true), where: where, inView: inView,
 		message: applog.Redact(message), details: details,
 		reported: a.reportCrash(sentry.Crash{Where: where, Message: message, Details: details, Stack: string(stack)}),
-	}
-	a.touch(a.t.crash)
+	})
 }
 
 func crashDetails(where, message string, stack []byte) string {
@@ -90,12 +89,12 @@ func crashDetails(where, message string, stack []byte) string {
 // crashRegion shows the crash dialog while a.crash is set. The dialog is
 // made for each crash, so its signal is the crash's own.
 func (a *app) crashRegion() {
-	region(a, "the crash dialog", func() *crashState { a.t.crash.Get(); return a.crash }, func(*crashState) { a.crashDialog() })
+	region(a, "the crash dialog", a.crash.Get, func(*crashState) { a.crashDialog() })
 }
 
 func (a *app) crashDialog() {
 	c := ui.Current()
-	d := a.crash
+	d := a.crash.Peek()
 	if d == nil {
 		return
 	}
@@ -132,12 +131,11 @@ func (a *app) crashDialog() {
 }
 
 func (a *app) dismissCrash() {
-	d := a.crash
+	d := a.crash.Peek()
 	if d == nil {
 		return
 	}
-	a.crash = nil
-	a.touch(a.t.crash)
+	a.crash.Set(nil)
 	d.open.Set(false)
 	if d.inView {
 		a.navigate(routeHome)

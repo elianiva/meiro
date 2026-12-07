@@ -61,8 +61,6 @@ type topics struct {
 	art *topic
 	// stats: a.stats and a.statsRangeDays.
 	stats *topic
-	// crash: a.crash.
-	crash *topic
 	// notice: a.say.
 	notice *topic
 	// cache: the cache settings page's fields (cacheSongsText...).
@@ -84,7 +82,7 @@ func newTopics() topics {
 	for _, p := range []**topic{
 		&t.theme, &t.settings, &t.notch, &t.lyrics, &t.library,
 		&t.downloads, &t.history, &t.search, &t.keyboard, &t.tools, &t.mcp,
-		&t.art, &t.stats, &t.crash, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
+		&t.art, &t.stats, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
 	} {
 		*p = newTopic()
 		t.all = append(t.all, *p)
@@ -277,7 +275,6 @@ type engineState struct {
 // watched is what a.sync compares: the plain fields that decide the
 // structure of a region, or that a bound value reads.
 type watched struct {
-	crash                  *crashState
 	historyLen, historyRev int
 	historyLoaded          bool
 	blocked                uint64
@@ -288,7 +285,6 @@ type watched struct {
 
 func (a *app) watch() watched {
 	w := watched{
-		crash:      a.crash,
 		historyLen: len(a.history), historyRev: a.historyRev, historyLoaded: a.historyLoaded,
 		blocked: a.blockedVersion,
 		page:    a.page, pageLoading: a.page.feed.loading, pageErr: a.page.feed.err,
@@ -306,9 +302,6 @@ func (a *app) sync() {
 	now, was := a.watch(), a.seen
 	a.seen = now
 	if now != was {
-		if now.crash != was.crash {
-			a.touch(a.t.crash)
-		}
 		if now.historyLen != was.historyLen || now.historyRev != was.historyRev || now.historyLoaded != was.historyLoaded {
 			a.touch(a.t.history)
 		}

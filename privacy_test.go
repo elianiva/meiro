@@ -138,15 +138,15 @@ func TestCrashReportsFollowTheSwitch(t *testing.T) {
 
 	a.settings.CrashReports = false
 	a.crashed("loading a thing", "boom", []byte("goroutine 1 [running]"), false)
-	if a.crash.reported || len(r.crashes) != 0 {
-		t.Fatalf("a crash was sent with reports off: reported=%v crashes=%v", a.crash.reported, r.crashes)
+	if a.crash.Peek().reported || len(r.crashes) != 0 {
+		t.Fatalf("a crash was sent with reports off: reported=%v crashes=%v", a.crash.Peek().reported, r.crashes)
 	}
-	a.crash = nil
+	a.crash.Set(nil)
 
 	a.settings.CrashReports = true
 	a.crashed("loading a thing", "boom", []byte("goroutine 1 [running]"), false)
-	if !a.crash.reported || len(r.crashes) != 1 {
-		t.Fatalf("reported=%v crashes=%v, want one crash report", a.crash.reported, r.crashes)
+	if !a.crash.Peek().reported || len(r.crashes) != 1 {
+		t.Fatalf("reported=%v crashes=%v, want one crash report", a.crash.Peek().reported, r.crashes)
 	}
 	if got := r.crashes[0]; got.Where != "loading a thing" || got.Message != "boom" {
 		t.Errorf("report = %+v", got)
