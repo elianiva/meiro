@@ -56,8 +56,8 @@ func TestASongsRowAddsItsTrackToTheQueueFromItsButton(t *testing.T) {
 	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "linked-track"}) {
 		t.Fatalf("the queue holds %v", got)
 	}
-	if a.current.VideoID != "a" {
-		t.Errorf("the button played %q", a.current.VideoID)
+	if a.current.Peek().VideoID != "a" {
+		t.Errorf("the button played %q", a.current.Peek().VideoID)
 	}
 	if !tt.HasText("Added Linked Track to the queue") {
 		t.Errorf("the add said %q", tt.Texts())
@@ -99,8 +99,8 @@ func TestSwipingASongRowAddsItToTheQueue(t *testing.T) {
 	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "linked-track"}) {
 		t.Fatalf("the swipe left the queue holding %v", got)
 	}
-	if a.current.VideoID != "a" {
-		t.Errorf("the swipe played %q", a.current.VideoID)
+	if a.current.Peek().VideoID != "a" {
+		t.Errorf("the swipe played %q", a.current.Peek().VideoID)
 	}
 }
 

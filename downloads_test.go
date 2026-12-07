@@ -131,8 +131,8 @@ func TestADownloadedAlbumPlaysOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.current.VideoID != "vid-3" || a.playErr != "" || r.asked("vid-3") {
-		t.Fatalf("the song should play from its download: current=%q err=%q resolved=%v", a.current.VideoID, a.playErr, r.asked("vid-3"))
+	if a.current.Peek().VideoID != "vid-3" || a.playErr.Peek() != "" || r.asked("vid-3") {
+		t.Fatalf("the song should play from its download: current=%q err=%q resolved=%v", a.current.Peek().VideoID, a.playErr.Peek(), r.asked("vid-3"))
 	}
 
 	a.player.Stop()

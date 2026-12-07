@@ -134,7 +134,7 @@ func (n *notchState) bounds() mygo.Rectangle {
 
 func (a *app) syncNotch() {
 	d := a.desktop
-	if !a.notchEnabled() || a.current.VideoID == "" {
+	if !a.notchEnabled() || a.current.Peek().VideoID == "" {
 		if a.notch.expanded || a.notch.transitioning {
 			a.touch(a.t.panel)
 		}
@@ -246,9 +246,8 @@ func (a *app) notchView() {
 	})
 	regionTheme(a, "the notch", n.theme.Get, func() notchKey {
 		a.t.panel.Get()
-		a.t.playback.Get()
 		a.t.settings.Get()
-		return notchKey{a.current.VideoID != "" && a.notchEnabled(), n.cutout.Width, n.cutout.Height}
+		return notchKey{a.current.Get().VideoID != "" && a.notchEnabled(), n.cutout.Width, n.cutout.Height}
 	}, a.notchPanel)
 	ui.Shortcut(0, ui.KeyEscape, a.on(func() {
 		if n.expanded {
@@ -377,7 +376,7 @@ func (a *app) notchPanel(k notchKey) {
 				small := min(float32(26), headerHeight-10)
 				ui.Box().Key("small-cover").Style(s.Position(s.Absolute), s.Left((notchWing-small)/2), s.Top((headerHeight-small)/2), s.Width(small), s.Height(small),
 					s.Opacity(func() float32 { return 1 - headerFade.Get() })).Children(func() {
-					notchRegion(a, "the notch's small cover", func() string { a.t.playback.Get(); return a.current.Thumbnail }, func(thumb string) {
+					notchRegion(a, "the notch's small cover", func() string { return a.current.Get().Thumbnail }, func(thumb string) {
 						a.playerArtwork(&n.coverSmall, thumb, 96, small, 6)
 					})
 				})
@@ -393,8 +392,8 @@ func (a *app) notchPanel(k notchKey) {
 			indicator.Children(func() {
 				type bars struct{ loading, playing bool }
 				notchRegion(a, "the notch's playback indicator", func() bars {
-					a.t.playback.Get()
-					return bars{a.loading(), a.player.Playing() && a.playErr == ""}
+					e := a.engine.Get()
+					return bars{e.loading, e.playing && a.playErr.Get() == ""}
 				}, func(b bars) {
 					if b.loading {
 						m3.LoadingIndicatorIn(20, white).Label("Buffering")
@@ -431,7 +430,7 @@ func (a *app) notchBody(headerHeight, fullWidth float32, width func() float32, f
 		cover.OnHover(func(in bool) { hov.Set(in) })
 		a.trackInteraction(cover, down)
 		cover.Children(func() {
-			notchRegion(a, "the notch's cover", func() string { a.t.playback.Get(); return a.current.Thumbnail }, func(thumb string) {
+			notchRegion(a, "the notch's cover", func() string { return a.current.Get().Thumbnail }, func(thumb string) {
 				a.playerArtwork(&n.cover, thumb, 192, 76, 12, func() {
 					ui.Box().Key("cover-state").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Radius(12), s.Width(76), s.Height(76),
 						s.Background(func() s.Color { return m3.StateFill(s.Transparent, white, hov.Get(), down.Get(), cover.FocusVisible()) }),
@@ -452,7 +451,9 @@ func (a *app) notchBody(headerHeight, fullWidth float32, width func() float32, f
 			a.refresh()
 		}))
 		ui.Column().Key("notch-info").Style(s.Width(148), s.MinWidth(0), s.NoShrink(true), s.Gap(4)).Children(func() {
-			notchRegion(a, "the notch's title", func() [2]string { a.t.playback.Get(); return [2]string{a.current.Title, shownArtist(a.current)} }, func(t [2]string) {
+			notchRegion(a, "the notch's title", func() [2]string {
+				return [2]string{a.current.Get().Title, shownArtist(a.current.Get())}
+			}, func(t [2]string) {
 				ui.Column().Key("notch-title").Style(s.Width(s.Fill)).Children(func() {
 					ui.Text(t[0]).Style(s.FontSize(13), s.FontWeight(600), s.FixedLineHeight(18), s.TextColor(white), s.SingleLine(true))
 					ui.Text(t[1]).Style(s.FontSize(11), s.FixedLineHeight(16), s.TextColor(white.Alpha(0.5)), s.SingleLine(true))
@@ -536,8 +537,8 @@ func (a *app) notchTransport() {
 		a.trackInteraction(m3.IconButton(m3.IconButtonSpec{Icon: m3.IconPrevious, Label: "Previous", Size: m3.ExtraSmall32, Key: "notch-previous", OnClick: a.on(a.previous)}), nil)
 		type play struct{ loading, playing bool }
 		notchRegion(a, "the notch's play button", func() play {
-			a.t.playback.Get()
-			return play{a.loading(), a.player.Playing()}
+			e := a.engine.Get()
+			return play{e.loading, e.playing}
 		}, func(k play) {
 			icon, label := m3.IconPlay, "Play"
 			if k.loading {
@@ -557,7 +558,7 @@ func (a *app) notchTransport() {
 func (a *app) notchProgress() {
 	n := &a.notch
 	white := s.RGB(255, 255, 255)
-	notchRegion(a, "the notch's progress", func() time.Duration { a.t.playback.Get(); return a.total }, func(total time.Duration) {
+	notchRegion(a, "the notch's progress", func() time.Duration { return a.total.Get() }, func(total time.Duration) {
 		known := total > 0
 		hi := total.Seconds()
 		if !known {
@@ -567,7 +568,7 @@ func (a *app) notchProgress() {
 		at := func() float64 { return min(max(a.playbackPosition().Seconds(), 0), hi) }
 		pos := ui.NewSignal(at())
 		mine := pos.Peek() // the value last given by the playback, not by the user
-		ui.Watch(func() float64 { a.pos.Get(); a.t.playback.Get(); return at() }, func(v, _ float64) {
+		ui.Watch(func() float64 { a.pos.Get(); return at() }, func(v, _ float64) {
 			if !n.scrubbing {
 				mine = v
 				pos.Set(v)
@@ -683,9 +684,8 @@ func (a *app) notchLyrics() {
 	white := s.RGB(255, 255, 255)
 	notchRegion(a, "the notch's lyrics", func() notchLyricsKey {
 		a.t.lyrics.Get()
-		a.t.playback.Get()
 		switch {
-		case l.load.busy() || l.videoID != a.current.VideoID && l.err == "":
+		case l.load.busy() || l.videoID != a.current.Get().VideoID && l.err == "":
 			return notchLyricsKey{mode: notchLyricsLoading}
 		case l.err != "":
 			return notchLyricsKey{mode: notchLyricsError, videoID: l.videoID, err: l.err}

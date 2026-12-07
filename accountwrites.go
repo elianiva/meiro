@@ -67,7 +67,7 @@ func (a *app) toggleRating(item youtube.MusicItem, rating youtube.LikeStatus) {
 		}
 		a.say("Could not " + verb + " “" + item.Title + "”: " + firstLine(err.Error()))
 	})
-	if after == youtube.Disliked && id == a.current.VideoID && a.player.Active() {
+	if after == youtube.Disliked && id == a.current.Peek().VideoID && a.player.Active() {
 		a.advance()
 	}
 }
@@ -86,7 +86,7 @@ func (a *app) rateTrack(item youtube.MusicItem, rating youtube.LikeStatus, done 
 }
 
 func (a *app) eachItem(fn func(*youtube.MusicItem)) {
-	fn(&a.current)
+	a.editCurrent(fn)
 	a.queue.each(fn)
 	each := func(items []youtube.MusicItem) {
 		for i := range items {
@@ -136,11 +136,10 @@ type likeButtonKey struct {
 
 // likeKey is what decides how the like buttons of the playing song look.
 func (a *app) likeKey() likeButtonKey {
-	a.t.playback.Get()
 	a.t.page.Get()
 	a.t.library.Get()
 	a.t.account.Get()
-	return likeButtonKey{a.current, a.canLike(a.current)}
+	return likeButtonKey{a.current.Get(), a.canLike(a.current.Get())}
 }
 
 func (a *app) likeButton() {
@@ -158,7 +157,7 @@ func (a *app) likeButton() {
 		}
 		m3.IconButton(m3.IconButtonSpec{
 			Icon: icon, Label: label, Key: "like", Kind: m3.TonalIcon, Toggle: true, Selected: liked,
-			OnClick: a.on(func() { a.toggleLike(a.current) }),
+			OnClick: a.on(func() { a.toggleLike(a.current.Peek()) }),
 		})
 	})
 }
@@ -178,7 +177,7 @@ func (a *app) dislikeButton() {
 		}
 		m3.IconButton(m3.IconButtonSpec{
 			Icon: icon, Label: label, Key: "dislike", Toggle: true, Selected: disliked,
-			OnClick: a.on(func() { a.toggleRating(a.current, youtube.Disliked) }),
+			OnClick: a.on(func() { a.toggleRating(a.current.Peek(), youtube.Disliked) }),
 		})
 	})
 }

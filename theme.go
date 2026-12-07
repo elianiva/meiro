@@ -78,7 +78,7 @@ func (a *app) buildTheme(systemDark bool) *m3.Theme {
 // and reports whether the dynamic colour changed.
 func (a *app) followArtwork() bool {
 	t := &a.theme
-	art := a.current.Thumbnail
+	art := a.current.Peek().Thumbnail
 	if !a.settings.Dynamic || a.settings.Matugen || art == "" || t.dynamicFor == art {
 		return false
 	}

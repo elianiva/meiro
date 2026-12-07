@@ -124,7 +124,7 @@ func (a *app) perform(action keymap.Action) {
 		a.toggleMute()
 		a.saveSettings()
 	case keymap.Shuffle:
-		a.setShuffle(!a.shuffle)
+		a.setShuffle(!a.shuffle.Peek())
 	case keymap.Repeat:
 		a.cycleRepeat()
 	case keymap.Palette:

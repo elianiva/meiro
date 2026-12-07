@@ -146,8 +146,8 @@ func TestAutoSkipDislikedFromPlaylist(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.current.VideoID != "song-three" {
-		t.Fatalf("next played %q instead of skipping the disliked song", a.current.VideoID)
+	if a.current.Peek().VideoID != "song-three" {
+		t.Fatalf("next played %q instead of skipping the disliked song", a.current.Peek().VideoID)
 	}
 }
 
@@ -174,7 +174,7 @@ func TestSignedOutHasNoLike(t *testing.T) {
 			t.Fatalf("the signed-out player has a heart: %q", text)
 		}
 	}
-	a.toggleLike(a.current)
+	a.toggleLike(a.current.Peek())
 	if likeWrites.Load() != 0 {
 		t.Fatalf("a signed-out like wrote %d times", likeWrites.Load())
 	}
@@ -208,8 +208,8 @@ func TestThePlayerHeartShowsWhatYouTubeSaid(t *testing.T) {
 	if endpoint, id := likeWrite(); endpoint != "/like/removelike" || id != "vid-3" {
 		t.Fatalf("the heart wrote %s for %q", endpoint, id)
 	}
-	if !tt.HasText("Like Album Track One") || a.current.Like != youtube.Indifferent {
-		t.Fatalf("the heart did not follow the write: %q, %q", a.current.Like, tt.Texts())
+	if !tt.HasText("Like Album Track One") || a.current.Peek().Like != youtube.Indifferent {
+		t.Fatalf("the heart did not follow the write: %q, %q", a.current.Peek().Like, tt.Texts())
 	}
 }
 
@@ -237,15 +237,15 @@ func TestARejectedLikeIsTakenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Unlike Album Track One") || a.current.Like != youtube.Liked {
-		t.Fatalf("the heart did not fill at once: %q %q", a.current.Like, tt.Texts())
+	if !tt.HasText("Unlike Album Track One") || a.current.Peek().Like != youtube.Liked {
+		t.Fatalf("the heart did not fill at once: %q %q", a.current.Peek().Like, tt.Texts())
 	}
 	if err := tt.Click("Unlike Album Track One"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(held) != 1 || a.current.Like != youtube.Liked {
-		t.Fatalf("a second press while the first was out: %d writes held, like %d", len(held), a.current.Like)
+	if len(held) != 1 || a.current.Peek().Like != youtube.Liked {
+		t.Fatalf("a second press while the first was out: %d writes held, like %d", len(held), a.current.Peek().Like)
 	}
 	a.run = run
 	for _, work := range held {
@@ -255,8 +255,8 @@ func TestARejectedLikeIsTakenBack(t *testing.T) {
 	if likeWrites.Load() != 1 {
 		t.Fatalf("writes = %d", likeWrites.Load())
 	}
-	if !tt.HasText("Like Album Track One") || tt.HasText("Unlike Album Track One") || a.current.Like != youtube.LikeUnknown {
-		t.Fatalf("the heart stayed filled after a rejection: %q %q", a.current.Like, tt.Texts())
+	if !tt.HasText("Like Album Track One") || tt.HasText("Unlike Album Track One") || a.current.Peek().Like != youtube.LikeUnknown {
+		t.Fatalf("the heart stayed filled after a rejection: %q %q", a.current.Peek().Like, tt.Texts())
 	}
 	if !tt.HasText("Could not like “Album Track One”") {
 		t.Fatalf("the failure was not announced: %q", tt.Texts())
@@ -274,13 +274,13 @@ func TestDislikingTheCurrentSongSkipsToTheNext(t *testing.T) {
 	tt.Frame()
 
 	a.toggleRating(q[2], youtube.Disliked)
-	if a.current.VideoID != "a" {
-		t.Fatalf("disliking another song moved playback to %q", a.current.VideoID)
+	if a.current.Peek().VideoID != "a" {
+		t.Fatalf("disliking another song moved playback to %q", a.current.Peek().VideoID)
 	}
-	a.toggleRating(a.current, youtube.Disliked)
+	a.toggleRating(a.current.Peek(), youtube.Disliked)
 	tt.Frame()
-	if a.current.VideoID != "b" {
-		t.Fatalf("disliking the playing song left %q playing", a.current.VideoID)
+	if a.current.Peek().VideoID != "b" {
+		t.Fatalf("disliking the playing song left %q playing", a.current.Peek().VideoID)
 	}
 	if got := a.queue.at(0).Like; got != youtube.Disliked {
 		t.Fatalf("the skipped song reads %v, want Disliked", got)
@@ -303,7 +303,7 @@ func TestDislikesSurviveARestart(t *testing.T) {
 
 	second, _ := playbackApp(t)
 	second.restorePlayback(path)
-	if got := second.current.Like; got != youtube.Disliked {
+	if got := second.current.Peek().Like; got != youtube.Disliked {
 		t.Errorf("the restored current song reads %v, want Disliked", got)
 	}
 	likes := []youtube.LikeStatus{second.queue.at(0).Like, second.queue.at(1).Like, second.queue.at(2).Like}

@@ -244,7 +244,7 @@ func TestSettingsFileChangesSwitchTheMacDesktopPlayer(t *testing.T) {
 	if a.trayEnabled() || !panel.HasText("Open notch lyrics") || a.notch.expanded {
 		t.Fatal("editing showNotch did not restore the compact notch")
 	}
-	if a.current.VideoID != "a" || a.player.Playing() || a.settings.NotifyTrack || a.saver.Pending() {
+	if a.current.Peek().VideoID != "a" || a.player.Playing() || a.settings.NotifyTrack || a.saver.Pending() {
 		t.Fatal("reloading the desktop choice changed playback, banners or wrote the file")
 	}
 }
@@ -335,7 +335,7 @@ func TestSettingsFileChangesApplyTheAIFilterToTheQueue(t *testing.T) {
 	current := youtube.MusicItem{VideoID: "current", Title: "Current"}
 	ai := youtube.MusicItem{VideoID: "ai", Title: "AI", AIDisclosure: youtube.AIAlteredOrGenerated}
 	a.queue.replace(current, []youtube.MusicItem{current, ai}, 0, "Album")
-	a.current = current
+	a.current.Set(current)
 
 	next := a.settings
 	next.ExcludeAIGenerated = true
@@ -348,8 +348,8 @@ func TestSettingsFileChangesApplyTheAIFilterToTheQueue(t *testing.T) {
 	if a.queue.find("ai") >= 0 {
 		t.Error("the marked future track survived the filter change")
 	}
-	if a.current.VideoID != "current" {
-		t.Errorf("the track playing changed to %q", a.current.VideoID)
+	if a.current.Peek().VideoID != "current" {
+		t.Errorf("the track playing changed to %q", a.current.Peek().VideoID)
 	}
 }
 

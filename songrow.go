@@ -97,7 +97,7 @@ func (a *app) playingRow(item youtube.MusicItem, o songOptions) bool {
 	if o.list == queueList {
 		return o.position == a.queue.index
 	}
-	return item.VideoID == a.current.VideoID
+	return item.VideoID == a.current.Get().VideoID
 }
 
 func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songOptions) {
@@ -121,8 +121,8 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		}
 		return cur
 	}
-	playing := derive(func() bool { return a.playingRow(item, now()) }, a.t.playback, a.t.queue)
-	loading := derive(func() bool { return a.loading() }, a.t.playback)
+	playing := derive(func() bool { return a.playingRow(item, now()) }, a.t.queue)
+	loading := derive(func() bool { return a.engine.Get().loading })
 	blocked := derive(func() bool { return o.list != queueList && a.artistBlocks(item) }, a.t.library)
 	downloaded := derive(func() bool { return isSong && o.list != queueList && a.isDownloaded(item.VideoID) }, a.t.downloads)
 	playingQueueRow := derive(func() bool { return o.list == queueList && now().position == a.queue.index }, a.t.queue)
@@ -505,7 +505,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 // equalizer is the bars of a playing row: still while paused, moving while
 // playing, made again as that changes.
 func (a *app) equalizer(color m3.Source) {
-	ui.DynamicOn(func() bool { a.t.playback.Get(); return a.player.Playing() }, func(playing bool) {
+	ui.DynamicOn(func() bool { return a.engine.Get().playing }, func(playing bool) {
 		m3.Equalizer(18, playing, color)
 	})
 }

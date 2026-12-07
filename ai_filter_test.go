@@ -76,8 +76,8 @@ func TestAIFilterWaitsForTheNextTrackBeforeHandlingAnotherEnd(t *testing.T) {
 	}
 	drain()
 	drain()
-	if a.current.VideoID != "song-two" || !r.asked("song-two") || r.asked("song-three") {
-		t.Errorf("after lookup: current=%s resolved=%v; want song-two", a.current.VideoID, r.ids)
+	if a.current.Peek().VideoID != "song-two" || !r.asked("song-two") || r.asked("song-three") {
+		t.Errorf("after lookup: current=%s resolved=%v; want song-two", a.current.Peek().VideoID, r.ids)
 	}
 	if len(a.history) != 2 || a.history[1].VideoID != "song-two" {
 		t.Errorf("history=%v; want only song-one and song-two", a.history)
@@ -143,7 +143,7 @@ func TestEnablingAIFilterCancelsAnExcludedPreload(t *testing.T) {
 			if tag, ok := a.player.Advanced(); ok {
 				t.Errorf("the player actually advanced to excluded audio: %s", tag)
 			}
-			pollUntil(t, a, "song-three to play", func() bool { return a.current.VideoID == "song-three" })
+			pollUntil(t, a, "song-three to play", func() bool { return a.current.Peek().VideoID == "song-three" })
 			if len(a.history) != 2 || a.history[1].VideoID != "song-three" {
 				t.Errorf("history=%v; the excluded song must not play", a.history)
 			}
@@ -182,8 +182,8 @@ func TestAIFilterDropsSupersededLookups(t *testing.T) {
 				if a.starting() || a.player.Active() || len(r.ids) != 0 {
 					t.Errorf("cancelled lookup restarted playback: starting=%v active=%v resolved=%v", a.starting(), a.player.Active(), r.ids)
 				}
-			} else if a.current.VideoID != "human-track" || !r.asked("human-track") || r.asked("ai-track") {
-				t.Errorf("superseded lookup played: current=%s resolved=%v", a.current.VideoID, r.ids)
+			} else if a.current.Peek().VideoID != "human-track" || !r.asked("human-track") || r.asked("ai-track") {
+				t.Errorf("superseded lookup played: current=%s resolved=%v", a.current.Peek().VideoID, r.ids)
 			}
 		})
 	}
@@ -203,10 +203,10 @@ func TestAIFilterPlaysWhenTheDisclosureRequestFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.current.VideoID != "human-track" || !r.asked("human-track") || a.starting() || a.playErr != "" {
-		t.Errorf("failed lookup blocked playback: current=%s resolved=%v error=%s", a.current.VideoID, r.ids, a.playErr)
+	if a.current.Peek().VideoID != "human-track" || !r.asked("human-track") || a.starting() || a.playErr.Peek() != "" {
+		t.Errorf("failed lookup blocked playback: current=%s resolved=%v error=%s", a.current.Peek().VideoID, r.ids, a.playErr.Peek())
 	}
-	if a.aiDisclosure(a.current) != youtube.AIUnknown {
+	if a.aiDisclosure(a.current.Peek()) != youtube.AIUnknown {
 		t.Error("failed lookup was remembered as a definitive label")
 	}
 }
@@ -233,8 +233,8 @@ func TestAIFilterBoundsOnlyNewRecommendationBatches(t *testing.T) {
 				if music.batches == 0 || music.batches >= 4 || a.upNext.waiting || a.starting() || a.player.Active() || len(r.ids) != 0 {
 					t.Errorf("AI-only recommendations were not bounded: batches=%d waiting=%v starting=%v active=%v resolved=%v", music.batches, a.upNext.waiting, a.starting(), a.player.Active(), r.ids)
 				}
-			} else if a.current.VideoID != "rec-2-4" || !r.asked("rec-2-4") {
-				t.Errorf("allowed recommendation did not play: batches=%d current=%s resolved=%v", music.batches, a.current.VideoID, r.ids)
+			} else if a.current.Peek().VideoID != "rec-2-4" || !r.asked("rec-2-4") {
+				t.Errorf("allowed recommendation did not play: batches=%d current=%s resolved=%v", music.batches, a.current.Peek().VideoID, r.ids)
 			}
 		})
 	}
@@ -261,7 +261,7 @@ func TestAIFilterScansTheQueuePastFourMarkedSongs(t *testing.T) {
 			}
 			a, r := playbackApp(t)
 			a.settings.ExcludeAIGenerated = true
-			a.repeat = test.repeat
+			a.repeat.Set(test.repeat)
 			a.router.Push("/album/MPREb_ai_run")
 			tt := newTester(t, a.view, 1000, 900)
 			tt.Frame()
@@ -276,8 +276,8 @@ func TestAIFilterScansTheQueuePastFourMarkedSongs(t *testing.T) {
 				if a.player.Active() || a.aiCheck.busy() || len(r.ids) != 0 {
 					t.Errorf("all-AI queue kept playing: active=%v checking=%v resolved=%v", a.player.Active(), a.aiCheck.busy(), r.ids)
 				}
-			} else if a.current.VideoID != "human" || !r.asked("human") {
-				t.Errorf("current=%s resolved=%v; want human", a.current.VideoID, r.ids)
+			} else if a.current.Peek().VideoID != "human" || !r.asked("human") {
+				t.Errorf("current=%s resolved=%v; want human", a.current.Peek().VideoID, r.ids)
 			}
 		})
 	}
@@ -305,8 +305,8 @@ func TestExcludingAIGeneratedSongsSkipsThemBeforeAudio(t *testing.T) {
 			}
 			tt.Frame()
 			if test.exclude {
-				if a.current.VideoID != "human-track" {
-					t.Fatalf("current = %q, want the unmarked track after the skip", a.current.VideoID)
+				if a.current.Peek().VideoID != "human-track" {
+					t.Fatalf("current = %q, want the unmarked track after the skip", a.current.Peek().VideoID)
 				}
 				if r.asked("ai-track") {
 					t.Error("the labelled track's audio was resolved")
@@ -318,8 +318,8 @@ func TestExcludingAIGeneratedSongsSkipsThemBeforeAudio(t *testing.T) {
 					t.Errorf("page queue = %v, want only the unmarked track", got)
 				}
 			} else {
-				if a.current.VideoID != "ai-track" || !r.asked("ai-track") {
-					t.Errorf("current %q, resolver asked %v; want the labelled track to play with the filter off", a.current.VideoID, r.asked("ai-track"))
+				if a.current.Peek().VideoID != "ai-track" || !r.asked("ai-track") {
+					t.Errorf("current %q, resolver asked %v; want the labelled track to play with the filter off", a.current.Peek().VideoID, r.asked("ai-track"))
 				}
 				if got := aiChecks.Load(); got != 0 {
 					t.Errorf("the filter off still made %d AI lookups", got)

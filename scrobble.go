@@ -108,9 +108,9 @@ func (a *app) learnCredits(items ...youtube.MusicItem) {
 		}
 	}
 	if l := a.scrobble.listen; l != nil && !l.Track.Valid() {
-		if item := a.withKnownCredits(a.current); item.Artist != "" {
+		if item := a.withKnownCredits(a.current.Peek()); item.Artist != "" {
 			l.Track = scrobbleTrack(item)
-			a.current.Artist, a.current.Album = item.Artist, item.Album
+			a.editCurrent(func(c *youtube.MusicItem) { c.Artist, c.Album = item.Artist, item.Album })
 		}
 	}
 }
@@ -140,17 +140,17 @@ func (a *app) lookupCredits(item youtube.MusicItem) {
 		}
 		a.scrobble.credits.Put(id, credits.Credits{Artist: found.Artist, Album: found.Album})
 		l := a.scrobble.listen
-		if l == nil || a.current.VideoID != id {
+		if l == nil || a.current.Peek().VideoID != id {
 			return
 		}
-		a.current.Artist, a.current.Album = found.Artist, found.Album
+		a.editCurrent(func(c *youtube.MusicItem) { c.Artist, c.Album = found.Artist, found.Album })
 		l.Track = scrobbleTrack(youtube.MusicItem{Title: item.Title, Artist: found.Artist, Album: found.Album})
 	})
 }
 
 func (a *app) followCurrent() {
-	if a.current.VideoID != "" && a.player.Active() {
-		a.beginListen(a.current, false)
+	if a.current.Peek().VideoID != "" && a.player.Active() {
+		a.beginListen(a.current.Peek(), false)
 	}
 }
 
@@ -166,7 +166,7 @@ func (a *app) observeListen() {
 		l.Break()
 		return
 	}
-	a.observe(s.now(), a.player.Position(), a.total)
+	a.observe(s.now(), a.player.Position(), a.total.Peek())
 }
 
 func (a *app) observe(at time.Time, position, total time.Duration) {

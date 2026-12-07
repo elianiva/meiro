@@ -618,7 +618,7 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicI
 	card := ui.ButtonBase().Key(key)
 	hov := ui.NewSignal(false)
 	card.OnHover(func(in bool) { hov.Set(in) })
-	opening := derive(func() bool { return a.isOpening(key) }, a.t.page, a.t.playback)
+	opening := derive(func() bool { a.current.Get(); a.engine.Get(); return a.isOpening(key) }, a.t.page)
 	menuOpen := a.menuOpen(view.menu)
 	shown := func() bool { return hov.Get() || card.FocusWithin() }
 	hasMenu := kind != youtube.TargetNone

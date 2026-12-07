@@ -121,7 +121,7 @@ func TestHoldingTheModifierShowsTheKeysOverTheControls(t *testing.T) {
 		a := newTestApp(t)
 		a.settings.Shortcuts = map[string]string{"settings": "Cmd+Shift+P", "next": "Cmd+J"}
 		a.keyboard.hintDelay = 0
-		a.current = tracks("a")[0]
+		a.current.Set(tracks("a")[0])
 		tt := newTester(t, a.view, 1000, 700)
 		tt.Frame()
 		for _, hint := range []string{"P", "J"} {
@@ -222,7 +222,7 @@ func TestKeyboardMenusKeepFocusAndRunActions(t *testing.T) {
 					t.Fatal("Tab did not reach the card's play button")
 				}
 				tt.Key(0, ui.KeyEnter)
-				if a.current.VideoID != "vid-3" || a.router.Path() != "/home" {
+				if a.current.Peek().VideoID != "vid-3" || a.router.Path() != "/home" {
 					t.Fatal("Enter did not play the album from its card")
 				}
 			}
@@ -249,8 +249,8 @@ func TestKeyboardSuggestionMenuReturnsToTheSearch(t *testing.T) {
 
 func TestKeyboardPlayerTabsAndQueue(t *testing.T) {
 	a, _ := playbackApp(t)
-	a.current = tracks("a")[0]
-	a.queue.replace(a.current, tracks("a", "b", "c"), 0, "Keyboard test")
+	a.current.Set(tracks("a")[0])
+	a.queue.replace(a.current.Peek(), tracks("a", "b", "c"), 0, "Keyboard test")
 	tt := newTester(t, a.view, 1280, 800)
 	tt.Frame()
 	tabTo(t, tt, "Up next")
@@ -286,7 +286,7 @@ func TestKeyboardPlayerTabsAndQueue(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnd)
 	tt.Key(0, ui.KeyEnter)
-	if a.current.VideoID != "c" {
+	if a.current.Peek().VideoID != "c" {
 		t.Fatal("Enter did not play the selected queue track")
 	}
 }
@@ -294,7 +294,7 @@ func TestKeyboardPlayerTabsAndQueue(t *testing.T) {
 func TestKeyboardVolumeIsSaved(t *testing.T) {
 	const width = 1280
 	a := newTestApp(t)
-	a.current = tracks("a")[0]
+	a.current.Set(tracks("a")[0])
 	a.setVolume(37)
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 	tt := newTester(t, a.view, width, 700)
@@ -345,10 +345,10 @@ func TestSpacePlaysAndPausesAfterAClick(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	repeated := a.repeat
+	repeated := a.repeat.Peek()
 	tt.Key(0, ui.KeyEnter)
 	answerSearch(t, a, tt)
-	if a.repeat == repeated {
+	if a.repeat.Peek() == repeated {
 		t.Fatal("Enter no longer presses the control the click focused")
 	}
 
@@ -422,8 +422,8 @@ func wantSearched(t *testing.T, a *app, query string) {
 	if n := searches.Load(); n != 1 || a.search.submitted != query || a.search.query.Peek() != query {
 		t.Fatalf("searched %d times for %q, the field reads %q; want one search for %q", n, a.search.submitted, a.search.query.Peek(), query)
 	}
-	if a.current.VideoID != "" {
-		t.Errorf("a search played %q", a.current.VideoID)
+	if a.current.Peek().VideoID != "" {
+		t.Errorf("a search played %q", a.current.Peek().VideoID)
 	}
 }
 
@@ -471,8 +471,8 @@ func TestArrowKeysChooseASearchSuggestion(t *testing.T) {
 					t.Errorf("Enter opened %q with %d searches, want %q", a.path(), searches.Load(), tc.path)
 				}
 			case tc.video != "":
-				if a.current.VideoID != tc.video || searches.Load() != 0 {
-					t.Errorf("Enter played %q with %d searches, want %q", a.current.VideoID, searches.Load(), tc.video)
+				if a.current.Peek().VideoID != tc.video || searches.Load() != 0 {
+					t.Errorf("Enter played %q with %d searches, want %q", a.current.Peek().VideoID, searches.Load(), tc.video)
 				}
 			}
 			if tc.search == "" && a.search.suggestOpen.Peek() {
@@ -577,8 +577,8 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 		}
 		pressKeys(tt, ui.KeyUp, ui.KeyEnter)
 		tt.Frame()
-		if !strings.HasPrefix(a.path(), "/artist/UCyorushika") || a.current.VideoID != "" {
-			t.Fatalf("Up and Enter opened %q and played %q, want the artist", a.path(), a.current.VideoID)
+		if !strings.HasPrefix(a.path(), "/artist/UCyorushika") || a.current.Peek().VideoID != "" {
+			t.Fatalf("Up and Enter opened %q and played %q, want the artist", a.path(), a.current.Peek().VideoID)
 		}
 	})
 	t.Run("no suggestions", func(t *testing.T) {

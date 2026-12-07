@@ -59,8 +59,8 @@ func TestTheQueueComesBackPausedAfterARestart(t *testing.T) {
 	if n := second.queue.len(); n != len(q)+1 {
 		t.Errorf("%d tracks came back, want all %d playlist tracks and the queued track", n, len(q))
 	}
-	if second.current.VideoID != "v0" || second.queue.current().VideoID != "v0" {
-		t.Errorf("current track is %q", second.current.VideoID)
+	if second.current.Peek().VideoID != "v0" || second.queue.current().VideoID != "v0" {
+		t.Errorf("current track is %q", second.current.Peek().VideoID)
 	}
 	if got := second.queue.remaining(); got != len(q) {
 		t.Errorf("%d tracks left after restore, want %d", got, len(q))
@@ -71,15 +71,15 @@ func TestTheQueueComesBackPausedAfterARestart(t *testing.T) {
 	if next, ok := second.queue.next(false, repeatOff); !ok || second.queue.at(next).VideoID != "next-up" {
 		t.Errorf("the play-next track did not come first: %v", ids(second.queue.items[second.queue.index:min(second.queue.index+3, second.queue.len())]))
 	}
-	if second.queue.source != "My mix" || second.total != 3*time.Minute {
-		t.Errorf("source %q, total %v", second.queue.source, second.total)
+	if second.queue.source != "My mix" || second.total.Peek() != 3*time.Minute {
+		t.Errorf("source %q, total %v", second.queue.source, second.total.Peek())
 	}
 	if second.player.Active() || second.stream.busy() || r.asked("v0") {
 		t.Error("restoring started playing")
 	}
 
 	second.togglePlay()
-	if !r.asked("v0") || second.current.VideoID != "v0" {
+	if !r.asked("v0") || second.current.Peek().VideoID != "v0" {
 		t.Errorf("play did not start the restored track: %v", r.ids)
 	}
 }
@@ -169,8 +169,8 @@ func TestARestartContinuesAnUnfinishedPlaylist(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if second.queue.len() != 146 || second.queue.remaining() != 145 || second.current.VideoID != "track-0" {
-		t.Fatalf("resumed playlist: current=%q queue=%d remaining=%d", second.current.VideoID, second.queue.len(), second.queue.remaining())
+	if second.queue.len() != 146 || second.queue.remaining() != 145 || second.current.Peek().VideoID != "track-0" {
+		t.Fatalf("resumed playlist: current=%q queue=%d remaining=%d", second.current.Peek().VideoID, second.queue.len(), second.queue.remaining())
 	}
 	if second.queue.playlistMore != "" {
 		t.Fatal("completed playlist still has a pending continuation")

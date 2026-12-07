@@ -314,7 +314,7 @@ func (a *app) sheetContents() {
 		a.pageRegion()
 		a.pullIndicator()
 	})
-	region(a, "the player bar", func() bool { a.t.playback.Get(); return a.current.VideoID != "" }, func(loaded bool) {
+	region(a, "the player bar", func() bool { return a.current.Get().VideoID != "" }, func(loaded bool) {
 		if loaded {
 			a.playerBar()
 		}
@@ -449,7 +449,7 @@ func (a *app) pageBody(k pageKey, r *route) {
 }
 
 func (a *app) clearance() float32 {
-	if a.current.VideoID == "" {
+	if a.current.Get().VideoID == "" {
 		return 24
 	}
 	return playerHeight + playerGutter*2
@@ -458,7 +458,7 @@ func (a *app) clearance() float32 {
 // clearanceFor is the bottom padding of a page, bound: it follows whether
 // something plays.
 func (a *app) clearanceFor() *ui.Memo[float32] {
-	return derive(a.clearance, a.t.playback)
+	return derive(a.clearance)
 }
 
 func (a *app) topBar() {

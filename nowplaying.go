@@ -99,7 +99,7 @@ func (a *app) loadPanel() {
 	}
 	switch a.nowPlaying.tab {
 	case tabLyrics:
-		if a.current.IsEpisode() {
+		if a.current.Peek().IsEpisode() {
 			a.loadDetails()
 		} else {
 			a.loadLyrics()
@@ -114,14 +114,14 @@ const panelTimeout = time.Minute
 
 func (a *app) loadRelated() {
 	r := &a.nowPlaying.related
-	id := a.current.VideoID
+	id := a.current.Peek().VideoID
 	if id == "" || r.videoID == id {
 		return
 	}
 	r.videoID, r.items, r.tracks, r.err = id, nil, nil, ""
 	client := a.client()
 	unavailable, none := "Related songs aren't available.", "No related songs for this track."
-	if a.current.IsEpisode() {
+	if a.current.Peek().IsEpisode() {
 		unavailable, none = "Related episodes aren't available.", "Nothing related to this episode."
 	}
 	startTask(a, &r.load, panelTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
@@ -147,7 +147,7 @@ func (a *app) loadRelated() {
 
 func (a *app) loadDetails() {
 	d := &a.nowPlaying.details
-	id := a.current.VideoID
+	id := a.current.Peek().VideoID
 	if id == "" || d.videoID == id {
 		return
 	}
@@ -305,8 +305,7 @@ type artworkKey struct {
 
 func (a *app) nowPlayingArtwork(imageSize int, artSize, radius float32) {
 	region(a, "the player artwork", func() artworkKey {
-		a.t.playback.Get()
-		return artworkKey{itemKey("now-playing-menu", a.current), a.current.Thumbnail, a.current.IsVideo()}
+		return artworkKey{itemKey("now-playing-menu", a.current.Get()), a.current.Get().Thumbnail, a.current.Get().IsVideo()}
 	}, func(k artworkKey) {
 		var menuButton ui.Element
 		artwork := a.playerArtwork(&a.nowPlaying.cover, k.thumb, imageSize, artSize, radius, func() {
@@ -314,14 +313,14 @@ func (a *app) nowPlayingArtwork(imageSize int, artSize, radius float32) {
 				m3.VideoBadge(artSize)
 			}
 			menuButton = m3.IconButton(m3.IconButtonSpec{
-				Icon: m3.IconMore, Label: "More options for " + a.current.Title, Key: k.key + "-button",
+				Icon: m3.IconMore, Label: "More options for " + a.current.Peek().Title, Key: k.key + "-button",
 				Container: m3.Alpha(m3.Live().SurfaceContainerHighest, 0.85),
 				OnClick:   a.on(func() { a.menu.show(k.key, false, 0, 0) }),
 			}).Style(s.Attach(s.AnchorTopRight, s.AnchorTopRight), s.Top(8), s.Right(8))
 		})
 		m3.Elevation(artwork, 3)
 		ui.Show(a.menuOpen(k.key), func() {
-			a.songMenu(menuButton, k.key, a.current, songOptions{})
+			a.songMenu(menuButton, k.key, a.current.Peek(), songOptions{})
 		})
 	})
 }
@@ -349,8 +348,7 @@ func (a *app) sidePanel(wide, compactQueue bool) {
 		a.nowPlayingTabs(compactQueue)
 		region(a, "the player tab", func() contentKey {
 			a.t.panel.Get()
-			a.t.playback.Get()
-			return contentKey{a.nowPlaying.tab, a.current.IsEpisode()}
+			return contentKey{a.nowPlaying.tab, a.current.Get().IsEpisode()}
 		}, func(k contentKey) {
 			switch k.tab {
 			case tabLyrics:
@@ -381,7 +379,7 @@ func (a *app) nowPlayingTabs(compact bool) {
 			a.sync()
 		}
 	})
-	episode := derive(func() bool { return a.current.IsEpisode() }, a.t.playback)
+	episode := derive(func() bool { return a.current.Get().IsEpisode() })
 	group := ui.TabsBase(selected)
 	tabs := group.List.Key("np-tabs")
 	if compact {
@@ -726,13 +724,13 @@ func (a *app) queueList(compact bool) {
 		}
 	}))
 	follow := func() {
-		if np.queueFollow != a.current.VideoID {
-			np.queueFollow = a.current.VideoID
+		if np.queueFollow != a.current.Peek().VideoID {
+			np.queueFollow = a.current.Peek().VideoID
 			list.ScrollTo(q.rowOf(q.index), s.Start)
 		}
 	}
 	follow()
-	ui.Watch(func() uint64 { return a.t.queue.Get() + a.t.playback.Get() }, func(_, _ uint64) { follow() })
+	ui.Watch(func() uint64 { a.current.Get(); return a.t.queue.Get() }, func(_, _ uint64) { follow() })
 }
 
 // relatedKey decides what the related tab shows.

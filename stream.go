@@ -129,7 +129,7 @@ func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed
 		}
 		a.applyLoudness()
 		if found.total > 0 {
-			a.total = found.total
+			a.total.Set(found.total)
 			a.refreshLyrics()
 		}
 		if found.playErr != nil {
@@ -172,10 +172,10 @@ type preloadedAudio struct {
 }
 
 func (a *app) following() (int, youtube.MusicItem, bool) {
-	if a.repeat == repeatTrack {
-		return -1, a.current, a.current.VideoID != ""
+	if a.repeat.Peek() == repeatTrack {
+		return -1, a.current.Peek(), a.current.Peek().VideoID != ""
 	}
-	i, ok := a.queue.nextEligible(a.settings.AutoPlay, a.repeat, a.settings.AutoSkipDisliked)
+	i, ok := a.queue.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked)
 	if !ok {
 		return 0, youtube.MusicItem{}, false
 	}
@@ -194,10 +194,10 @@ func (a *app) syncPreload() {
 	if !ok || a.preload.busy() && a.preloadFor != next.VideoID {
 		a.preload.stop()
 	}
-	speedChangesAtNext := ok && a.speedFor(next) != a.speedFor(a.current)
+	speedChangesAtNext := ok && a.speedFor(next) != a.speedFor(a.current.Peek())
 	if !ok || a.starting() || a.preload.busy() || a.preloadFailed == next.VideoID || speedChangesAtNext ||
-		a.player.Preloaded() == next.VideoID || a.total <= 0 || !a.player.Playing() ||
-		a.total-a.player.Position() > preloadLead {
+		a.player.Preloaded() == next.VideoID || a.total.Peek() <= 0 || !a.player.Playing() ||
+		a.total.Peek()-a.player.Position() > preloadLead {
 		return
 	}
 	cache := a.currentAudioCache()
@@ -238,7 +238,7 @@ func (a *app) followed(tag string) {
 	startAt, changed := a.enterTrack(item, true)
 	a.applyLoudness()
 	if found.total > 0 {
-		a.total = found.total
+		a.total.Set(found.total)
 	}
 	if item.IsEpisode() {
 		if a.signedIn() {
@@ -256,7 +256,8 @@ func (a *app) followed(tag string) {
 
 func (a *app) failPlayback(item youtube.MusicItem, what, raw string) {
 	log.Printf("playback: %s video_id=%s: %s", what, item.VideoID, raw)
-	a.rawPlayErr, a.playErr = raw, playErrorMessage(raw)
+	a.rawPlayErr = raw
+	a.playErr.Set(playErrorMessage(raw))
 	a.syncSystemMedia()
 }
 
@@ -268,14 +269,14 @@ const (
 )
 
 func (a *app) atTrackEnd() bool {
-	if a.total <= 0 || a.player.Paused() {
+	if a.total.Peek() <= 0 || a.player.Paused() {
 		return false
 	}
-	return a.total-a.player.Position() <= endOfTrackLead
+	return a.total.Peek()-a.player.Position() <= endOfTrackLead
 }
 
 func (a *app) recoverStream(failure string) bool {
-	item := a.current
+	item := a.current.Peek()
 	if item.VideoID == "" || a.recoveries >= maxRecoveries {
 		return false
 	}
@@ -362,7 +363,7 @@ func (a *app) warmNext() {
 	if a.settings.ExcludeAIGenerated && isMusicTrack(next) && a.aiDisclosure(next) != youtube.AINone || a.artistBlocks(next) {
 		return
 	}
-	if next.VideoID == "" || next.VideoID == a.current.VideoID || a.isDownloaded(next.VideoID) {
+	if next.VideoID == "" || next.VideoID == a.current.Peek().VideoID || a.isDownloaded(next.VideoID) {
 		return
 	}
 	cache := a.currentAudioCache()

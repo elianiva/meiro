@@ -65,8 +65,8 @@ func (a *app) unblockArtist(id string) {
 func (a *app) blockedArtistsChanged() {
 	a.blockedVersion++
 	a.applyAIFilterChange()
-	if a.current.VideoID != "" && a.artistBlocks(a.current) {
-		a.skipExcluded(a.current)
+	if a.current.Peek().VideoID != "" && a.artistBlocks(a.current.Peek()) {
+		a.skipExcluded(a.current.Peek())
 	}
 }
 

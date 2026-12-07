@@ -95,10 +95,10 @@ func (a *app) restorePlayback(path string) {
 		a.queue.dropMarkedAI(a.excludesItem)
 	}
 	item := a.queue.current()
-	a.current = item
-	a.total = parseDuration(item.Duration)
+	a.current.Set(item)
+	a.total.Set(parseDuration(item.Duration))
 	position := s.Position
-	if a.total > 0 && position >= a.total-restoreEndGuard {
+	if a.total.Peek() > 0 && position >= a.total.Peek()-restoreEndGuard {
 		position = 0
 	}
 	a.scrub, a.resumeID = position.Seconds(), item.VideoID
@@ -110,7 +110,7 @@ func (a *app) playbackPosition() time.Duration {
 	switch {
 	case a.player.Active():
 		return a.player.Position()
-	case a.resumeID != "" && a.resumeID == a.current.VideoID:
+	case a.resumeID != "" && a.resumeID == a.current.Peek().VideoID:
 		return time.Duration(a.scrub * float64(time.Second))
 	}
 	return 0
@@ -119,7 +119,7 @@ func (a *app) playbackPosition() time.Duration {
 func (a *app) persistPlayback() { a.savePlayback(positionStep) }
 
 func (a *app) savePlayback(step time.Duration) {
-	if a.current.VideoID == "" || a.queue.len() == 0 {
+	if a.current.Peek().VideoID == "" || a.queue.len() == 0 {
 		return
 	}
 	s := &a.playSave

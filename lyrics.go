@@ -35,9 +35,9 @@ type loadedLyrics struct {
 
 func (a *app) loadLyrics() {
 	l := &a.nowPlaying.lyrics
-	id := a.current.VideoID
+	id := a.current.Peek().VideoID
 	sameTrack := l.videoID == id
-	lookupIsFinal := l.total > 0 || a.total <= 0
+	lookupIsFinal := l.total > 0 || a.total.Peek() <= 0
 	if id == "" || (sameTrack && lookupIsFinal) {
 		return
 	}
@@ -46,8 +46,8 @@ func (a *app) loadLyrics() {
 		a.nowPlaying.lyricsScroll.ScrollTo(0, 0)
 		l.centerPending, l.settled = false, false
 	}
-	client, total := a.client(), a.total
-	item := a.current
+	client, total := a.client(), a.total.Peek()
+	item := a.current.Peek()
 	if item.Artist == "" {
 		item = a.withKnownCredits(item)
 	}
@@ -70,8 +70,8 @@ func (a *app) loadLyrics() {
 
 func (a *app) refreshLyrics() {
 	l := &a.nowPlaying.lyrics
-	lookedUpWithoutLength := l.videoID == a.current.VideoID && l.total <= 0
-	lengthNowKnown := a.total > 0
+	lookedUpWithoutLength := l.videoID == a.current.Peek().VideoID && l.total <= 0
+	lengthNowKnown := a.total.Peek() > 0
 	if !lookedUpWithoutLength || !lengthNowKnown {
 		return
 	}
@@ -84,12 +84,12 @@ func (a *app) prefetchNextLyrics() {
 	if a.lyricsSource == nil {
 		return
 	}
-	index, ok := a.queue.next(a.settings.AutoPlay, a.repeat)
+	index, ok := a.queue.next(a.settings.AutoPlay, a.repeat.Peek())
 	if !ok {
 		return
 	}
 	item := a.queue.at(index)
-	if item.VideoID == "" || item.VideoID == a.current.VideoID || item.IsEpisode() {
+	if item.VideoID == "" || item.VideoID == a.current.Peek().VideoID || item.IsEpisode() {
 		return
 	}
 	a.prefetchLyrics(item)
@@ -449,6 +449,7 @@ func (a *app) lyricLine(line lyrics.Line, i int, now *ui.Memo[int]) ui.Element {
 // 0.11.1, read again as the playback ticks (a.pos moves with each tick).
 func (a *app) followPos() time.Duration {
 	a.pos.Get()
-	a.t.playback.Get()
+	a.current.Get()
+	a.engine.Get()
 	return a.playbackPosition()
 }

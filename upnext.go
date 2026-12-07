@@ -29,7 +29,7 @@ const upNextTimeout = 45 * time.Second
 
 func (a *app) ensureUpNext() {
 	u := &a.upNext
-	if a.queue.playlistMore != "" || a.queueRest.busy() || !a.settings.AutoPlay || a.current.VideoID == "" || u.load.busy() || a.queue.len() == 0 {
+	if a.queue.playlistMore != "" || a.queueRest.busy() || !a.settings.AutoPlay || a.current.Peek().VideoID == "" || u.load.busy() || a.queue.len() == 0 {
 		return
 	}
 	client := a.client()
@@ -41,7 +41,7 @@ func (a *app) ensureUpNext() {
 				return
 			}
 			u.seen = map[string]struct{}{}
-			u.options = youtube.UpNextOptions{VideoID: a.current.VideoID}
+			u.options = youtube.UpNextOptions{VideoID: a.current.Peek().VideoID}
 		case a.queue.remaining() > 1 && !u.waiting:
 			return
 		default:
@@ -96,7 +96,7 @@ func (a *app) ensureUpNext() {
 		if !u.waiting {
 			return
 		}
-		_, eligible := a.queue.nextEligible(a.settings.AutoPlay, a.repeat, a.settings.AutoSkipDisliked)
+		_, eligible := a.queue.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked)
 		switch {
 		case a.queue.remaining() > 0 && eligible:
 			u.waiting = false
@@ -127,7 +127,7 @@ func (a *app) setAutoPlay(enabled bool) {
 	if enabled {
 		a.upNext.fetched, a.upNext.token = false, ""
 		a.upNext.seen = map[string]struct{}{}
-		a.upNext.options.VideoID = a.current.VideoID
+		a.upNext.options.VideoID = a.current.Peek().VideoID
 		a.queue.regenerate()
 		a.ensureUpNext()
 	}

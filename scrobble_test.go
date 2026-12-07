@@ -193,17 +193,17 @@ func TestChosenByUserFollowsWhoChoseTheTrack(t *testing.T) {
 		t.Error("a track the listener picked was not chosen by them")
 	}
 	a.advance()
-	if chosen() || a.current.VideoID != "c" {
-		t.Errorf("c, which the queue moved to: current %s, chosen %t", a.current.VideoID, chosen())
+	if chosen() || a.current.Peek().VideoID != "c" {
+		t.Errorf("c, which the queue moved to: current %s, chosen %t", a.current.Peek().VideoID, chosen())
 	}
 	a.enqueue(song("e"), false)
 	a.advance()
-	if chosen() || a.current.VideoID != "d" {
-		t.Errorf("d: current %s, chosen %t", a.current.VideoID, chosen())
+	if chosen() || a.current.Peek().VideoID != "d" {
+		t.Errorf("d: current %s, chosen %t", a.current.Peek().VideoID, chosen())
 	}
 	a.advance()
-	if !chosen() || a.current.VideoID != "e" {
-		t.Errorf("e was queued by the listener: current %s, chosen %t", a.current.VideoID, chosen())
+	if !chosen() || a.current.Peek().VideoID != "e" {
+		t.Errorf("e was queued by the listener: current %s, chosen %t", a.current.Peek().VideoID, chosen())
 	}
 	a.previous()
 	if !chosen() {
@@ -214,8 +214,8 @@ func TestChosenByUserFollowsWhoChoseTheTrack(t *testing.T) {
 	fresh := []youtube.MusicItem{song("a"), song("z")}
 	a.play(fresh[0], fresh)
 	a.advance()
-	if chosen() || a.current.VideoID != "z" {
-		t.Errorf("z: current %s, chosen %t: the queue it was added to is gone", a.current.VideoID, chosen())
+	if chosen() || a.current.Peek().VideoID != "z" {
+		t.Errorf("z: current %s, chosen %t: the queue it was added to is gone", a.current.Peek().VideoID, chosen())
 	}
 }
 
@@ -227,15 +227,15 @@ func TestRecommendedTracksAreNotChosenByTheUser(t *testing.T) {
 	a.play(q[0], q)
 	a.queue.appendGenerated([]youtube.MusicItem{song("r")})
 	a.advance()
-	if a.current.VideoID != "r" || a.scrobble.listen.Chosen {
-		t.Errorf("current %s, chosen %t: a recommendation is not the listener's pick", a.current.VideoID, a.scrobble.listen.Chosen)
+	if a.current.Peek().VideoID != "r" || a.scrobble.listen.Chosen {
+		t.Errorf("current %s, chosen %t: a recommendation is not the listener's pick", a.current.Peek().VideoID, a.scrobble.listen.Chosen)
 	}
 }
 
 func TestRepeatedTrackIsNotChosenAgain(t *testing.T) {
 	a, _, _ := scrobbleApp(t)
 	deferredRunner(a)
-	a.repeat = repeatTrack
+	a.repeat.Set(repeatTrack)
 	a.play(song("a"), []youtube.MusicItem{song("a")})
 	a.trackEnded()
 	if a.scrobble.listen.Chosen {
@@ -261,8 +261,8 @@ func TestAnArtistLeftOutOfAListIsLookedUp(t *testing.T) {
 			a.account.public = youtube.NewClient(youtube.Options{APIKey: "k", HTTPClient: &http.Client{Transport: playbackRoundTrip(func(r *http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(panelFor("x", tc.byline))), Request: r}, nil
 			})}})
-			a.current = youtube.MusicItem{VideoID: "x", Title: "Searched song", Subtitle: "Song"}
-			a.beginListen(a.current, false)
+			a.current.Set(youtube.MusicItem{VideoID: "x", Title: "Searched song", Subtitle: "Song"})
+			a.beginListen(a.current.Peek(), false)
 			listenTo(a, 3*time.Minute)
 			calls := f.called("track.scrobble")
 			if !tc.sent {
@@ -303,7 +303,7 @@ func TestAnArtistLookedUpOnceIsRemembered(t *testing.T) {
 	a.openCredits(filepath.Join(dir, "credits.json"))
 	bare := youtube.MusicItem{VideoID: "x", Title: "Searched", Subtitle: "Song"}
 
-	a.current = bare
+	a.current.Set(bare)
 	a.beginListen(bare, false)
 	a.beginListen(bare, false)
 	if asked.Load() != 1 {
@@ -354,7 +354,7 @@ func TestLearningTheCurrentTracksArtistFillsTheListenInFlight(t *testing.T) {
 	a, _, _ := scrobbleApp(t)
 	deferredRunner(a)
 	bare := youtube.MusicItem{VideoID: "x", Title: "Searched"}
-	a.current = bare
+	a.current.Set(bare)
 	a.beginListen(bare, false)
 	if a.scrobble.listen.Track.Valid() {
 		t.Fatal("the track had an artist already")

@@ -41,8 +41,7 @@ func (a *app) miniPlayer() {
 		ui.Column().Key("mini-content").Style(s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
 			ui.Row().Key("mini-player").Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				region(a, "the mini player cover", func() coverKey {
-					a.t.playback.Get()
-					return coverKey{a.current.Thumbnail, a.current.IsVideo()}
+					return coverKey{a.current.Get().Thumbnail, a.current.Get().IsVideo()}
 				}, func(k coverKey) {
 					a.playerArtwork(&a.miniCover, k.thumb, playerArt, miniArt, m3.Large, func() {
 						if k.video {
@@ -50,7 +49,7 @@ func (a *app) miniPlayer() {
 						}
 					})
 				})
-				region(a, "the mini player title", func() bool { a.t.playback.Get(); return a.current.VideoID == "" }, func(empty bool) {
+				region(a, "the mini player title", func() bool { return a.current.Get().VideoID == "" }, func(empty bool) {
 					sc := m3.Live()
 					if empty {
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {

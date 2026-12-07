@@ -412,8 +412,8 @@ func TestRightClickingASuggestionOffersItsMenu(t *testing.T) {
 	if r, _ := a.route(); r.id != routeSearch {
 		t.Errorf("a right click left the search page for %q", r.id)
 	}
-	if a.current.VideoID != "" {
-		t.Errorf("a right click played %q", a.current.VideoID)
+	if a.current.Peek().VideoID != "" {
+		t.Errorf("a right click played %q", a.current.Peek().VideoID)
 	}
 }
 
@@ -533,8 +533,8 @@ func TestChoosingASuggestedSongStartsItsRadio(t *testing.T) {
 					t.Fatal(err)
 				}
 				tt.Frame()
-				if a.current.VideoID != "song-two" || a.queue.source != "Ameiro Playlist" {
-					t.Fatalf("the playlist did not play: current %q, queue %v from %q", a.current.VideoID, ids(a.queue.items), a.queue.source)
+				if a.current.Peek().VideoID != "song-two" || a.queue.source != "Ameiro Playlist" {
+					t.Fatalf("the playlist did not play: current %q, queue %v from %q", a.current.Peek().VideoID, ids(a.queue.items), a.queue.source)
 				}
 			}
 
@@ -551,8 +551,8 @@ func TestChoosingASuggestedSongStartsItsRadio(t *testing.T) {
 			}
 			tt.Frame()
 
-			if a.current.VideoID != "pick-two" {
-				t.Fatalf("choosing the second suggestion played %q", a.current.VideoID)
+			if a.current.Peek().VideoID != "pick-two" {
+				t.Fatalf("choosing the second suggestion played %q", a.current.Peek().VideoID)
 			}
 			if got := ids(a.queue.items); !slices.Equal(got, []string{"pick-two", "radio-one", "radio-two"}) {
 				t.Fatalf("the queue is %v, want the song and its radio", got)
@@ -584,8 +584,8 @@ func TestChoosingASuggestedSongStartsItsRadio(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if got := ids(a.queue.items); !slices.Contains(got, "pick-one") || !slices.Contains(got, "radio-one") || a.current.VideoID != "pick-two" {
-				t.Errorf("Add to queue left the queue %v playing %q", got, a.current.VideoID)
+			if got := ids(a.queue.items); !slices.Contains(got, "pick-one") || !slices.Contains(got, "radio-one") || a.current.Peek().VideoID != "pick-two" {
+				t.Errorf("Add to queue left the queue %v playing %q", got, a.current.Peek().VideoID)
 			}
 		})
 	}
@@ -609,8 +609,8 @@ func TestSearchEpisodeTopResultPlays(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.current.VideoID != "UZ83quirqLA" {
-		t.Fatalf("the episode played video %q, want UZ83quirqLA", a.current.VideoID)
+	if a.current.Peek().VideoID != "UZ83quirqLA" {
+		t.Fatalf("the episode played video %q, want UZ83quirqLA", a.current.Peek().VideoID)
 	}
 	waitFor(t, func() bool { return streams.asked("UZ83quirqLA") })
 }
@@ -721,8 +721,8 @@ func TestRightClickingASearchResultOffersItsMenu(t *testing.T) {
 	if r, _ := a.route(); r.id != routeSearch {
 		t.Errorf("a right click left the search page for %q", r.id)
 	}
-	if a.current.VideoID != "" {
-		t.Errorf("a right click played %q", a.current.VideoID)
+	if a.current.Peek().VideoID != "" {
+		t.Errorf("a right click played %q", a.current.Peek().VideoID)
 	}
 }
 
@@ -875,8 +875,8 @@ func TestAPlaylistShowsItsSuggestionsFiveAtATime(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.current.VideoID != "suggestion-one" {
-		t.Fatalf("playing the suggestion left %q current", a.current.VideoID)
+	if a.current.Peek().VideoID != "suggestion-one" {
+		t.Fatalf("playing the suggestion left %q current", a.current.Peek().VideoID)
 	}
 	for _, id := range ids(a.queue.items) {
 		if id == "song-one" || id == "song-two" || id == "song-three" {
@@ -1036,8 +1036,8 @@ func TestAPlaylistPageCanBeSearched(t *testing.T) {
 	if got := ids(a.queue.items); !slices.Equal(got, []string{"song-one", "song-two", "song-three"}) {
 		t.Errorf("playing a match queued %v, want the whole playlist", got)
 	}
-	if a.queue.index != 2 || a.current.VideoID != "song-three" {
-		t.Errorf("the match played at %d as %q, want song-three in its own place", a.queue.index, a.current.VideoID)
+	if a.queue.index != 2 || a.current.Peek().VideoID != "song-three" {
+		t.Errorf("the match played at %d as %q, want song-three in its own place", a.queue.index, a.current.Peek().VideoID)
 	}
 
 	search("kaori")
@@ -1652,8 +1652,8 @@ func TestHistoryPageMergesAccountAndLocalPlays(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.current.VideoID != "phone-old" {
-		t.Errorf("clicking the account play started %q, want phone-old", a.current.VideoID)
+	if a.current.Peek().VideoID != "phone-old" {
+		t.Errorf("clicking the account play started %q, want phone-old", a.current.Peek().VideoID)
 	}
 }
 
@@ -2013,7 +2013,7 @@ func TestSignInDialogScrollsInAShortWindow(t *testing.T) {
 
 func TestEscapeClosesTheDialogAndLeavesThePlayer(t *testing.T) {
 	a := newTestApp(t)
-	a.current.VideoID = "vid-3"
+	a.editCurrent(func(c *youtube.MusicItem) { c.VideoID = "vid-3" })
 	a.account.signIn.open = true
 	tt := newTester(t, a.view, 800, 700)
 	tt.Frame()
@@ -2366,8 +2366,8 @@ func TestPlayingBeforeThePlaylistLoadsKeepsItsRemainingSongs(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if a.queue.len() != 100 || a.current.VideoID != "track-0" {
-				t.Fatalf("early playback: current=%q queue=%d", a.current.VideoID, a.queue.len())
+			if a.queue.len() != 100 || a.current.Peek().VideoID != "track-0" {
+				t.Fatalf("early playback: current=%q queue=%d", a.current.Peek().VideoID, a.queue.len())
 			}
 			if scenario.pickNext {
 				if err := tt.Click("Up next"); err != nil {
@@ -2394,7 +2394,7 @@ func TestPlayingBeforeThePlaylistLoadsKeepsItsRemainingSongs(t *testing.T) {
 			}
 			tt.Frame()
 			if scenario.replace {
-				if a.queue.len() != 1 || a.current.VideoID != "vid-3" {
+				if a.queue.len() != 1 || a.current.Peek().VideoID != "vid-3" {
 					t.Fatalf("old playlist changed the replacement queue: %v", ids(a.queue.items))
 				}
 				return
@@ -2403,8 +2403,8 @@ func TestPlayingBeforeThePlaylistLoadsKeepsItsRemainingSongs(t *testing.T) {
 			if scenario.pickNext {
 				wantCurrent, wantRemaining = "track-1", 144
 			}
-			if a.queue.len() != 146 || a.queue.remaining() != wantRemaining || a.current.VideoID != wantCurrent {
-				t.Fatalf("completed playback: current=%q queue=%d remaining=%d", a.current.VideoID, a.queue.len(), a.queue.remaining())
+			if a.queue.len() != 146 || a.queue.remaining() != wantRemaining || a.current.Peek().VideoID != wantCurrent {
+				t.Fatalf("completed playback: current=%q queue=%d remaining=%d", a.current.Peek().VideoID, a.queue.len(), a.queue.remaining())
 			}
 			if got := a.queue.at(145).VideoID; got != "track-145" {
 				t.Fatalf("final song = %q, want track-145", got)
@@ -2437,8 +2437,8 @@ func TestPlayingAPlaylistCardIncludesEverySong(t *testing.T) {
 				tt.Frame()
 			}
 			a.playCollection(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist", false)
-			if a.queue.len() != 100 || a.current.VideoID != "track-0" || pending == nil {
-				t.Fatalf("first page did not start before the rest: current=%q queue=%d pending=%t", a.current.VideoID, a.queue.len(), pending != nil)
+			if a.queue.len() != 100 || a.current.Peek().VideoID != "track-0" || pending == nil {
+				t.Fatalf("first page did not start before the rest: current=%q queue=%d pending=%t", a.current.Peek().VideoID, a.queue.len(), pending != nil)
 			}
 			pending()
 			if a.queue.len() != 146 || a.queue.remaining() != 145 {
@@ -2467,8 +2467,8 @@ func TestPlaylistRadioOnlyReadsTheFirstPage(t *testing.T) {
 		return fakeMusic{}.RoundTrip(request)
 	})}})
 	a.startRadio(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist")
-	if a.current.VideoID == "" || a.queue.len() != 1 || continuations != 0 || a.queue.playlistMore != "" {
-		t.Fatalf("radio: current=%q queue=%d continuations=%d token=%q", a.current.VideoID, a.queue.len(), continuations, a.queue.playlistMore)
+	if a.current.Peek().VideoID == "" || a.queue.len() != 1 || continuations != 0 || a.queue.playlistMore != "" {
+		t.Fatalf("radio: current=%q queue=%d continuations=%d token=%q", a.current.Peek().VideoID, a.queue.len(), continuations, a.queue.playlistMore)
 	}
 }
 
@@ -2502,8 +2502,8 @@ func TestPlaylistCardStillPlaysWhenItsContinuationFails(t *testing.T) {
 		return fakeMusic{}.RoundTrip(request)
 	})}})
 	a.playCollection(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist", false)
-	if a.current.VideoID != "track-0" || a.queue.len() != 100 || !r.asked("track-0") {
-		t.Fatalf("failed continuation prevented playback: current=%q queue=%d", a.current.VideoID, a.queue.len())
+	if a.current.Peek().VideoID != "track-0" || a.queue.len() != 100 || !r.asked("track-0") {
+		t.Fatalf("failed continuation prevented playback: current=%q queue=%d", a.current.Peek().VideoID, a.queue.len())
 	}
 	if !strings.Contains(a.notice, "Could not load the rest") || a.queue.playlistMore != "" {
 		t.Fatalf("failed continuation: notice=%q token=%q", a.notice, a.queue.playlistMore)

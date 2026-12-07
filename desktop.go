@@ -419,14 +419,14 @@ func (a *app) trayEnabled() bool {
 }
 
 func (a *app) windowTitle() string {
-	if a.current.VideoID == "" || !a.player.Playing() {
+	if a.current.Peek().VideoID == "" || !a.player.Playing() {
 		return "Meiro"
 	}
-	artist := shownArtist(a.current)
+	artist := shownArtist(a.current.Peek())
 	if artist == "" {
-		return a.current.Title
+		return a.current.Peek().Title
 	}
-	return artist + " - " + a.current.Title
+	return artist + " - " + a.current.Peek().Title
 }
 
 func (d *desktop) setTitle(title string) {
@@ -464,12 +464,12 @@ func (a *app) answerClose(toTray, remember bool) bool {
 
 func (a *app) trayTip() string {
 	switch {
-	case a.current.VideoID == "":
+	case a.current.Peek().VideoID == "":
 		return "Meiro"
-	case a.current.Subtitle != "":
-		return a.current.Title + " — " + a.current.Subtitle
+	case a.current.Peek().Subtitle != "":
+		return a.current.Peek().Title + " — " + a.current.Peek().Subtitle
 	}
-	return a.current.Title
+	return a.current.Peek().Title
 }
 
 type deepLinkAction uint8

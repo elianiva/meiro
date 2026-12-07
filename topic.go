@@ -2,12 +2,10 @@ package main
 
 import (
 	"runtime/debug"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/m3"
-	"github.com/elianiva/meiro/youtube"
 )
 
 // A topic is a counter standing for a group of plain fields of the app (the
@@ -42,10 +40,6 @@ type topics struct {
 	// account: a.account (the session, expired, the sign-in dialog's
 	// fields) and a.knownPlaylists.
 	account *topic
-	// playback: what plays and how, but not where: a.current, a.total,
-	// a.shuffle, a.repeat, a.playErr, the mute, the loudness, the up-next
-	// state, a.playing. The position and the volume are signals.
-	playback *topic
 	// queue: a.queue, the queue panel's selection, the up next list.
 	queue *topic
 	// panel: a.nowPlaying (open, closing, tab, miniOpen, the speed menu,
@@ -100,7 +94,7 @@ type topics struct {
 func newTopics() topics {
 	var t topics
 	for _, p := range []**topic{
-		&t.theme, &t.settings, &t.account, &t.playback, &t.queue, &t.panel, &t.lyrics, &t.library,
+		&t.theme, &t.settings, &t.account, &t.queue, &t.panel, &t.lyrics, &t.library,
 		&t.downloads, &t.history, &t.search, &t.menu, &t.dialogs, &t.keyboard, &t.tools, &t.mcp,
 		&t.art, &t.stats, &t.crash, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
 	} {
@@ -133,8 +127,8 @@ func (a *app) touchAll() {
 // read again, and what follows the memo runs only when its value changes.
 // It is how a binding shows a plain field:
 //
-//	title := derive(func() string { return a.current.Title }, a.t.playback)
-//	ui.Text(title)
+//	dynamic := derive(func() bool { return a.settings.Dynamic }, a.t.settings)
+//	ui.Show(dynamic, ...)
 //
 // Make it in a view or a region (it lasts as long as that does), or once
 // on the app.
@@ -243,7 +237,7 @@ func (a *app) openTheme(c *ui.Context, fresh bool) {
 	m3.ProvideLive(shown)
 	ui.Watch(shown, func(th, _ *m3.Theme) { c.SetTheme(th.UI(c.Theme())) })
 	// The dynamic colour follows the artwork of what plays.
-	ui.Watch(func() uint64 { return a.t.playback.Get() + a.t.art.Get() + a.t.settings.Get() }, func(_, _ uint64) {
+	ui.Watch(func() uint64 { a.current.Get(); return a.t.art.Get() + a.t.settings.Get() }, func(_, _ uint64) {
 		if a.followArtwork() {
 			a.touch(a.t.theme)
 		}
@@ -283,18 +277,18 @@ func (a *app) say(msg string) {
 	a.touch(a.t.notice)
 }
 
+// engineState is what the audio engine and the tasks of playback say, which
+// no signal holds: a.sync reads it after every update. The state of playback
+// itself (a.current, a.total, a.shuffle, a.repeat, a.playErr, a.muted,
+// a.loudnessOK) lives in signals that its writers set.
+type engineState struct {
+	playing, loading bool
+	id               string // a.playing.videoID: the track the engine has
+}
+
 // watched is what a.sync compares: the plain fields that decide the
 // structure of a region, or that a bound value reads.
 type watched struct {
-	id, title, thumb, subtitle, playErr, playingID string
-	byline                                         *youtube.TrackByline
-	shuffle                                        bool
-	repeat                                         repeatMode
-	total                                          time.Duration
-	muted                                          float64
-	loudnessOK                                     bool
-	isPlaying, isLoading                           bool
-
 	queueLen, queueIndex int
 	queueSource          string
 
@@ -321,10 +315,6 @@ type watched struct {
 
 func (a *app) watch() watched {
 	w := watched{
-		id: a.current.VideoID, title: a.current.Title, thumb: a.current.Thumbnail, subtitle: a.current.Subtitle, byline: a.current.Byline,
-		playErr: a.playErr, playingID: a.playing.videoID, shuffle: a.shuffle, repeat: a.repeat,
-		total: a.total, muted: a.muted, loudnessOK: a.loudnessOK,
-		isPlaying: a.player.Playing(), isLoading: a.loading(),
 		queueLen: a.queue.len(), queueIndex: a.queue.index, queueSource: a.queue.source,
 		npOpen: a.nowPlaying.open, npClosing: a.nowPlaying.closing, miniOpen: a.nowPlaying.miniOpen,
 		npQueueOnly: a.nowPlaying.queueOnly, volumePopup: a.nowPlaying.volumePopup, npTab: a.nowPlaying.tab, speedMenu: a.nowPlaying.speedMenu,
@@ -360,12 +350,6 @@ func (a *app) sync() {
 	now, was := a.watch(), a.seen
 	a.seen = now
 	if now != was {
-		if now.id != was.id || now.title != was.title || now.thumb != was.thumb || now.subtitle != was.subtitle || now.byline != was.byline ||
-			now.playErr != was.playErr || now.playingID != was.playingID || now.shuffle != was.shuffle ||
-			now.repeat != was.repeat || now.total != was.total || now.muted != was.muted || now.loudnessOK != was.loudnessOK ||
-			now.isPlaying != was.isPlaying || now.isLoading != was.isLoading {
-			a.touch(a.t.playback)
-		}
 		if now.queueLen != was.queueLen || now.queueIndex != was.queueIndex || now.queueSource != was.queueSource {
 			a.touch(a.t.queue)
 		}
@@ -396,6 +380,7 @@ func (a *app) sync() {
 	if a.page.rowsDirty || now.page != was.page || now.pageLoading != was.pageLoading || now.pageErr != was.pageErr {
 		a.touch(a.t.page)
 	}
+	a.engine.Set(engineState{playing: a.player.Playing(), loading: a.loading(), id: a.playing.videoID})
 	if !a.scrubbing {
 		a.pos.Set(a.scrub)
 	}

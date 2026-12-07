@@ -404,7 +404,7 @@ func TestTheSameSongTwiceInTheQueuePlaysFromOneRow(t *testing.T) {
 	a := newTestApp(t)
 	song := youtube.MusicItem{VideoID: "vid-3", Title: "Album Track One"}
 	a.queue.replace(song, []youtube.MusicItem{song, song}, 0, "Album")
-	a.current = a.queue.current()
+	a.current.Set(a.queue.current())
 
 	row := songOptions{list: "queue", position: 0}
 	if !a.playingRow(song, row) {

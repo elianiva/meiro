@@ -27,7 +27,7 @@ func TestDankLyricsComeBeforeYouTubeMusic(t *testing.T) {
 		}, nil
 	}
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
-	a.current = a.queue.current()
+	a.current.Set(a.queue.current())
 	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
 	tt.Frame()
@@ -55,7 +55,7 @@ func TestTheNextTracksLyricsArePrefetched(t *testing.T) {
 		return lyrics.Result{}, nil
 	}
 	a.queue.restore(playstate.State{Items: tracks("a", "b"), Index: 0, RecStart: -1})
-	a.current = a.queue.current()
+	a.current.Set(a.queue.current())
 	a.prefetchNextLyrics()
 	if len(asked) != 1 || asked[0].Title != "Track b" {
 		t.Fatalf("prefetched %#v", asked)
@@ -88,7 +88,7 @@ func TestPrefetchSkipsTheLastTrackAndEpisodes(t *testing.T) {
 			return lyrics.Result{}, nil
 		}
 		a.queue.restore(playstate.State{Items: items, Index: 0, RecStart: -1})
-		a.current = a.queue.current()
+		a.current.Set(a.queue.current())
 		a.prefetchNextLyrics()
 		if asked != 0 {
 			t.Fatalf("%v prefetched %d times", items, asked)
@@ -107,13 +107,13 @@ func TestLyricsAreLookedUpAgainOnceTheLengthIsKnown(t *testing.T) {
 		return lyrics.Result{Source: "Better Lyrics", Synced: []lyrics.Line{{At: 0, Text: "word timed", Words: []lyrics.Word{{At: 0, Text: "word timed"}}}}}, nil
 	}
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
-	a.current = a.queue.current()
-	a.total = 0
+	a.current.Set(a.queue.current())
+	a.total.Set(0)
 	a.loadLyrics()
 	if len(asked) != 1 || asked[0] != 0 || a.nowPlaying.lyrics.footer != "Source: YouTube Music" {
 		t.Fatalf("the first lookup asked for %v and found %q", asked, a.nowPlaying.lyrics.footer)
 	}
-	a.total = 212 * time.Second
+	a.total.Set(212 * time.Second)
 	a.refreshLyrics()
 	if len(asked) != 2 || asked[1] != 212*time.Second {
 		t.Fatalf("the second lookup asked for %v", asked)
@@ -136,9 +136,9 @@ func TestLyricsUseTheArtistKnownForTheTrack(t *testing.T) {
 		return lyrics.Result{}, nil
 	}
 	a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: "song", Title: "E85", Kind: youtube.KindTrack, Duration: "2:34"}}, Index: 0, RecStart: -1})
-	a.current = a.queue.current()
+	a.current.Set(a.queue.current())
 	a.scrobble.credits.Put("song", credits.Credits{Artist: "Don Toliver", Album: "OCTANE"})
-	a.total = 154 * time.Second
+	a.total.Set(154 * time.Second)
 	a.loadLyrics()
 	if asked.Artist != "Don Toliver" || asked.Album != "OCTANE" || asked.Duration != 154*time.Second {
 		t.Fatalf("the lyrics were looked up as %+v", asked)
@@ -155,8 +155,9 @@ func TestTheSungLineSitsInTheMiddleOfTheLyrics(t *testing.T) {
 		return lyrics.Result{Synced: lines}, nil
 	}
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
-	a.current = a.queue.current()
-	a.total, a.resumeID, a.scrub = 4*time.Minute, a.current.VideoID, 24
+	a.current.Set(a.queue.current())
+	a.total.Set(4 * time.Minute)
+	a.resumeID, a.scrub = a.current.Peek().VideoID, 24
 	a.nowPlaying.tab = tabLyrics
 	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
@@ -192,8 +193,8 @@ func TestTheOpeningLyricStartsNearTheLyricsControls(t *testing.T) {
 		}}, nil
 	}
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
-	a.current = a.queue.current()
-	a.total = 3 * time.Minute
+	a.current.Set(a.queue.current())
+	a.total.Set(3 * time.Minute)
 	a.nowPlaying.tab = tabLyrics
 	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)

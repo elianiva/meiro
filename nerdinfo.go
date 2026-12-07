@@ -75,13 +75,13 @@ var audioFormats = map[string]string{
 type detailRow struct{ label, value string }
 
 func (a *app) streamAddress() string {
-	if a.playing.videoID == a.current.VideoID {
+	if a.playing.videoID == a.current.Peek().VideoID {
 		if a.playing.file {
 			return ""
 		}
 		return a.playing.url
 	}
-	trace, _ := a.traces.get(a.current.VideoID)
+	trace, _ := a.traces.get(a.current.Peek().VideoID)
 	return trace.URL
 }
 
@@ -92,10 +92,10 @@ func (a *app) playbackDetails() []detailRow {
 			rows = append(rows, detailRow{label, value})
 		}
 	}
-	add("Track", a.current.Title+" ("+a.current.VideoID+")")
-	trace, traced := a.traces.get(a.current.VideoID)
+	add("Track", a.current.Peek().Title+" ("+a.current.Peek().VideoID+")")
+	trace, traced := a.traces.get(a.current.Peek().VideoID)
 	stream := a.streamAddress()
-	if a.playing.videoID == a.current.VideoID && a.playing.file {
+	if a.playing.videoID == a.current.Peek().VideoID && a.playing.file {
 		add("Source", "File on disk")
 		add("File", a.playing.url)
 	} else if traced {
@@ -119,7 +119,7 @@ func (a *app) playbackDetails() []detailRow {
 	add("Output", player.OutputFormat())
 	add("Speed", strconv.FormatFloat(a.player.Speed(), 'f', -1, 64)+"×")
 	add("Volume", strconv.Itoa(int(a.player.Volume()*100+0.5))+"%")
-	if a.loudnessOK {
+	if a.loudnessOK.Peek() {
 		add("Loudness", fmt.Sprintf("%.1f dB", a.loudness))
 	}
 	add("Equaliser", map[bool]string{true: "On", false: "Off"}[a.settings.EQOn])

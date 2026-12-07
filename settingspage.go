@@ -200,7 +200,7 @@ func (a *app) settingsPage() {
 			return slices.EqualFunc(x, y, func(l, r settingsRow) bool { return l.key == r.key })
 		})
 	empty := ui.NewMemo(func() bool { return len(rows.Get()) == 0 })
-	bottom := derive(func() float32 { return a.clearance() - 16 }, a.t.playback)
+	bottom := derive(func() float32 { return a.clearance() - 16 })
 	ui.Show(empty, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			a.message(m3.IconSearch, "No settings found", "Try another search.", "", nil)

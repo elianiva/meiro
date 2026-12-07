@@ -29,16 +29,16 @@ func (a *app) transport(size float32, gap float32) {
 	small := m3.IconButtonSpec{Size: m3.Small40}
 	// The buttons follow the playback in place: they are never made again,
 	// so their springs and the keyboard focus stay.
-	shuffle := derive(func() bool { return a.shuffle }, a.t.playback)
-	repeat := derive(func() repeatMode { return a.repeat }, a.t.playback)
-	loading := derive(func() bool { return a.loading() }, a.t.playback)
-	playing := derive(func() bool { return a.player.Playing() && !a.loading() }, a.t.playback)
+	shuffle := derive(func() bool { return a.shuffle.Get() })
+	repeat := derive(func() repeatMode { return a.repeat.Get() })
+	loading := derive(func() bool { return a.engine.Get().loading })
+	playing := derive(func() bool { e := a.engine.Get(); return e.playing && !e.loading })
 	ui.Row().Style(s.Gap(gap), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 		a.hinted(func() {
 			spec := small
 			spec.Icon, spec.Label, spec.Toggle, spec.Key = m3.IconShuffle, "Shuffle", true, "shuffle"
 			spec.SelectedFunc = shuffle.Get
-			spec.OnClick = a.on(func() { a.setShuffle(!a.shuffle) })
+			spec.OnClick = a.on(func() { a.setShuffle(!a.shuffle.Peek()) })
 			m3.IconButton(spec)
 		}, keymap.Shuffle)
 		a.hinted(func() {
@@ -108,15 +108,14 @@ func (a *app) scrubber() {
 	muted := s.TextColor(sc.OnSurfaceVariant)
 	ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 		m3.LabelMedium.Style(ui.Text(func() string {
-			if a.t.playback.Get(); a.total <= 0 {
+			if a.total.Get() <= 0 {
 				return clock(0)
 			}
-			return clockAt(min(a.pos.Get(), a.total.Seconds()))
+			return clockAt(min(a.pos.Get(), a.total.Get().Seconds()))
 		}), false).Style(s.MinWidth(40), s.NoWrap(true), s.TextAlign(s.End), s.Shrink(0), muted, s.FontFeatures("tnum"))
 		remade(a, "scrubber", func() scrubberKey {
-			a.t.playback.Get()
 			a.t.settings.Get()
-			return scrubberKey{a.total, a.settings.WavyProgress, a.player.Playing()}
+			return scrubberKey{a.total.Get(), a.settings.WavyProgress, a.engine.Get().playing}
 		}, func(k scrubberKey) ui.Element {
 			known := k.total > 0
 			total := k.total.Seconds()
@@ -163,7 +162,7 @@ func (a *app) scrubber() {
 			}
 			return slider
 		})
-		m3.LabelMedium.Style(ui.Text(derive(func() string { return clock(a.total) }, a.t.playback)), false).
+		m3.LabelMedium.Style(ui.Text(derive(func() string { return clock(a.total.Get()) })), false).
 			Style(s.MinWidth(40), s.NoWrap(true), s.Shrink(0), muted, s.FontFeatures("tnum"))
 	})
 }
@@ -292,7 +291,7 @@ func speedLabel(speed float64) string {
 // speedButton is the button with the playback speed menu. It is made anew
 // when the speed changes, as its label says it.
 func (a *app) speedButton(key string) {
-	speed := derive(func() float64 { return a.speedFor(a.current) }, a.t.playback, a.t.settings)
+	speed := derive(func() float64 { return a.speedFor(a.current.Get()) }, a.t.settings)
 	open, choices := ui.NewSignal(false), ui.NewSignal(false)
 	ui.Watch(open.Get, func(o, _ bool) {
 		switch {
@@ -383,9 +382,9 @@ type bylineKey struct {
 }
 
 func (a *app) playerByline() []youtube.BylinePart {
-	key := bylineKey{a.current.VideoID, a.current.Artist, a.current.Subtitle, a.current.Byline}
+	key := bylineKey{a.current.Peek().VideoID, a.current.Peek().Artist, a.current.Peek().Subtitle, a.current.Peek().Byline}
 	if key != a.bylineFor || a.bylineParts == nil {
-		a.bylineFor, a.bylineParts = key, a.current.PlayerByline()
+		a.bylineFor, a.bylineParts = key, a.current.Peek().PlayerByline()
 	}
 	return a.bylineParts
 }
@@ -399,25 +398,24 @@ type lineKey struct {
 
 func (a *app) trackLine(title, subtitle m3.Role, links bool) ui.Element {
 	sc := m3.Live()
-	name := derive(func() string { return a.current.Title }, a.t.playback)
+	name := derive(func() string { return a.current.Get().Title })
 	line := derive(func() string {
-		if a.playErr != "" {
-			return firstLine(a.playErr)
+		if a.playErr.Get() != "" {
+			return firstLine(a.playErr.Get())
 		}
-		return a.current.Subtitle
-	}, a.t.playback)
+		return a.current.Get().Subtitle
+	})
 	return ui.Column().Style(s.Gap(1), s.MinWidth(0)).Children(func() {
 		title.Style(ui.Text(name), true).Style(s.SingleLine(true), s.TextColor(sc.OnSurface)).ContentTransition(ui.ContentTransition{})
 		region(a, "the track line", func() lineKey {
-			a.t.playback.Get()
-			if links && a.playErr == "" {
-				return lineKey{true, bylineKey{a.current.VideoID, a.current.Artist, a.current.Subtitle, a.current.Byline}}
+			if links && a.playErr.Get() == "" {
+				return lineKey{true, bylineKey{a.current.Get().VideoID, a.current.Get().Artist, a.current.Get().Subtitle, a.current.Get().Byline}}
 			}
 			return lineKey{}
 		}, func(k lineKey) {
 			if !k.rich {
 				subtitle.Style(ui.Text(line), false).Style(s.SingleLine(true), s.TextColor(func() s.Color {
-					if a.t.playback.Get(); a.playErr != "" {
+					if a.playErr.Get() != "" {
 						return a.scheme().Error
 					}
 					return a.scheme().OnSurfaceVariant
@@ -482,8 +480,8 @@ func (a *app) playerBar() {
 				s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 				Label("Open the player")
 			info.Children(func() {
-				region(a, "the player cover", func() bool { a.t.playback.Get(); return a.current.IsVideo() }, func(video bool) {
-					a.playerArtworkOf(&a.playerCover, func() string { a.t.playback.Get(); return a.current.Thumbnail }, playerArt, 64, m3.Large, func() {
+				region(a, "the player cover", func() bool { return a.current.Get().IsVideo() }, func(video bool) {
+					a.playerArtworkOf(&a.playerCover, func() string { return a.current.Get().Thumbnail }, playerArt, 64, m3.Large, func() {
 						if video {
 							m3.VideoBadge(64)
 						}

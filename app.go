@@ -94,6 +94,7 @@ type app struct {
 	// showing them. a.scrub and a.volume stay the plain truth; write them
 	// with a.setPos and a.setVol, which keep the signals in step.
 	pos, vol   *ui.Signal[float64]
+	engine     *ui.Signal[engineState]
 	artPending atomic.Bool
 	// loc is the location the page region shows. It follows the router
 	// once a.onNavigate has run for it. th is the m3 theme, a memo of the
@@ -221,6 +222,7 @@ func newApp() *app {
 	a.settingsSearch = newSettingsSearch()
 	a.loc = ui.NewSignal("")
 	a.pos = ui.NewSignal(0.0)
+	a.engine = ui.NewSignal(engineState{})
 	a.vol = ui.NewSignal(a.settings.Volume)
 	a.t = newTopics()
 	a.palette = command.NewState()

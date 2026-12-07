@@ -27,8 +27,8 @@ func TestBlockedArtistsAreSkippedInTheQueue(t *testing.T) {
 		t.Errorf("a song by a blocked artist stayed in the queue: %v", ids(a.queue.items))
 	}
 	a.advance()
-	if a.current.VideoID != "c" {
-		t.Errorf("current=%s; want c", a.current.VideoID)
+	if a.current.Peek().VideoID != "c" {
+		t.Errorf("current=%s; want c", a.current.Peek().VideoID)
 	}
 }
 
@@ -37,8 +37,8 @@ func TestPlayingABlockedSongIsSkipped(t *testing.T) {
 	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
 	q := artistTracks(map[string]string{"a": "UCbad", "b": "UCgood"}, "a", "b")
 	a.play(q[0], q)
-	if a.current.VideoID != "b" || r.asked("a") || !r.asked("b") {
-		t.Errorf("current=%s resolved=%v; want b, with a skipped before it was requested", a.current.VideoID, r.ids)
+	if a.current.Peek().VideoID != "b" || r.asked("a") || !r.asked("b") {
+		t.Errorf("current=%s resolved=%v; want b, with a skipped before it was requested", a.current.Peek().VideoID, r.ids)
 	}
 	if a.notice != "Skipped Track a: you blocked this artist" {
 		t.Errorf("notice = %q", a.notice)
@@ -58,8 +58,8 @@ func TestASongThatOnlyFeaturesABlockedArtistStillPlays(t *testing.T) {
 		t.Fatal("a song by another artist was excluded for a featured artist")
 	}
 	a.play(feature, []youtube.MusicItem{feature})
-	if a.current.VideoID != "feature" || !r.asked("feature") {
-		t.Errorf("current=%s resolved=%v; want the song to play", a.current.VideoID, r.ids)
+	if a.current.Peek().VideoID != "feature" || !r.asked("feature") {
+		t.Errorf("current=%s resolved=%v; want the song to play", a.current.Peek().VideoID, r.ids)
 	}
 }
 
@@ -68,8 +68,8 @@ func TestBlockingTheArtistOfTheCurrentSongSkipsIt(t *testing.T) {
 	q := artistTracks(map[string]string{"a": "UCbad", "b": "UCgood"}, "a", "b")
 	a.play(q[0], q)
 	a.blockArtist("UCbad", "Bad Artist")
-	if a.current.VideoID != "b" || !r.asked("b") {
-		t.Errorf("current=%s resolved=%v; want playback to move on to b", a.current.VideoID, r.ids)
+	if a.current.Peek().VideoID != "b" || !r.asked("b") {
+		t.Errorf("current=%s resolved=%v; want playback to move on to b", a.current.Peek().VideoID, r.ids)
 	}
 	if a.notice != "Blocked Bad Artist" {
 		t.Errorf("notice = %q", a.notice)
@@ -115,8 +115,8 @@ func TestBlockedSongsStayGreyedOnAnAlbumAndPlaybackSkipsThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.current.VideoID != "feature-song" || r.asked("bad-song") || !r.asked("feature-song") {
-		t.Errorf("current=%s resolved=%v; want the blocked song skipped for the one that follows", a.current.VideoID, r.ids)
+	if a.current.Peek().VideoID != "feature-song" || r.asked("bad-song") || !r.asked("feature-song") {
+		t.Errorf("current=%s resolved=%v; want the blocked song skipped for the one that follows", a.current.Peek().VideoID, r.ids)
 	}
 }
 

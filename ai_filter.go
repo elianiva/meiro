@@ -114,8 +114,8 @@ func (a *app) rememberAIDisclosure(videoID string, status youtube.AIDisclosure) 
 			item.AIDisclosure = status
 		}
 	})
-	if a.current.VideoID == videoID {
-		a.current.AIDisclosure = status
+	if a.current.Peek().VideoID == videoID {
+		a.editCurrent(func(c *youtube.MusicItem) { c.AIDisclosure = status })
 	}
 }
 
@@ -131,8 +131,9 @@ func (a *app) setExcludeAIGenerated(enabled bool) {
 func (a *app) applyAIFilterChange() {
 	if a.filtering() {
 		a.queue.dropMarkedAI(a.excludesItem)
-	} else if a.playErr == aiExcludedReason || a.playErr == blockedReason {
-		a.playErr, a.rawPlayErr = "", ""
+	} else if a.playErr.Peek() == aiExcludedReason || a.playErr.Peek() == blockedReason {
+		a.playErr.Set("")
+		a.rawPlayErr = ""
 	}
 	a.page.rowsDirty = true
 	a.queueChanged()
@@ -189,11 +190,12 @@ func (a *app) skipExcluded(item youtube.MusicItem) {
 	reason, why := a.excludedReason(item)
 	a.say("Skipped " + title + ": " + why)
 	for range a.queue.len() {
-		next, ok := a.queue.next(a.settings.AutoPlay, a.repeat)
+		next, ok := a.queue.next(a.settings.AutoPlay, a.repeat.Peek())
 		if !ok {
 			if a.settings.AutoPlay && a.aiRefills < maxAIRefills {
 				a.aiRefills++
-				a.playErr, a.rawPlayErr = reason, reason
+				a.playErr.Set(reason)
+				a.rawPlayErr = reason
 				a.upNext.waiting = true
 				a.finishEpisodeProgress(false)
 				a.player.Stop()
@@ -209,9 +211,10 @@ func (a *app) skipExcluded(item youtube.MusicItem) {
 			return
 		}
 	}
-	a.current = a.queue.current()
-	a.total = parseDuration(a.current.Duration)
+	a.current.Set(a.queue.current())
+	a.total.Set(parseDuration(a.current.Peek().Duration))
 	a.scrub = 0
-	a.playErr, a.rawPlayErr = reason, reason
+	a.playErr.Set(reason)
+	a.rawPlayErr = reason
 	a.stopAtQueueEnd()
 }

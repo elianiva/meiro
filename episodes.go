@@ -193,13 +193,13 @@ func (a *app) sendEpisodeProgressFinal(state *episodeProgressSync) {
 }
 
 func (a *app) leaveEpisode() {
-	item := a.current
+	item := a.current.Peek()
 	if !item.IsEpisode() {
 		return
 	}
 	position := a.playbackPosition()
 	a.takeEpisode(item.VideoID)
-	if position < episodeStartGuard || (a.total > 0 && position > a.total-episodeEndGuard) {
+	if position < episodeStartGuard || (a.total.Peek() > 0 && position > a.total.Peek()-episodeEndGuard) {
 		return
 	}
 	a.episodes = slices.Insert(a.episodes, 0, playstate.Episode{VideoID: item.VideoID, Position: position})

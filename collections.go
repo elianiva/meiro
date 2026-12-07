@@ -52,7 +52,7 @@ func (a *app) shufflePage() {
 	if len(a.page.playable) == 0 {
 		return
 	}
-	a.shuffle = true
+	a.shuffle.Set(true)
 	start, tracks := drawFirst(a.page.playable)
 	options, source := a.queueContext(start)
 	a.playFrom(tracks[0], tracks, 0, options, source)
@@ -96,7 +96,7 @@ const openTimeout = time.Minute
 
 func (a *app) playCollection(item youtube.MusicItem, key string, shuffle bool) {
 	if shuffle {
-		a.shuffle = true
+		a.shuffle.Set(true)
 	}
 	a.playCollectionResult(nil, item, key, shuffle, nil)
 }
@@ -114,7 +114,7 @@ func (a *app) playCollectionResult(active func() bool, item youtube.MusicItem, k
 			}
 			done(err)
 			if err == nil {
-				a.shuffle = shuffle
+				a.shuffle.Set(shuffle)
 			}
 		}
 		if err != nil {
@@ -263,7 +263,7 @@ func (a *app) loadPlayingPlaylistRest() {
 			a.ensureUpNext()
 			return
 		}
-		a.queue.appendPlaylist(a.visibleItems(more.items), a.shuffle)
+		a.queue.appendPlaylist(a.visibleItems(more.items), a.shuffle.Peek())
 		a.clearQueueSelection()
 		a.warmNext()
 		a.ensureUpNext()
