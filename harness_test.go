@@ -1125,3 +1125,33 @@ func hasLink(tt *ui.Tester, name string) bool {
 	_, ok := tt.Find(name)
 	return ok
 }
+
+// newTester is ui.NewTester that fails the test if, by its end, the tester saw
+// a signal read outside any binding (it would never update), an effect that
+// reads no signal (it would never run again), or a signal written in a body, an
+// effect, a memo or a binding.
+func newTester(t testing.TB, view func(), width, height float32) *ui.Tester {
+	tt := ui.NewTester(view, width, height)
+	t.Cleanup(func() {
+		if u := tt.Untracked(); len(u) > 0 {
+			t.Errorf("signals read outside a binding: %v", u)
+		}
+		if s := tt.StaticEffects(); len(s) > 0 {
+			t.Errorf("effects that read no signal: %v", s)
+		}
+		var writes []string
+		for _, w := range tt.OwnedWrites() {
+			// Deliberate writes: remade (playerbar.go) puts the keyboard focus
+			// back on the button it made anew, and the command palette of mygo
+			// resets its list in an effect.
+			if strings.HasSuffix(w, "/playerbar.go:23") || strings.HasSuffix(w, "/ui/command/command.go:223") {
+				continue
+			}
+			writes = append(writes, w)
+		}
+		if len(writes) > 0 {
+			t.Errorf("signals written in a body, effect, memo or binding: %v", writes)
+		}
+	})
+	return tt
+}

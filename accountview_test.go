@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/cookies"
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
@@ -71,7 +69,7 @@ func TestChannelMenuSwitchesToBrandChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.account.session.channels = list.Items
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click("Account"); err != nil {
 		t.Fatal(err)
@@ -120,7 +118,7 @@ func TestImportedAccountChoiceSurvivesRestartAndRefresh(t *testing.T) {
 				return a
 			}
 			a := makeApp()
-			tt := ui.NewTester(a.view, 1000, 900)
+			tt := newTester(t, a.view, 1000, 900)
 			tt.Frame()
 			click := func(label string) {
 				t.Helper()
@@ -181,7 +179,7 @@ func TestImportedAccountChoiceSurvivesRestartAndRefresh(t *testing.T) {
 				t.Fatal("refresh lost the selected account or channel")
 			}
 			if choice.channel == "" {
-				tt = ui.NewTester(restored.view, 1000, 900)
+				tt = newTester(t, restored.view, 1000, 900)
 				tt.Frame()
 				click("Account")
 				click("Music brand")
@@ -213,7 +211,7 @@ func TestUnnamedChannelSaysWhyItCannotSwitch(t *testing.T) {
 		{Name: "Main channel", Selected: true},
 		{Name: "Brand channel"},
 	}
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	for _, label := range []string{"Account", "Brand channel"} {
 		if err := tt.Click(label); err != nil {

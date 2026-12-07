@@ -319,7 +319,8 @@ func Button(spec ButtonSpec) ui.Element {
 	}
 	content := func() style.Color { _, c, _ := colors(p()); return c }
 	pair := func(sc *Scheme) (style.Color, style.Color) { c, ct, _ := colors(sc); return c, ct }
-	_, _, outline := colors(p.peek())
+	// The first look: what follows is in the bindings.
+	outline := ui.Untrack(func() style.Color { _, _, o := colors(p.peek()); return o })
 
 	if spec.Disabled {
 		b.Disabled(true)
@@ -496,7 +497,7 @@ func IconButton(spec IconButtonSpec) ui.Element {
 		shape := ui.Box().Style(style.Width(side), style.Height(side), style.Radius(radius), style.Align(style.Center), style.Justify(style.Center),
 			stateFill(b, p, pair, func() bool { return !disabled() }), Fade(EffectsFast))
 		focusRing(b, shape, radius, p)
-		if _, _, o := colors(p.peek()); o.A != 0 {
+		if o := ui.Untrack(func() style.Color { _, _, o := colors(p.peek()); return o }); o.A != 0 {
 			shape.Style(style.BorderWidth(1), style.BorderColor(outlineOf))
 		}
 		shape.Children(func() {
@@ -507,7 +508,7 @@ func IconButton(spec IconButtonSpec) ui.Element {
 				}
 				ui.Icon(spec.Icon).Style(style.FontSize(d.icon), style.TextColor(content))
 			}
-			spinner := func() { loadingIndicator(d.icon*1.4, content, nil) }
+			spinner := func() { loadingIndicator(d.icon*1.4, true, content, nil) }
 			switch {
 			case spec.LoadingFunc != nil:
 				ui.Show(spec.LoadingFunc, spinner, icon)

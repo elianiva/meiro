@@ -236,9 +236,11 @@ func (a *app) searchSuggestions(bar, field ui.Element) {
 		queries, items := a.shownSuggestions()
 		n := len(queries) + len(items)
 		if n == 0 {
-			if st.highlight.Peek() != highlightTypedText {
-				st.highlight.Set(highlightTypedText)
-			}
+			ui.Watch(st.highlight.Get, func(h, _ int) {
+				if h != highlightTypedText {
+					st.highlight.Set(highlightTypedText)
+				}
+			})
 			return
 		}
 		width := max(bar.Bounds().W, 320)

@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/mcpcontrol"
 	"github.com/elianiva/meiro/youtube"
 )
@@ -212,7 +210,7 @@ func TestMCPSettingsShowSetupAndListenerFailure(t *testing.T) {
 	a.router.Push("/settings")
 	a.settings.MCPControl = true
 	a.mcpError = "test socket conflict"
-	tester := ui.NewTester(a.view, 1200, 1200)
+	tester := newTester(t, a.view, 1200, 1200)
 	if err := tester.Click("Search settings"); err != nil {
 		t.Fatal("settings search unavailable")
 	}

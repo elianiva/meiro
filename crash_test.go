@@ -16,6 +16,7 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(t *testing.T) {
 		return nil
 	}
 	boom := true
+	// Not newTester: the view panics on purpose, and the crash writes a topic.
 	tt := ui.NewTester(func() {
 		a.guard(func() {
 			if boom {
@@ -70,7 +71,7 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(t *testing.T) {
 
 func TestAPanicInBackgroundWorkShowsTheCrashDialog(t *testing.T) {
 	a := newTestApp(t)
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	func() {
 		defer a.recoverBackground("loading a thing")
 		panic("worker failed")

@@ -10,7 +10,7 @@ func TestPullFromTheTopLoadsThePageAgain(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/home")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	homeLoads.Store(0)
 
@@ -55,7 +55,7 @@ func TestScrollingBackToTheTopDoesNotLoadThePage(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/home")
-	tt := ui.NewTester(a.view, 1000, 300)
+	tt := newTester(t, a.view, 1000, 300)
 	tt.Frame()
 	homeLoads.Store(0)
 	tt.Scroll(ui.Point{X: 500, Y: 150}, 0, 400)
@@ -80,7 +80,7 @@ func TestShiftScrollDoesNotPullThePage(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/home")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	homeLoads.Store(0)
 	if a.pullScroll(ui.ScrollEvent{DY: -pullRefresh, Mods: ui.Shift}) {
@@ -105,7 +105,7 @@ func TestPullLeavesAPageThatLoadsNothing(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	page := a.page
 	tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -pullRefresh)

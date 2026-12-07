@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/playstate"
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
@@ -166,7 +164,7 @@ func TestARestartContinuesAnUnfinishedPlaylist(t *testing.T) {
 	if second.player.Active() {
 		t.Fatal("restoring started playback")
 	}
-	tt := ui.NewTester(second.view, 1000, 700)
+	tt := newTester(t, second.view, 1000, 700)
 	if err := tt.Click("Play"); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +186,7 @@ func TestPlaybackRestoreKeepsPositionWhenDurationIsUnknown(t *testing.T) {
 	writer.Wait()
 	a.restorePlayback(path)
 
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if got := a.playbackPosition(); got != 12*time.Second {
 		t.Fatalf("playback position after drawing the restored track = %v, want 12s", got)

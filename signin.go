@@ -211,8 +211,16 @@ func (a *app) signInKey() signInKey {
 func (a *app) signInDialog() {
 	s := &a.account.signIn
 	open := s.openSignal()
-	open.Set(s.open)
+	synced := false
 	ui.Watch(open.Get, func(v, _ bool) {
+		if !synced {
+			// The signal may be older than s.open: bring it up to date.
+			synced = true
+			if v != s.open {
+				open.Set(s.open)
+			}
+			return
+		}
 		if !v && s.open {
 			s.open = false
 			a.sync()

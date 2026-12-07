@@ -10,8 +10,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -91,7 +89,7 @@ func TestADownloadedAlbumPlaysOffline(t *testing.T) {
 	a.openDownloads(dir)
 	r.url = func(string, int) (string, error) { return mediaURL, nil }
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click("Download"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
@@ -117,7 +115,7 @@ func TestADownloadedAlbumPlaysOffline(t *testing.T) {
 	r.url = func(string, int) (string, error) { return "", errors.New("offline") }
 	a.account.public = youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: unreachable{}}})
 	a.router.Push("/downloads")
-	tt = ui.NewTester(a.view, 1000, 700)
+	tt = newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if !tt.HasText("Deep Focus") || !tt.HasText("Album Track One") {
 		t.Fatalf("the Downloads page should list the album and its song: %q", tt.Texts())
@@ -159,7 +157,7 @@ func TestADownloadedPlaylistPicksUpASongAddedLater(t *testing.T) {
 	r.url = func(string, int) (string, error) { return mediaURL, nil }
 
 	a.router.Push("/playlist/VLPL_grows")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if files := audioFiles(t, dir); len(files) != 0 {
 		t.Fatalf("opening an undownloaded playlist saved %q", files)

@@ -90,7 +90,8 @@ func Slider(value *ui.Signal[float64], lo, hi float64, spec SliderSpec) ui.Eleme
 	down := ui.NewSignal(false)
 	s.OnPress(func(d bool) { down.Set(d) })
 	handleAnim := Animate(func() float32 { return pick(down.Get(), float32(2), 4) }, SpatialFast)
-	waveAnim := Animate(func() float32 { return pick(spec.Waving, float32(2.4), 0) }, SpatialDefault)
+	// Waving is a plain value: nothing to follow.
+	waveAnim := ui.NewAnimated(pick(spec.Waving, float32(2.4), 0), SpatialDefault.animation())
 	still := c.Preferences().ReduceMotion
 	ui.Effect(func() {
 		if spec.Off != nil {

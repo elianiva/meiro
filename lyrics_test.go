@@ -7,7 +7,6 @@ import (
 	"time"
 
 	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/credits"
 	"github.com/elianiva/meiro/internal/lyrics"
@@ -29,7 +28,7 @@ func TestDankLyricsComeBeforeYouTubeMusic(t *testing.T) {
 	}
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
 	a.current = a.queue.current()
-	tt := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
+	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
 	tt.Frame()
 	if err := tt.Click("Lyrics"); err != nil {
@@ -159,7 +158,7 @@ func TestTheSungLineSitsInTheMiddleOfTheLyrics(t *testing.T) {
 	a.current = a.queue.current()
 	a.total, a.resumeID, a.scrub = 4*time.Minute, a.current.VideoID, 24
 	a.nowPlaying.tab = tabLyrics
-	tt := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
+	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
 	a.sync()
 	for range 4 {
@@ -196,7 +195,7 @@ func TestTheOpeningLyricStartsNearTheLyricsControls(t *testing.T) {
 	a.current = a.queue.current()
 	a.total = 3 * time.Minute
 	a.nowPlaying.tab = tabLyrics
-	tt := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
+	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
 	for range 4 {
 		tt.Frame()

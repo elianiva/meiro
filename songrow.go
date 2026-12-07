@@ -257,7 +257,8 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		})
 		// The more-options button's container: a selected row's.
 		ui.Effect(func() {
-			menuContainer.on = selected() && !playing.Get()
+			isPlaying := playing.Get()
+			menuContainer.on = selected() && !isPlaying
 			if menuButton != (ui.Element{}) {
 				menuButton.Repaint()
 			}

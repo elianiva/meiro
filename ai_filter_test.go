@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
 )
@@ -28,7 +26,7 @@ func TestExcludeAIGeneratedSettingIsSearchableAndSaved(t *testing.T) {
 	a := newTestApp(t)
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 
 	if err := tt.Click("Search settings"); err != nil {
@@ -57,7 +55,7 @@ func TestAIFilterWaitsForTheNextTrackBeforeHandlingAnotherEnd(t *testing.T) {
 	a, r := tonesApp(t, 1)
 	a.settings.ExcludeAIGenerated = true
 	a.router.Push("/playlist/PL_songs")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if err := tt.Click("Ameiro"); err != nil {
 		t.Fatal(err)
@@ -94,7 +92,7 @@ func TestEnablingAIFilterCancelsAnExcludedPreload(t *testing.T) {
 			a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 			a.rememberAIDisclosure("song-two", youtube.AIAlteredOrGenerated)
 			a.router.Push("/playlist/PL_songs")
-			tt := ui.NewTester(a.view, 1000, 900)
+			tt := newTester(t, a.view, 1000, 900)
 			tt.Frame()
 			if err := tt.Click("Ameiro"); err != nil {
 				t.Fatal(err)
@@ -160,7 +158,7 @@ func TestAIFilterDropsSupersededLookups(t *testing.T) {
 			a, r := playbackApp(t)
 			a.settings.ExcludeAIGenerated = true
 			a.router.Push("/album/MPREb_ai")
-			tt := ui.NewTester(a.view, 1000, 900)
+			tt := newTester(t, a.view, 1000, 900)
 			tt.Frame()
 			drain := deferredRunner(a)
 			first, second := "AI Track", "Human Track"
@@ -198,7 +196,7 @@ func TestAIFilterPlaysWhenTheDisclosureRequestFails(t *testing.T) {
 	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: s}})
 	a.settings.ExcludeAIGenerated = true
 	a.router.Push("/album/MPREb_ai")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	s.mode = "server"
 	if err := tt.Click("Human Track"); err != nil {
@@ -225,7 +223,7 @@ func TestAIFilterBoundsOnlyNewRecommendationBatches(t *testing.T) {
 			a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: music}})
 			a.settings.ExcludeAIGenerated, a.settings.AutoPlay = true, true
 			a.router.Push("/album/MPREb_ai_run")
-			tt := ui.NewTester(a.view, 1000, 900)
+			tt := newTester(t, a.view, 1000, 900)
 			tt.Frame()
 			if err := tt.Click("ai-one"); err != nil {
 				t.Fatal(err)
@@ -265,7 +263,7 @@ func TestAIFilterScansTheQueuePastFourMarkedSongs(t *testing.T) {
 			a.settings.ExcludeAIGenerated = true
 			a.repeat = test.repeat
 			a.router.Push("/album/MPREb_ai_run")
-			tt := ui.NewTester(a.view, 1000, 900)
+			tt := newTester(t, a.view, 1000, 900)
 			tt.Frame()
 			if err := tt.Click("ai-one"); err != nil {
 				t.Fatal(err)
@@ -299,7 +297,7 @@ func TestExcludingAIGeneratedSongsSkipsThemBeforeAudio(t *testing.T) {
 			a, r := playbackApp(t)
 			a.settings.ExcludeAIGenerated = test.exclude
 			a.router.Push("/album/MPREb_ai")
-			tt := ui.NewTester(a.view, 1000, 700)
+			tt := newTester(t, a.view, 1000, 700)
 			tt.Frame()
 
 			if err := tt.Click("AI Track"); err != nil {

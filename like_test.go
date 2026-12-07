@@ -43,7 +43,7 @@ func TestLikingATrackFromItsMenu(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	openTrackMenu(t, tt, "Album Track One")
@@ -82,7 +82,7 @@ func TestDislikeFromTrackMenu(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	openTrackMenu(t, tt, "Album Track One")
 	if err := tt.Click("Dislike"); err != nil {
@@ -131,7 +131,7 @@ func TestAutoSkipDislikedFromPlaylist(t *testing.T) {
 	a.account.session = signedInApp(t).account.session
 	a.settings.AutoSkipDisliked = true
 	a.router.Push("/playlist/VLPL_songs")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	openTrackMenu(t, tt, "Meteorite")
 	if err := tt.Click("Dislike"); err != nil {
@@ -155,7 +155,7 @@ func TestSignedOutHasNoLike(t *testing.T) {
 	resetFakes()
 	a, _ := playbackApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	openTrackMenu(t, tt, "Album Track One")
 	if tt.HasText("Like") || tt.HasText("Add to playlist") == false {
@@ -188,7 +188,7 @@ func TestThePlayerHeartShowsWhatYouTubeSaid(t *testing.T) {
 	a.settings.AutoPlay = true
 	a.account.session = signedInApp(t).account.session
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 800)
+	tt := newTester(t, a.view, 1000, 800)
 	tt.Frame()
 	if err := tt.Click("Album Track One"); err != nil {
 		t.Fatal(err)
@@ -220,7 +220,7 @@ func TestARejectedLikeIsTakenBack(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.account.session = signedInApp(t).account.session
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 800)
+	tt := newTester(t, a.view, 1000, 800)
 	tt.Frame()
 	if err := tt.Click("Album Track One"); err != nil {
 		t.Fatal(err)
@@ -270,7 +270,7 @@ func TestDislikingTheCurrentSongSkipsToTheNext(t *testing.T) {
 	a.account.session = signedInApp(t).account.session
 	q := tracks("a", "b", "c")
 	a.play(q[0], q)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	a.toggleRating(q[2], youtube.Disliked)

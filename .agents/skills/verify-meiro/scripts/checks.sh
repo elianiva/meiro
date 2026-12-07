@@ -4,19 +4,20 @@
 #
 #   checks.sh [STEP...]
 #
-# Steps: test (race tests, which also cover the plain tests), lint, format,
-# build (host compile), gazelle. With no steps it runs: test lint format.
+# Steps: test (race tests, which also cover the plain tests), lint, vet (mygo
+# vet), format, build (host compile), gazelle. With no steps it runs: test lint
+# vet format.
 set -uo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root" || exit 2
 
 steps=("$@")
-[ "${#steps[@]}" -gt 0 ] || steps=(test lint format)
+[ "${#steps[@]}" -gt 0 ] || steps=(test lint vet format)
 for step in "${steps[@]}"; do
 	case $step in
-	test | lint | format | build | gazelle) ;;
+	test | lint | vet | format | build | gazelle) ;;
 	*)
-		echo "usage: checks.sh [test|lint|format|build|gazelle]..." >&2
+		echo "usage: checks.sh [test|lint|vet|format|build|gazelle]..." >&2
 		exit 2
 		;;
 	esac
@@ -55,6 +56,7 @@ if command -v bazel >/dev/null 2>&1; then
 		case $step in
 		test) run 'bazel test --config=race //...' bazel test --config=race //... ;;
 		lint) run 'bazel run //:lint' bazel run //:lint ;;
+		vet) run 'go tool mygo vet' go tool mygo vet ;;
 		format) run 'bazel run //:format-check' bazel run //:format-check ;;
 		build) run 'bazel build //...' bazel build //... ;;
 		gazelle) run 'bazel run //:gazelle' bazel run //:gazelle ;;
@@ -66,6 +68,7 @@ else
 		case $step in
 		test) run 'go test ./... -count=1' go test ./... -count=1 ;;
 		lint) run 'go vet ./...' go vet ./... ;;
+		vet) run 'go tool mygo vet' go tool mygo vet ;;
 		build) run 'go build ./...' go build ./... ;;
 		esac
 	done

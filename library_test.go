@@ -19,7 +19,7 @@ func TestSavingAnAlbumToTheLibraryAndTakingItOut(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	if !tt.HasText("Save to library") || tt.HasText("Remove from library") {
@@ -66,7 +66,7 @@ func TestARejectedSaveIsTakenBack(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	var held []func()
@@ -106,7 +106,7 @@ func TestSignedOutHasNoLibraryButtons(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if tt.HasText("Save to library") || tt.HasText("Remove from library") {
 		t.Fatalf("a signed-out album page offers the library: %q", tt.Texts())
@@ -121,7 +121,7 @@ func TestTakingAPlaylistOutOfTheLibraryFromItsCard(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
 	a.router.Push("/library")
-	tt := ui.NewTester(a.view, 1180, 850)
+	tt := newTester(t, a.view, 1180, 850)
 	tt.Frame()
 	card, ok := tt.Find("Hype")
 	if !ok {
@@ -169,7 +169,7 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 			t.Cleanup(resetFakes)
 			a := signedInApp(t)
 			a.router.Push("/playlist/VLPLhype")
-			tt := ui.NewTester(a.view, 1000, 850)
+			tt := newTester(t, a.view, 1000, 850)
 			tt.Frame()
 			if len(a.page.playable) != 0 {
 				t.Fatal("the playlist should start empty")

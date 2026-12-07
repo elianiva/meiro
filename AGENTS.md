@@ -10,6 +10,7 @@ change works, use `.agents/skills/verify-meiro/`.
 bazel test //...                 # every test
 bazel test --config=race //...   # the same tests under the race detector, as CI runs them
 bazel run //:lint
+go tool mygo vet                 # go vet plus the native UI checks (CI runs it too)
 bazel run //:format-check        # bazel run //:format writes it
 bazel run //:gazelle             # after adding, moving or deleting a Go file
 ```

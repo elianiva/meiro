@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -20,7 +18,7 @@ func TestSubscribingToAnArtistAndUnsubscribing(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
 	a.router.Push("/artist/UCartist")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	if !slices.Contains(tt.Texts(), "Subscribe") || slices.Contains(tt.Texts(), "Subscribed") {
@@ -67,7 +65,7 @@ func TestARejectedSubscriptionIsTakenBack(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := signedInApp(t)
 	a.router.Push("/artist/UCartist")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	var held []func()
@@ -107,7 +105,7 @@ func TestSignedOutHasNoSubscribeButton(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/artist/UCartist")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if slices.Contains(tt.Texts(), "Subscribe") || slices.Contains(tt.Texts(), "Subscribed") || !tt.HasText("Artist Track") {
 		t.Fatalf("a signed-out artist page offers to subscribe, or did not load: %q", tt.Texts())

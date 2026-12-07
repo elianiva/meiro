@@ -4,8 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
 )
@@ -105,7 +103,7 @@ func TestBlockedSongsStayGreyedOnAnAlbumAndPlaybackSkipsThem(t *testing.T) {
 	a, r := playbackApp(t)
 	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
 	a.router.Push("/album/MPREb_blocked")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 
 	for _, title := range []string{"Blocked Song", "Feature Song", "Good Song"} {
@@ -126,7 +124,7 @@ func TestBlockArtistFromASongMenu(t *testing.T) {
 	resetFakes()
 	a, _ := playbackApp(t)
 	a.router.Push("/album/MPREb_blocked")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	openTrackMenu(t, tt, "Good Song")
 	if err := tt.Click("Block artist"); err != nil {
@@ -147,7 +145,7 @@ func TestBlockedArtistsAreListedAndCanBeUnblockedInSettings(t *testing.T) {
 	a := newTestApp(t)
 	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 1400)
+	tt := newTester(t, a.view, 1000, 1400)
 	tt.Frame()
 	if err := tt.Click("Search settings"); err != nil {
 		t.Fatal(err)

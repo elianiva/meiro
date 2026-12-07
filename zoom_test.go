@@ -15,7 +15,7 @@ type contentSize struct{ w, h float32 }
 func sizedWindow(t *testing.T, a *app, w, h float32) (*ui.Tester, func() contentSize) {
 	t.Helper()
 	var size ui.Reader[ui.Size]
-	tt := ui.NewTester(func() {
+	tt := newTester(t, func() {
 		size = ui.Current().Size()
 		a.view()
 	}, w, h)

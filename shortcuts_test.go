@@ -16,7 +16,7 @@ import (
 
 func TestDefaultShortcutsNavigate(t *testing.T) {
 	a := newTestApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	for _, k := range []struct {
 		mods ui.Modifiers
@@ -39,7 +39,7 @@ func TestDefaultShortcutsNavigate(t *testing.T) {
 
 func TestVolumeShortcuts(t *testing.T) {
 	a := newTestApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	a.setVolume(50)
 	tt.Frame()
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyI)
@@ -56,7 +56,7 @@ func TestVolumeShortcuts(t *testing.T) {
 func TestRecordingANewShortcut(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 5400)
+	tt := newTester(t, a.view, 1000, 5400)
 	tt.Frame()
 	label := keymap.Binding{Cmd: true, Key: ui.KeyK}.Label(keymap.OS()) + " / " + keymap.Binding{Cmd: true, Key: ui.KeyF}.Label(keymap.OS())
 	if err := tt.Click(label); err != nil {
@@ -105,7 +105,7 @@ func TestRecordingANewShortcut(t *testing.T) {
 func TestEscapeCancelsRecording(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 5400)
+	tt := newTester(t, a.view, 1000, 5400)
 	tt.Frame()
 	a.startRecording(keymap.Mute)
 	tt.Frame()
@@ -122,7 +122,7 @@ func TestHoldingTheModifierShowsTheKeysOverTheControls(t *testing.T) {
 		a.settings.Shortcuts = map[string]string{"settings": "Cmd+Shift+P", "next": "Cmd+J"}
 		a.keyboard.hintDelay = 0
 		a.current = tracks("a")[0]
-		tt := ui.NewTester(a.view, 1000, 700)
+		tt := newTester(t, a.view, 1000, 700)
 		tt.Frame()
 		for _, hint := range []string{"P", "J"} {
 			if hasTextExactly(tt, hint) {
@@ -172,7 +172,7 @@ func TestKeyboardMenusKeepFocusAndRunActions(t *testing.T) {
 		t.Run(item.title, func(t *testing.T) {
 			a := newTestApp(t)
 			a.router.Push(item.path)
-			tt := ui.NewTester(a.view, 1000, 700)
+			tt := newTester(t, a.view, 1000, 700)
 			tt.Frame()
 			tabTo(t, tt, item.title)
 			tt.Key(0, ui.KeyTab)
@@ -232,7 +232,7 @@ func TestKeyboardMenusKeepFocusAndRunActions(t *testing.T) {
 
 func TestKeyboardSuggestionMenuReturnsToTheSearch(t *testing.T) {
 	a := newTestApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Type("yor")
@@ -251,7 +251,7 @@ func TestKeyboardPlayerTabsAndQueue(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.current = tracks("a")[0]
 	a.queue.replace(a.current, tracks("a", "b", "c"), 0, "Keyboard test")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTester(t, a.view, 1280, 800)
 	tt.Frame()
 	tabTo(t, tt, "Up next")
 	tt.Key(0, ui.KeyEnter)
@@ -297,7 +297,7 @@ func TestKeyboardVolumeIsSaved(t *testing.T) {
 	a.current = tracks("a")[0]
 	a.setVolume(37)
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
-	tt := ui.NewTester(a.view, width, 700)
+	tt := newTester(t, a.view, width, 700)
 	tt.Frame()
 	tabTo(t, tt, "Volume")
 	tt.Key(0, ui.KeyLeft)
@@ -314,7 +314,7 @@ func TestKeyboardVolumeIsSaved(t *testing.T) {
 func TestKeyboardOpensTheCoverMenu(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	tabTo(t, tt, "More options for Deep Focus")
 	tt.Key(0, ui.KeyEnter)
@@ -326,7 +326,7 @@ func TestKeyboardOpensTheCoverMenu(t *testing.T) {
 func TestSpacePlaysAndPausesAfterAClick(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 4000)
+	tt := newTester(t, a.view, 1000, 4000)
 	tt.Frame()
 	if err := tt.Click("Album Track One"); err != nil {
 		t.Fatal(err)
@@ -401,7 +401,7 @@ func untilPlaying(t *testing.T, a *app, tt *ui.Tester) {
 
 func typeInSearch(t *testing.T, a *app, query string) *ui.Tester {
 	t.Helper()
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click(searchPlaceholder); err != nil {
 		t.Fatal(err)
@@ -600,7 +600,7 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 func TestCommandPaletteRunsActionsAndShowsTheBoundKey(t *testing.T) {
 	a := newTestApp(t)
 	a.settings.Shortcuts = map[string]string{"explore": "Shift+Cmd+Y"}
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)

@@ -134,7 +134,7 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 	a.keyMap()
 
 	var shown m3.Scheme
-	tt := ui.NewTester(func() {
+	tt := newTester(t, func() {
 		a.openTheme(ui.Current(), true)
 		ui.Box().Style(style.Width(10), style.Height(10), style.Background(func() style.Color { shown = a.scheme(); return shown.Primary }))
 	}, 100, 100)
@@ -225,7 +225,7 @@ func TestSettingsFileChangesSwitchTheMacDesktopPlayer(t *testing.T) {
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 	writeSettingsFile(t, a.saver.Path, a.settings)
 	a.settingsSeen, _ = os.ReadFile(a.saver.Path)
-	panel := ui.NewTester(a.notchView, 284, 38)
+	panel := newTester(t, a.notchView, 284, 38)
 	if err := panel.Click("Open notch lyrics"); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestAutoSkipDislikedSettingPersists(t *testing.T) {
 	a := newTestApp(t)
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	if err := tt.Click("Search settings"); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestWavyProgressSettingCanBeTurnedOff(t *testing.T) {
 	a := newTestApp(t)
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if !a.settings.WavyProgress {
 		t.Fatal("the wave should be on by default")
@@ -383,7 +383,7 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 	shown := func(mode string) m3.Scheme {
 		a.settings.Mode = mode
 		var s m3.Scheme
-		tt := ui.NewTester(func() {
+		tt := newTester(t, func() {
 			a.openTheme(ui.Current(), true)
 			ui.Box().Style(style.Width(10), style.Height(10), style.Background(func() style.Color { s = a.scheme(); return s.Primary }))
 		}, 100, 100)
@@ -426,7 +426,7 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 func TestColourSourceSwitchesBetweenFixedArtworkAndMatugen(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if !tt.HasText("Violet") || !tt.HasText("Palette") {
 		t.Fatal("the fixed source did not show the colour and palette pickers")

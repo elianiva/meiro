@@ -499,13 +499,20 @@ type coverState struct {
 }
 
 func (a *app) playerArtwork(st *coverState, url string, pixels int, size, radius float32, overlays ...func()) ui.Element {
-	return a.playerArtworkOf(st, func() string { return url }, pixels, size, radius, overlays...)
+	return a.playerArtworkFollowing(false, st, func() string { return url }, pixels, size, radius, overlays...)
 }
 
 // playerArtworkOf is playerArtwork for a cover that follows url, a function
 // reading topics: the picture changes in the same element, so it fades
 // into the next one rather than being made anew.
 func (a *app) playerArtworkOf(st *coverState, url func() string, pixels int, size, radius float32, overlays ...func()) ui.Element {
+	return a.playerArtworkFollowing(true, st, url, pixels, size, radius, overlays...)
+}
+
+// playerArtworkFollowing is playerArtworkOf where follows says that url reads
+// signals; a url that does not is read once, as a Watch of it would never run
+// again.
+func (a *app) playerArtworkFollowing(follows bool, st *coverState, url func() string, pixels int, size, radius float32, overlays ...func()) ui.Element {
 	sc := m3.Of().Scheme
 	if st.rev == nil {
 		st.rev = ui.NewSignal(0)
@@ -522,10 +529,12 @@ func (a *app) playerArtworkOf(st *coverState, url func() string, pixels int, siz
 		}
 		return nil
 	})
-	ui.Watch(url, func(u, _ string) {
+	apply := func(u, _ string) {
 		if u == "" {
 			st.art, st.forURL = nil, ""
-			st.rev.Set(st.rev.Peek() + 1)
+			if follows { // the cover is not read yet, otherwise
+				st.rev.Set(st.rev.Peek() + 1)
+			}
 			return
 		}
 		if st.forURL == u {
@@ -540,7 +549,12 @@ func (a *app) playerArtworkOf(st *coverState, url func() string, pixels int, siz
 				}
 			})
 		}
-	})
+	}
+	if follows {
+		ui.Watch(url, apply)
+	} else {
+		apply(url(), "")
+	}
 	current := func() *ui.Bitmap {
 		st.rev.Get()
 		if b := bmp.Get(); b != nil {

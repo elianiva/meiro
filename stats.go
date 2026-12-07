@@ -103,12 +103,13 @@ type statsKey struct {
 }
 
 func (a *app) statsPage() {
-	picked := ui.NewSignal(1)
+	initial := 1
 	for i, days := range statsRanges {
 		if a.statsRangeDays == days {
-			picked.Set(i)
+			initial = i
 		}
 	}
+	picked := ui.NewSignal(initial)
 	ui.Watch(picked.Get, func(i, _ int) {
 		if a.statsRangeDays != statsRanges[i] {
 			a.statsRangeDays = statsRanges[i]

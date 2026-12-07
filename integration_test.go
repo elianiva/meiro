@@ -32,7 +32,7 @@ func TestAlbumCoverLoadsFromPlayerMetadata(t *testing.T) {
 	a.thumbs = artwork.New(&http.Client{Transport: redArt{}}, art.loaded)
 	t.Cleanup(a.thumbs.Close)
 	a.router.Push("/playlist/VLPL_album_cover")
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	if err := tt.Click("Linked Track"); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestEveryPageLoadsAndDraws(t *testing.T) {
 		t.Run(page.path, func(t *testing.T) {
 			a := newTestApp(t)
 			a.router.Push(page.path)
-			tt := ui.NewTester(a.view, 1000, 700)
+			tt := newTester(t, a.view, 1000, 700)
 			tt.Frame()
 			for _, want := range page.want {
 				if !tt.HasText(want) {
@@ -161,7 +161,7 @@ func TestEveryPageLoadsAndDraws(t *testing.T) {
 func TestSettingsSearchFiltersSettingsInPlace(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/home")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	account, ok := tt.Find("Account")
 	if !ok {
@@ -286,7 +286,7 @@ func TestHomeShowMoreAppendsContinuationSections(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/home")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	a.page.feed.more = "home-more"
 	a.page.rowsDirty = true
@@ -312,7 +312,7 @@ func TestHomeShowMoreAppendsContinuationSections(t *testing.T) {
 func TestSearchFlow(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/search")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	searches.Store(0)
 
 	if err := tt.Click(searchPlaceholder); err != nil {
@@ -357,7 +357,7 @@ func TestSearchFlow(t *testing.T) {
 func TestRightClickingASuggestionOffersItsMenu(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/search")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	searches.Store(0)
 
 	if err := tt.Click(searchPlaceholder); err != nil {
@@ -420,7 +420,7 @@ func TestRightClickingASuggestionOffersItsMenu(t *testing.T) {
 func TestASongsMenuCopiesItsTitleAndArtist(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/playlist/VLPL_metadata")
-	tt := ui.NewTester(a.view, 1180, 850)
+	tt := newTester(t, a.view, 1180, 850)
 	tt.Frame()
 
 	if err := tt.RightClick("Linked Track"); err != nil {
@@ -491,7 +491,7 @@ func TestASongsMenuCopiesItsTitleAndArtist(t *testing.T) {
 func TestChoosingASuggestionFromAnotherPageShowsTheSearch(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/explore")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	searches.Store(0)
 
 	if err := tt.Click(searchPlaceholder); err != nil {
@@ -524,7 +524,7 @@ func TestChoosingASuggestedSongStartsItsRadio(t *testing.T) {
 			a, _ := playbackApp(t)
 			a.settings.AutoPlay = true
 			a.router.Push(page)
-			tt := ui.NewTester(a.view, 1000, 700)
+			tt := newTester(t, a.view, 1000, 700)
 			if page != "/search" {
 				for i := 0; i < 20 && !tt.HasText("Meteorite"); i++ {
 					tt.Frame()
@@ -594,7 +594,7 @@ func TestChoosingASuggestedSongStartsItsRadio(t *testing.T) {
 func TestSearchEpisodeTopResultPlays(t *testing.T) {
 	a, streams := playbackApp(t)
 	a.router.Push("/search")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click("Search songs, albums, artists, podcasts"); err != nil {
 		t.Fatal(err)
@@ -619,7 +619,7 @@ func TestSearchShowsYouTubesFilters(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/search")
 	a.runSearch("yor", "")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	searches.Store(0)
 	if !tt.HasText("Songs") || !tt.HasText("Albums") || tt.HasText("All") {
 		t.Fatalf("the filters are wrong: %q", tt.Texts())
@@ -648,7 +648,7 @@ func TestSearchLoadsTheNextPageItself(t *testing.T) {
 	a.router.Push("/search")
 	a.runSearch("yor", "")
 	searchesMore.Store(0)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	if searchesMore.Load() == 0 {
 		t.Fatal("the search did not ask for the page after its results")
 	}
@@ -666,7 +666,7 @@ func TestSearchLoadsTheNextPageItself(t *testing.T) {
 func TestRightClickingASearchResultOffersItsMenu(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/search")
-	tt := ui.NewTester(a.view, 1180, 850)
+	tt := newTester(t, a.view, 1180, 850)
 	tt.Frame()
 	if err := tt.Click("Search songs, albums, artists, podcasts"); err != nil {
 		t.Fatal(err)
@@ -718,7 +718,7 @@ func TestRightClickingASearchResultOffersItsMenu(t *testing.T) {
 
 func TestTheHeroMenuOpensAgainAfterItCloses(t *testing.T) {
 	a, _ := playbackApp(t)
-	tt := open(a, "/playlist/VLPL_songs")
+	tt := open(t, a, "/playlist/VLPL_songs")
 	tt.Frame()
 	for round := range 2 {
 		if err := tt.RightClick("More options for Ameiro Playlist"); err != nil {
@@ -736,7 +736,7 @@ func TestTheHeroMenuOpensAgainAfterItCloses(t *testing.T) {
 
 func TestAPlaylistPageCanBeSorted(t *testing.T) {
 	a, _ := playbackApp(t)
-	tt := open(a, "/playlist/VLPL_songs")
+	tt := open(t, a, "/playlist/VLPL_songs")
 	if err := tt.Click("Sort: Original order"); err != nil {
 		t.Fatal(err)
 	}
@@ -842,7 +842,7 @@ func TestAPlaylistShowsItsSuggestionsFiveAtATime(t *testing.T) {
 	resetFakes()
 	a, _ := playbackApp(t)
 	a.router.Push("/playlist/VLPL_songs")
-	tt := ui.NewTester(a.view, 1000, 1200)
+	tt := newTester(t, a.view, 1000, 1200)
 	for i := 0; i < 20 && a.page.feed.similarShown == 0; i++ {
 		tt.Frame()
 	}
@@ -923,7 +923,7 @@ func TestAPlaylistLoadsEveryContinuationBeforeSuggestions(t *testing.T) {
 func TestAPlaylistPageCanBeSearched(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/playlist/VLPL_songs")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	for i := 0; i < 20 && len(a.page.playable) == 0; i++ {
 		tt.Frame()
 	}
@@ -1069,7 +1069,7 @@ func TestAPlaylistPageCanBeSearched(t *testing.T) {
 func TestTheSongsToolbarStaysOnScreen(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/playlist/VLPL_songs")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	for i := 0; i < 20 && len(a.page.playable) == 0; i++ {
 		tt.Frame()
 	}
@@ -1106,7 +1106,7 @@ func TestTheSongsToolbarStaysOnScreen(t *testing.T) {
 
 func TestGlobalSearchKeepsItsPlaceAcrossPages(t *testing.T) {
 	a := newTestApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	a.router.Push("/home")
 	for range 5 {
 		tt.Frame()
@@ -1134,7 +1134,7 @@ func TestGlobalSearchKeepsItsPlaceAcrossPages(t *testing.T) {
 func TestPlaylistHeaderFollowsTheScroll(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/playlist/VLPL_songs")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	for i := 0; i < 20 && len(a.page.playable) == 0; i++ {
 		tt.Frame()
 	}
@@ -1191,7 +1191,7 @@ func TestPlaylistHeaderFollowsTheScroll(t *testing.T) {
 func TestBrowsingFromHomeIntoAnAlbum(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/home")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click("Deep Focus"); err != nil {
 		t.Fatal(err)
@@ -1206,7 +1206,7 @@ func TestAnAlbumCoverFliesFromItsCard(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Transition = ui.PageNone
 	a.router.Push("/home")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	card, ok := tt.Find("Deep Focus")
 	if !ok {
@@ -1255,7 +1255,7 @@ func TestAnAlbumCoverFliesFromItsCard(t *testing.T) {
 func TestHomeLeadsWithSongColumns(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/home")
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	tt.Frame()
 	songs := make([]youtube.MusicItem, 12)
 	for i := range songs {
@@ -1309,7 +1309,7 @@ func TestHomeLeadsWithSongColumns(t *testing.T) {
 func TestSearchSuggestionsReadAsAList(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/home")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click(searchPlaceholder); err != nil {
 		t.Fatal(err)
@@ -1356,7 +1356,7 @@ func TestSettingsPersistAcrossRestarts(t *testing.T) {
 	a := newTestApp(t)
 	a.saver.Path = path
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	if err := tt.Click("Dark"); err != nil {
 		t.Fatal(err)
 	}
@@ -1378,7 +1378,7 @@ func TestMakingAPlaylistFromTheLibrary(t *testing.T) {
 	playlistCreates.Store(0)
 	a := signedInApp(t)
 	a.router.Push("/library")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	if err := tt.Click("New playlist"); err != nil {
@@ -1402,7 +1402,7 @@ func TestMakingAPlaylistFromTheLibrary(t *testing.T) {
 
 func TestAddingASongToAPlaylist(t *testing.T) {
 	a := signedInApp(t)
-	tt := ui.NewTester(a.view, 1180, 850)
+	tt := newTester(t, a.view, 1180, 850)
 	card, ok := tt.Find("Ambient One")
 	if !ok {
 		t.Fatalf("the home page has no song: %q", tt.Texts())
@@ -1436,7 +1436,7 @@ func TestAddingASongAlreadyInAPlaylist(t *testing.T) {
 	t.Cleanup(resetFakes)
 	duplicateWrites.Store(true)
 	a := signedInApp(t)
-	tt := ui.NewTester(a.view, 1180, 850)
+	tt := newTester(t, a.view, 1180, 850)
 	card, ok := tt.Find("Ambient One")
 	if !ok {
 		t.Fatalf("the home page has no song: %q", tt.Texts())
@@ -1541,7 +1541,7 @@ func TestClearHistoryFromSettings(t *testing.T) {
 		t.Fatalf("saved %d plays, want 2", len(got))
 	}
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click("Search settings"); err != nil {
 		t.Fatal(err)
@@ -1611,7 +1611,7 @@ func TestHistoryPageMergesAccountAndLocalPlays(t *testing.T) {
 		{VideoID: "local-week", Title: "Local Week", Artist: "Local Artist", PlayedAt: now.AddDate(0, 0, -3)},
 	}
 	a.router.Push("/history")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 
 	if historyLoads.Load() != 1 {
@@ -1654,7 +1654,7 @@ func TestHistoryPageStaysLocalWhenSignedOut(t *testing.T) {
 	a.history = []history.Entry{
 		{VideoID: "local-today", Title: "Local Today", Artist: "Local Artist", PlayedAt: time.Now()},
 	}
-	tt := open(a, "/history")
+	tt := open(t, a, "/history")
 
 	if historyLoads.Load() != 0 {
 		t.Errorf("a signed-out app asked YouTube for history %d times", historyLoads.Load())
@@ -1667,7 +1667,7 @@ func TestHistoryPageWithoutPlays(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.historyLoaded = true
-	tt := open(a, "/history")
+	tt := open(t, a, "/history")
 
 	mustShow(t, tt, "History", "No listening history yet", "Songs you play in Meiro show up here.")
 	mustNotShow(t, tt, "Today", "Phone Today")
@@ -1682,7 +1682,7 @@ func TestHistoryPageKeepsLocalPlaysWhenYouTubeFails(t *testing.T) {
 	a.history = []history.Entry{
 		{VideoID: "local-today", Title: "Local Today", Artist: "Local Artist", PlayedAt: time.Now()},
 	}
-	tt := open(a, "/history")
+	tt := open(t, a, "/history")
 
 	if historyLoads.Load() != 1 {
 		t.Fatalf("the account history was read %d times, want 1", historyLoads.Load())
@@ -1696,7 +1696,7 @@ func TestHistoryPageOffersRetryWhenOnlyYouTubeFails(t *testing.T) {
 	historyFails.Store(true)
 	a := signedInApp(t)
 	a.historyLoaded = true
-	tt := open(a, "/history")
+	tt := open(t, a, "/history")
 
 	mustShow(t, tt, "Could not load this page", "Could not load your YouTube Music history.", "Retry")
 	historyFails.Store(false)
@@ -1821,7 +1821,7 @@ func TestReportProblemOpensPrefilledIssue(t *testing.T) {
 	var opened []string
 	a.openURL = func(link string) error { opened = append(opened, link); return nil }
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click("Search settings"); err != nil {
 		t.Fatal(err)
@@ -1858,7 +1858,7 @@ func TestSupportCardOpensKoFi(t *testing.T) {
 	var opened []string
 	a.openURL = func(link string) error { opened = append(opened, link); return nil }
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click("Search settings"); err != nil {
 		t.Fatal(err)
@@ -1899,7 +1899,7 @@ func TestRejectedSessionAsksToSignInAgain(t *testing.T) {
 	}
 	a.account.session = &session{client: a.account.newClient(auth), cookie: "SAPISID=stale"}
 	a.router.Push("/library")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	tt.Frame()
 	if a.signedIn() {
@@ -1932,7 +1932,7 @@ func TestFailedBrowserImportOffersPastingTheCookieHeader(t *testing.T) {
 		})
 	}
 	a.openSignIn()
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if tt.HasText("To paste it:") || tt.HasText("Import from a browser") {
 		t.Fatalf("the advanced ways to sign in show before they are asked for: %q", tt.Texts())
@@ -1971,7 +1971,7 @@ func TestSignInDialogScrollsInAShortWindow(t *testing.T) {
 	a.openSignIn()
 	a.account.signIn.advanced = true
 	const height = 480
-	tt := ui.NewTester(a.view, 800, height)
+	tt := newTester(t, a.view, 800, height)
 	tt.Frame()
 
 	panel, ok := tt.Find("dialog-panel")
@@ -2005,7 +2005,7 @@ func TestEscapeClosesTheDialogAndLeavesThePlayer(t *testing.T) {
 	a := newTestApp(t)
 	a.current.VideoID = "vid-3"
 	a.account.signIn.open = true
-	tt := ui.NewTester(a.view, 800, 700)
+	tt := newTester(t, a.view, 800, 700)
 	tt.Frame()
 	a.nowPlaying.open = true
 	tt.Frame()
@@ -2025,7 +2025,7 @@ func TestEscapeClosesTheBrowserMenuBeforeTheDialog(t *testing.T) {
 	}
 	a.openSignIn()
 	a.account.signIn.advanced = true
-	tt := ui.NewTester(a.view, 800, 900)
+	tt := newTester(t, a.view, 800, 900)
 	tt.Frame()
 	if err := tt.Click("Import from a browser"); err != nil {
 		t.Fatal(err)
@@ -2056,7 +2056,7 @@ func TestSignInWithABrowserWindow(t *testing.T) {
 	a.account.window = func(context.Context) (string, error) { return "", cookies.ErrWindowClosed }
 	a.settings.SignInSource = "Fakefox"
 	a.openSignIn()
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if err := tt.Click("Sign in with a browser window"); err != nil {
 		t.Fatal(err)
@@ -2086,7 +2086,7 @@ func TestSignInWindowShowsTheFlatpakOverride(t *testing.T) {
 	a := newTestApp(t)
 	a.account.window = func(context.Context) (string, error) { return "", cookies.ErrNeedsHostAccess }
 	a.openSignIn()
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if err := tt.Click("Sign in with a browser window"); err != nil {
 		t.Fatal(err)
@@ -2116,7 +2116,7 @@ func TestSignInWindowShowsTheFlatpakOverride(t *testing.T) {
 func TestGoingBackRestoresWhereAPageWasScrolled(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 500)
+	tt := newTester(t, a.view, 1000, 500)
 	tt.Frame()
 	tt.Scroll(ui.Point{X: 500, Y: 300}, 0, 1500)
 	tt.Frame()
@@ -2149,7 +2149,7 @@ func holdsPlaylist(a *app, id string) bool {
 func TestDeletingAPlaylistAsksFirst(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
-	tt := open(a, "/library")
+	tt := open(t, a, "/library")
 	mustShow(t, tt, "Hype")
 	if err := tt.RightClick("Hype"); err != nil {
 		t.Fatal(err)
@@ -2204,7 +2204,7 @@ func TestADeclinedPlaylistDeleteKeepsItsQuestion(t *testing.T) {
 	resetFakes()
 	refuseWrites.Store(true)
 	a := signedInApp(t)
-	tt := open(a, "/library")
+	tt := open(t, a, "/library")
 	mustShow(t, tt, "Hype")
 	if err := tt.RightClick("Hype"); err != nil {
 		t.Fatal(err)
@@ -2228,7 +2228,7 @@ func TestADeclinedPlaylistDeleteKeepsItsQuestion(t *testing.T) {
 
 func TestTheCurrentTabPutsThePlayerAway(t *testing.T) {
 	a, _ := playbackApp(t)
-	tt := open(a, "/home")
+	tt := open(t, a, "/home")
 	a.nowPlaying.open, a.nowPlaying.playerShown = true, true
 	tt.Frame()
 	if before, _ := a.route(); before.nav != routeHome {
@@ -2250,7 +2250,7 @@ func TestAPlaylistLoadsSongsFromItsShelfBeforeSuggestions(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/playlist/VLPL_paginated")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	for range 30 {
 		tt.Frame()
 	}
@@ -2269,7 +2269,7 @@ func TestAPlaylistLoadsEveryAppendedContinuation(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/playlist/VLPL_appended")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	for i := 0; i < 100 && len(a.page.playable) < 246; i++ {
 		tt.Frame()
 	}
@@ -2293,7 +2293,7 @@ func TestAPlaylistShowsItsNextPageLoading(t *testing.T) {
 		work()
 	}
 	a.router.Push("/playlist/VLPL_appended")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if pending == nil {
 		t.Fatal("the playlist did not ask for its later pages")
@@ -2347,7 +2347,7 @@ func TestPlayingBeforeThePlaylistLoadsKeepsItsRemainingSongs(t *testing.T) {
 				work()
 			}
 			a.router.Push("/playlist/" + scenario.id)
-			tt := ui.NewTester(a.view, 1000, 700)
+			tt := newTester(t, a.view, 1000, 700)
 			tt.Frame()
 			if len(a.page.playable) != 100 {
 				t.Fatalf("first page has %d songs, want 100", len(a.page.playable))
@@ -2423,7 +2423,7 @@ func TestPlayingAPlaylistCardIncludesEverySong(t *testing.T) {
 			}
 			if onPage {
 				a.router.Push("/playlist/PL_paginated")
-				tt := ui.NewTester(a.view, 1000, 700)
+				tt := newTester(t, a.view, 1000, 700)
 				tt.Frame()
 			}
 			a.playCollection(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist", false)
@@ -2517,7 +2517,7 @@ func TestLatePlaylistSongsJoinTheShuffle(t *testing.T) {
 		work()
 	}
 	a.router.Push("/playlist/VLPL_paginated")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	if err := tt.Click("Shuffle"); err != nil {
 		t.Fatal(err)
 	}
@@ -2553,7 +2553,7 @@ func TestSearchLoadsTheNextPageBeforeTheEndComesIntoView(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/search")
 	a.runSearch("yor", "")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	s := a.pageState()
 	s.more = "search-more"
@@ -2581,7 +2581,7 @@ func TestSearchLoadsTheNextPageBeforeTheEndComesIntoView(t *testing.T) {
 
 func TestSortingAPlaylistGlidesItsRowsToTheirNewPlaces(t *testing.T) {
 	a, _ := playbackApp(t)
-	tt := open(a, "/playlist/VLPL_songs")
+	tt := open(t, a, "/playlist/VLPL_songs")
 	top := func(title string) float32 {
 		r, ok := tt.Find(title)
 		if !ok {

@@ -47,7 +47,7 @@ func TestASongsRowAddsItsTrackToTheQueueFromItsButton(t *testing.T) {
 	a, _ := playbackApp(t)
 	playing := tracks("a")
 	a.play(playing[0], playing)
-	tt := open(a, "/playlist/VLPL_metadata")
+	tt := open(t, a, "/playlist/VLPL_metadata")
 	hoverRow(t, tt, "Linked Track")
 	if err := tt.Click("Add Linked Track to queue"); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestAQueueRowRemovesItsTrackFromTheButton(t *testing.T) {
 	a, _ := playbackApp(t)
 	queue := tracks("a", "b", "c")
 	a.play(queue[0], queue)
-	tt := ui.NewTester(a.view, 1180, 850)
+	tt := newTester(t, a.view, 1180, 850)
 	a.openPlayer(tabQueue, false)
 	a.sync()
 	afterAnimations(tt)
@@ -93,7 +93,7 @@ func TestSwipingASongRowAddsItToTheQueue(t *testing.T) {
 	a, _ := playbackApp(t)
 	playing := tracks("a")
 	a.play(playing[0], playing)
-	tt := open(a, "/playlist/VLPL_metadata")
+	tt := open(t, a, "/playlist/VLPL_metadata")
 	row := hoverRow(t, tt, "Linked Track")
 	swipeRowGesture(t, a, tt, row, 140)
 	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "linked-track"}) {
@@ -109,7 +109,7 @@ func TestSwipingAQueueRowRemovesItFromTheQueue(t *testing.T) {
 		a, _ := playbackApp(t)
 		queue := tracks("a", "b", "c")
 		a.play(queue[0], queue)
-		tt := ui.NewTester(a.view, 1180, 850)
+		tt := newTester(t, a.view, 1180, 850)
 		a.openPlayer(tabQueue, false)
 		a.sync()
 		afterAnimations(tt)
@@ -128,7 +128,7 @@ func TestAShortSwipeLeavesTheQueueAlone(t *testing.T) {
 	a, _ := playbackApp(t)
 	playing := tracks("a")
 	a.play(playing[0], playing)
-	tt := open(a, "/playlist/VLPL_metadata")
+	tt := open(t, a, "/playlist/VLPL_metadata")
 	row := hoverRow(t, tt, "Linked Track")
 	swipeRowGesture(t, a, tt, row, swipeCommit/2)
 	if got := ids(a.queue.items); !slices.Equal(got, []string{"a"}) {
@@ -140,7 +140,7 @@ func TestADragWithoutTheModifierLeavesTheQueueAlone(t *testing.T) {
 	a, _ := playbackApp(t)
 	queue := tracks("a", "b", "c")
 	a.play(queue[0], queue)
-	tt := ui.NewTester(a.view, 1180, 850)
+	tt := newTester(t, a.view, 1180, 850)
 	a.openPlayer(tabQueue, false)
 	a.sync()
 	afterAnimations(tt)
@@ -153,7 +153,7 @@ func TestADragWithoutTheModifierLeavesTheQueueAlone(t *testing.T) {
 
 func TestARowStaysHoveredWhileItsMenuIsOpen(t *testing.T) {
 	a, _ := playbackApp(t)
-	tt := open(a, "/playlist/VLPL_metadata")
+	tt := open(t, a, "/playlist/VLPL_metadata")
 	hoverRow(t, tt, "Linked Track")
 	if err := tt.Click("More options for Linked Track"); err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestARowStaysHoveredWhileItsMenuIsOpen(t *testing.T) {
 
 func TestAMenuNearTheEdgeEndsWhereItsButtonEnds(t *testing.T) {
 	a, _ := playbackApp(t)
-	tt := open(a, "/playlist/VLPL_metadata")
+	tt := open(t, a, "/playlist/VLPL_metadata")
 	hoverRow(t, tt, "Linked Track")
 	button, ok := tt.Find("More options for Linked Track")
 	if !ok {

@@ -26,24 +26,26 @@ var morphs = []morph{{0, 0}, {3, 0.17}, {4, 0.11}, {6, 0.11}, {8, 0.09}, {5, 0.1
 func LoadingIndicator(size float32, contained bool) ui.Element {
 	p := palette()
 	if contained {
-		return loadingIndicator(size, func() style.Color { return p().OnPrimaryContainer }, func() style.Color { return p().PrimaryContainer })
+		return loadingIndicator(size, true, func() style.Color { return p().OnPrimaryContainer }, func() style.Color { return p().PrimaryContainer })
 	}
-	return loadingIndicator(size, func() style.Color { return p().Primary }, nil)
+	return loadingIndicator(size, true, func() style.Color { return p().Primary }, nil)
 }
 
 func LoadingIndicatorIn(size float32, colour style.Color) ui.Element {
-	return loadingIndicator(size, func() style.Color { return colour }, nil)
+	return loadingIndicator(size, false, func() style.Color { return colour }, nil)
 }
 
 // loadingIndicator draws in the color shape gives, over the disc when there
-// is one; both follow the theme.
-func loadingIndicator(size float32, shape, disc func() style.Color) ui.Element {
+// is one; both follow the theme. follows says that shape reads signals.
+func loadingIndicator(size float32, follows bool, shape, disc func() style.Color) ui.Element {
 	contained := disc != nil
 	e := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Label("Loading")
 	if contained {
 		e.Style(style.Radius(Full), style.Background(disc))
 	}
-	ui.Watch(shape, func(_, _ style.Color) { e.Repaint() })
+	if follows {
+		ui.Watch(shape, func(_, _ style.Color) { e.Repaint() })
+	}
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		animatePaint(p)
 		const step = 700 * time.Millisecond

@@ -4,8 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/sentry"
 	"github.com/elianiva/meiro/internal/settings"
 )
@@ -41,7 +39,7 @@ func TestFirstRunAsksBeforeTheInstallPing(t *testing.T) {
 		t.Fatal("the first run does not ask about the install ping")
 	}
 
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	for _, want := range []string{"Send one anonymous ping?", "No thanks", "Just ping", "Send details"} {
 		if !tt.HasText(want) {
@@ -86,7 +84,7 @@ func TestJustPingSendsNoDetails(t *testing.T) {
 	r := &pingRecorder{}
 	a.capture = r.capture
 	a.startPrivacy()
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if err := tt.Click("Just ping"); err != nil {
 		t.Fatal(err)
@@ -110,7 +108,7 @@ func TestDecliningTheInstallPingSendsNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	a.saver.Path = path
 	a.startPrivacy()
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if err := tt.Click("No thanks"); err != nil {
 		t.Fatal(err)
@@ -153,7 +151,7 @@ func TestCrashReportsFollowTheSwitch(t *testing.T) {
 	if got := r.crashes[0]; got.Where != "loading a thing" || got.Message != "boom" {
 		t.Errorf("report = %+v", got)
 	}
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if !tt.HasText("Crash reports are on") || !tt.HasText("to Sentry") {
 		t.Errorf("the crash dialog does not say the report was sent: %q", tt.Texts())
@@ -169,7 +167,7 @@ func TestPrivacyCardControlsBothMessages(t *testing.T) {
 	no := false
 	a.settings.UsagePing = &no
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if err := tt.Click("Search settings"); err != nil {
 		t.Fatal(err)
@@ -218,7 +216,7 @@ func TestABuildWithNoKeysIsSilent(t *testing.T) {
 		t.Fatal("a build that cannot send asked anyway")
 	}
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if tt.HasText("Anonymous ping") || tt.HasText("Crash reports") {
 		t.Errorf("a build that cannot send shows the privacy card: %q", tt.Texts())

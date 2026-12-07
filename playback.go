@@ -296,7 +296,7 @@ func (a *app) selectedQueueIndices() []int {
 		if !ok || index == a.queue.index {
 			continue
 		}
-		if a.nowPlaying.queueSelection.Has(queueRowKey(&a.queue, row)) {
+		if a.nowPlaying.queueSelection.PeekHas(queueRowKey(&a.queue, row)) {
 			indices = append(indices, index)
 		}
 	}
