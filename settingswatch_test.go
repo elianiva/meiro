@@ -234,14 +234,14 @@ func TestSettingsFileChangesSwitchTheMacDesktopPlayer(t *testing.T) {
 	writeSettingsFile(t, a.saver.Path, next)
 	a.checkSettings()
 	panel.Frame()
-	if !a.trayEnabled() || a.notch.expanded || a.notch.transitioning || panel.HasText("Notch panel") {
+	if !a.trayEnabled() || a.notch.expanded.Peek() || a.notch.transitioning.Peek() || panel.HasText("Notch panel") {
 		t.Fatal("editing showNotch did not immediately replace the expanded notch")
 	}
 	next.ShowNotch = true
 	writeSettingsFile(t, a.saver.Path, next)
 	a.checkSettings()
 	panel.Frame()
-	if a.trayEnabled() || !panel.HasText("Open notch lyrics") || a.notch.expanded {
+	if a.trayEnabled() || !panel.HasText("Open notch lyrics") || a.notch.expanded.Peek() {
 		t.Fatal("editing showNotch did not restore the compact notch")
 	}
 	if a.current.Peek().VideoID != "a" || a.player.Playing() || a.settings.NotifyTrack || a.saver.Pending() {

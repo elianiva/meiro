@@ -215,6 +215,7 @@ func newApp() *app {
 		keyboard:       keyboardState{hintDelay: hintDelay},
 	}
 	a.menu = newItemMenu()
+	a.notch = newNotchState()
 	a.crash = ui.NewSignal[*crashState](nil)
 	a.page = newPageData()
 	a.search = newSearchState()

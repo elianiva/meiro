@@ -37,8 +37,6 @@ type topics struct {
 	theme *topic
 	// settings: a.settings (saveSettings touches it) and a.colors.
 	settings *topic
-	// notch: a.notch (cutout, expanded, transitioning), plain fields.
-	notch *topic
 	// lyrics: a.nowPlaying.lyrics, details and related.
 	lyrics *topic
 	// library: likes, subscriptions, blocked artists, the AI filter,
@@ -80,7 +78,7 @@ type topics struct {
 func newTopics() topics {
 	var t topics
 	for _, p := range []**topic{
-		&t.theme, &t.settings, &t.notch, &t.lyrics, &t.library,
+		&t.theme, &t.settings, &t.lyrics, &t.library,
 		&t.downloads, &t.history, &t.search, &t.keyboard, &t.tools, &t.mcp,
 		&t.art, &t.stats, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
 	} {

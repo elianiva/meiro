@@ -28,9 +28,9 @@ const (
 )
 
 type notchState struct {
-	cutout        mygo.Rectangle
-	expanded      bool
-	transitioning bool
+	cutout        *ui.Signal[mygo.Rectangle]
+	expanded      *ui.Signal[bool]
+	transitioning *ui.Signal[bool]
 	staticScroll  *ui.ScrollState
 	scrubbing     bool
 	cover         coverState
@@ -60,6 +60,14 @@ type notchWindow struct {
 	unwatch func()
 }
 
+func newNotchState() notchState {
+	return notchState{
+		cutout:        ui.NewSignal(mygo.Rectangle{}),
+		expanded:      ui.NewSignal(false),
+		transitioning: ui.NewSignal(false),
+	}
+}
+
 func (n *notchState) resetLyrics() {
 	if n.staticScroll != nil {
 		n.staticScroll.ScrollTo(0, 0)
@@ -87,7 +95,6 @@ func (a *app) notchSetting() {
 	ui.Row().Key("notch-setting").Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
 		region(a, "the notch setting's description", func() string {
 			a.t.settings.Get()
-			a.t.notch.Get()
 			description := "Show album art and playback beside the MacBook notch. Turn off to use the menu bar mini player."
 			if !a.settings.ShowNotch {
 				description = "The menu bar mini player is active. Turn on to use the MacBook notch."
@@ -114,31 +121,30 @@ func (a *app) setupNotch() {
 }
 
 func (a *app) setNotchCutout(cutout mygo.Rectangle) {
-	a.notch.cutout = cutout
-	a.touch(a.t.notch)
+	a.notch.cutout.Set(cutout)
 	a.syncDesktop()
 }
 
 func (a *app) notchEnabled() bool {
-	return a.settings.ShowNotch && a.notch.cutout.Width > 0 && a.notch.cutout.Height > 0
+	cutout := a.notch.cutout.Get()
+	return a.settings.ShowNotch && cutout.Width > 0 && cutout.Height > 0
 }
 
 func (n *notchState) bounds() mygo.Rectangle {
-	w, h := n.cutout.Width+2*notchWing, n.cutout.Height+6
-	if n.expanded || n.transitioning {
+	cutout := n.cutout.Peek()
+	w, h := cutout.Width+2*notchWing, cutout.Height+6
+	if n.expanded.Peek() || n.transitioning.Peek() {
 		w = max(w+2*notchOpenTarget, notchLyricsWidth)
 		h += notchLyricsHeight
 	}
-	return mygo.Rectangle{X: n.cutout.X + (n.cutout.Width-w)/2, Y: n.cutout.Y, Width: w, Height: h}
+	return mygo.Rectangle{X: cutout.X + (cutout.Width-w)/2, Y: cutout.Y, Width: w, Height: h}
 }
 
 func (a *app) syncNotch() {
 	d := a.desktop
 	if !a.notchEnabled() || a.current.Peek().VideoID == "" {
-		if a.notch.expanded || a.notch.transitioning {
-			a.touch(a.t.notch)
-		}
-		a.notch.expanded, a.notch.transitioning = false, false
+		a.notch.transitioning.Set(false)
+		a.notch.expanded.Set(false)
 		a.notch.scrubbing = false
 		a.notchArm()
 		if d != nil {
@@ -175,7 +181,7 @@ func (a *app) syncNotch() {
 		d.notch.bounds = bounds
 		w.SetBounds(bounds)
 	}
-	setNotchFocusable(w, a.notch.expanded)
+	setNotchFocusable(w, a.notch.expanded.Peek())
 	w.Invalidate()
 }
 
@@ -193,12 +199,12 @@ func (d *desktop) invalidateNotch() {
 }
 
 func (a *app) setNotchExpanded(open bool) {
-	if a.notch.expanded == open {
+	if a.notch.expanded.Peek() == open {
 		return
 	}
-	a.notch.expanded, a.notch.transitioning = open, true
+	a.notch.transitioning.Set(true)
+	a.notch.expanded.Set(open)
 	a.notch.scrubbing = false
-	a.touch(a.t.notch)
 	if n := &a.notch; n.settle != nil {
 		n.settle.Start()
 	}
@@ -245,12 +251,12 @@ func (a *app) notchView() {
 		return &theme
 	})
 	regionTheme(a, "the notch", n.theme.Get, func() notchKey {
-		a.t.notch.Get()
 		a.t.settings.Get()
-		return notchKey{a.current.Get().VideoID != "" && a.notchEnabled(), n.cutout.Width, n.cutout.Height}
+		cutout := n.cutout.Get()
+		return notchKey{a.current.Get().VideoID != "" && a.notchEnabled(), cutout.Width, cutout.Height}
 	}, a.notchPanel)
 	ui.Shortcut(0, ui.KeyEscape, a.on(func() {
-		if n.expanded {
+		if n.expanded.Peek() {
 			a.setNotchExpanded(false)
 		}
 	}))
@@ -268,8 +274,8 @@ func (a *app) notchPanel(k notchKey) {
 	headerHeight := float32(k.h + 6)
 	compactWidth := float32(k.w + 2*notchWing)
 	fullWidth := max(compactWidth+2*notchOpenTarget, float32(notchLyricsWidth))
-	open := derive(func() bool { return n.expanded }, a.t.notch)
-	shown := derive(func() bool { return n.expanded || n.transitioning }, a.t.notch)
+	open := ui.NewMemo(n.expanded.Get)
+	shown := ui.NewMemo(func() bool { return n.expanded.Get() || n.transitioning.Get() })
 
 	// The animations differ by direction, so the target is set with the
 	// animation of the direction.
@@ -291,10 +297,10 @@ func (a *app) notchPanel(k notchKey) {
 		}
 		return 0
 	}
-	sizeA, fadeA, headerA := motion(n.expanded)
-	size := ui.NewAnimated(target(n.expanded), sizeA)
-	fade := ui.NewAnimated(target(n.expanded), fadeA)
-	headerFade := ui.NewAnimated(target(n.expanded), headerA)
+	sizeA, fadeA, headerA := motion(n.expanded.Peek())
+	size := ui.NewAnimated(target(n.expanded.Peek()), sizeA)
+	fade := ui.NewAnimated(target(n.expanded.Peek()), fadeA)
+	headerFade := ui.NewAnimated(target(n.expanded.Peek()), headerA)
 	ui.Watch(open.Get, func(o, _ bool) {
 		sizeA, fadeA, headerA := motion(o)
 		size.Animate(target(o), sizeA)
@@ -305,20 +311,19 @@ func (a *app) notchPanel(k notchKey) {
 	// The opening or closing ends, frame by frame, once every animation
 	// rests.
 	n.settle = ui.OnFrame(func(ui.Frame) bool {
-		if !n.transitioning {
+		if !n.transitioning.Peek() {
 			return false
 		}
 		if !size.Settled() || !fade.Settled() || !headerFade.Settled() {
 			return true
 		}
-		n.transitioning = false
-		a.touch(a.t.notch)
+		n.transitioning.Set(false)
 		a.syncNotch()
 		a.notchArm()
 		a.sync()
 		return false
 	})
-	if !n.transitioning {
+	if !n.transitioning.Peek() {
 		n.settle.Stop()
 	}
 
@@ -368,7 +373,7 @@ func (a *app) notchPanel(k notchKey) {
 				}
 				return "Open notch lyrics"
 			}
-			toggle := a.on(func() { a.setNotchExpanded(!n.expanded) })
+			toggle := a.on(func() { a.setNotchExpanded(!n.expanded.Peek()) })
 			cover := ui.ButtonBase().Key("notch-cover").Style(s.Width(notchWing), s.Height(headerHeight), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 			a.trackInteraction(cover, nil)
 			cover.OnClick(toggle)
@@ -517,7 +522,9 @@ func (a *app) notchArm() {
 		n.cancelCollapse()
 		n.cancelCollapse = nil
 	}
-	idle := func() bool { return n.expanded && !n.transitioning && !n.hover && !n.scrubbing && !n.interacting() }
+	idle := func() bool {
+		return n.expanded.Peek() && !n.transitioning.Peek() && !n.hover && !n.scrubbing && !n.interacting()
+	}
 	if n.ctx == nil || !idle() {
 		return
 	}

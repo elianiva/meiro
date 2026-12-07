@@ -99,7 +99,7 @@ func (a *app) setMiniShown(open bool) {
 }
 
 func (a *app) loadPanel() {
-	if a.notch.expanded {
+	if a.notch.expanded.Peek() {
 		a.loadLyrics()
 	}
 	if !a.nowPlaying.open.Peek() && !a.nowPlaying.miniOpen.Peek() {

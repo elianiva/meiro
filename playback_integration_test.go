@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/artwork"
@@ -1884,7 +1885,7 @@ func TestPlayerMetadataLinksStayInMainAppAndDisappearWithTheTrack(t *testing.T) 
 	if !hasLink(tt, "Go to album: Deep Focus") || !hasLink(tt, "Go to artist: Aurora Vale") {
 		t.Fatal("main player has no metadata links")
 	}
-	a.notch.cutout.Width, a.notch.cutout.Height = 180, 32
+	a.notch.cutout.Set(mygo.Rectangle{Width: 180, Height: 32})
 	a.settings.ShowNotch = true
 	notch := newTester(t, a.notchView, 284, 38)
 	if err := notch.Click("Open notch lyrics"); err != nil {
