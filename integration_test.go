@@ -505,7 +505,7 @@ func TestChoosingASuggestionFromAnotherPageShowsTheSearch(t *testing.T) {
 	if err := tt.Click("Yorushika songs"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	answerSearch(t, a, tt)
 	if r, _ := a.route(); r.id != routeSearch {
 		t.Fatalf("choosing a suggestion left the app on %q", a.path())
 	}
@@ -601,7 +601,7 @@ func TestSearchEpisodeTopResultPlays(t *testing.T) {
 	}
 	tt.Type("play episode result")
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	answerSearch(t, a, tt)
 	if !tt.HasText("Find Me feat.Hina from miolly") || !tt.HasText("Play") {
 		t.Fatalf("the episode result offers no play action: %q", tt.Texts())
 	}
@@ -620,6 +620,7 @@ func TestSearchShowsYouTubesFilters(t *testing.T) {
 	a.router.Push("/search")
 	a.runSearch("yor", "")
 	tt := newTester(t, a.view, 1000, 700)
+	answerSearch(t, a, tt)
 	searches.Store(0)
 	if !tt.HasText("Songs") || !tt.HasText("Albums") || tt.HasText("All") {
 		t.Fatalf("the filters are wrong: %q", tt.Texts())
@@ -628,6 +629,7 @@ func TestSearchShowsYouTubesFilters(t *testing.T) {
 	if err := tt.Click("Songs"); err != nil {
 		t.Fatal(err)
 	}
+	answerSearch(t, a, tt)
 	if searches.Load() != 1 || !strings.Contains(searchBody(), "EgWKAQIIAWoSEAUQAxAJ") {
 		t.Fatalf("the filter did not search with its parameters: %q", searchBody())
 	}
@@ -638,6 +640,7 @@ func TestSearchShowsYouTubesFilters(t *testing.T) {
 	if err := tt.Click("Clear filters"); err != nil {
 		t.Fatal(err)
 	}
+	answerSearch(t, a, tt)
 	if !tt.HasText("Search Result Song") || a.search.params != "" || searches.Load() != 2 {
 		t.Fatalf("clearing the filter did not search again: %q", tt.Texts())
 	}
@@ -649,6 +652,13 @@ func TestSearchLoadsTheNextPageItself(t *testing.T) {
 	a.runSearch("yor", "")
 	searchesMore.Store(0)
 	tt := newTester(t, a.view, 1000, 700)
+	answerSearch(t, a, tt)
+	// The page is made again with the results in hand, as it is when
+	// the user comes back to a search.
+	a.router.Push("/explore")
+	tt.Frame()
+	a.router.Push("/search")
+	tt.Frame()
 	if searchesMore.Load() == 0 {
 		t.Fatal("the search did not ask for the page after its results")
 	}
@@ -673,7 +683,7 @@ func TestRightClickingASearchResultOffersItsMenu(t *testing.T) {
 	}
 	tt.Type("yor mixed")
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	answerSearch(t, a, tt)
 	for _, want := range []string{"Mixed Album", "Row Album", "Row Artist", "Row Playlist", "Row Song"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the search did not show %q: %q", want, tt.Texts())
@@ -2554,6 +2564,7 @@ func TestSearchLoadsTheNextPageBeforeTheEndComesIntoView(t *testing.T) {
 	a.router.Push("/search")
 	a.runSearch("yor", "")
 	tt := newTester(t, a.view, 1000, 700)
+	answerSearch(t, a, tt)
 	tt.Frame()
 	s := a.pageState()
 	s.more = "search-more"

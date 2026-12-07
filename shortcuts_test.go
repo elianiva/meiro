@@ -347,7 +347,7 @@ func TestSpacePlaysAndPausesAfterAClick(t *testing.T) {
 	tt.Frame()
 	repeated := a.repeat
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	answerSearch(t, a, tt)
 	if a.repeat == repeated {
 		t.Fatal("Enter no longer presses the control the click focused")
 	}
@@ -459,7 +459,7 @@ func TestArrowKeysChooseASearchSuggestion(t *testing.T) {
 				t.Fatalf("the arrows moved the focus, edited the text or searched: field %q, %d searches", a.search.query.Peek(), searches.Load())
 			}
 			tt.Key(0, ui.KeyEnter)
-			tt.Frame()
+			answerSearch(t, a, tt)
 			switch {
 			case tc.search != "":
 				wantSearched(t, a, tc.search)
@@ -506,7 +506,7 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 			t.Fatalf("the new answer is missing: %q", tt.Texts())
 		}
 		tt.Key(0, ui.KeyEnter)
-		tt.Frame()
+		answerSearch(t, a, tt)
 		wantSearched(t, a, "yoru")
 	})
 	t.Run("home and end still move the caret", func(t *testing.T) {
@@ -522,7 +522,7 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 			t.Fatalf("the field reads %q, want %q", a.search.query.Peek(), "xyoyr")
 		}
 		tt.Key(0, ui.KeyEnter)
-		tt.Frame()
+		answerSearch(t, a, tt)
 		wantSearched(t, a, "xyoyr")
 	})
 	t.Run("modified arrows leave the highlight", func(t *testing.T) {
@@ -535,7 +535,7 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 			tt.Key(mods, ui.KeyDown)
 		}
 		tt.Key(0, ui.KeyEnter)
-		tt.Frame()
+		answerSearch(t, a, tt)
 		wantSearched(t, a, "yor")
 	})
 	t.Run("the arrows act only in the field", func(t *testing.T) {
@@ -552,7 +552,7 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 			t.Fatal("Shift+Tab did not return to the field")
 		}
 		tt.Key(0, ui.KeyEnter)
-		tt.Frame()
+		answerSearch(t, a, tt)
 		wantSearched(t, a, "yor")
 	})
 	t.Run("a click still chooses what it is on", func(t *testing.T) {
@@ -563,7 +563,7 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 		if err := tt.Click("Yorushika songs"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
+		answerSearch(t, a, tt)
 		wantSearched(t, a, "Yorushika songs")
 	})
 	t.Run("a hidden item is skipped", func(t *testing.T) {
@@ -590,7 +590,7 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 			t.Fatalf("the arrows changed the field to %q", a.search.query.Peek())
 		}
 		tt.Key(0, ui.KeyEnter)
-		tt.Frame()
+		answerSearch(t, a, tt)
 		if a.search.submitted != "yor" {
 			t.Fatalf("Enter searched %q, want the text typed", a.search.submitted)
 		}
@@ -617,7 +617,7 @@ func TestCommandPaletteRunsActionsAndShowsTheBoundKey(t *testing.T) {
 		t.Fatalf("the search did not narrow to Explore with its own key: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	answerSearch(t, a, tt)
 	if a.palette.Open.Peek() || a.router.Path() != "/explore" {
 		t.Fatalf("Enter did not run Explore: open=%v path=%s", a.palette.Open.Peek(), a.router.Path())
 	}

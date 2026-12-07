@@ -1174,3 +1174,21 @@ func answerSuggestions(t testing.TB, a *app, tt *ui.Tester) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// answerSearch runs frames until the search asked for has landed, as
+// answerSuggestions does for the suggestions.
+func answerSearch(t testing.TB, a *app, tt *ui.Tester) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		tt.Frame()
+		if a.search.ask.Peek().query == "" || !a.search.loading {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the search was never answered")
+		}
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
+	}
+}

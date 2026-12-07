@@ -78,7 +78,7 @@ func search(t *testing.T, a *app, tt *ui.Tester, query string) {
 	}
 	tt.Type(query)
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	answerSearch(t, a, tt)
 }
 
 func mustShow(t *testing.T, tt *ui.Tester, texts ...string) {
@@ -185,7 +185,7 @@ func TestRetryRecoversAndClearsTheMessage(t *testing.T) {
 		if err := tt.Click("Retry"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
+		answerSearch(t, a, tt)
 		mustShow(t, tt, "Yorushika")
 		mustNotShow(t, tt, "Retry", "You are offline")
 	})

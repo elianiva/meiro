@@ -34,7 +34,10 @@ type searchState struct {
 	params    string
 	filters   []youtube.SearchFilter
 	top       youtube.MusicItem
-	load      task
+	// ask is the search being run: the query and options, and a count so
+	// that running the same search again fetches again. An empty query
+	// asks for nothing.
+	ask *ui.Signal[searchAsk]
 	// suggestions are what the field's popup shows; suggestOpen is the
 	// popup's open signal, and highlight the row the arrow keys are on
 	// (highlightTypedText is none). Touch a.t.search as the suggestions
@@ -51,7 +54,7 @@ type searchState struct {
 }
 
 func newSearchState() searchState {
-	return searchState{query: ui.NewSignal(""), suggestAsk: ui.NewSignal(suggestAsk{}), suggestOpen: ui.NewSignal(false), highlight: ui.NewSignal(highlightTypedText)}
+	return searchState{query: ui.NewSignal(""), ask: ui.NewSignal(searchAsk{}), suggestAsk: ui.NewSignal(suggestAsk{}), suggestOpen: ui.NewSignal(false), highlight: ui.NewSignal(highlightTypedText)}
 }
 
 func (a *app) runSearch(query, params string) {
@@ -59,8 +62,8 @@ func (a *app) runSearch(query, params string) {
 	a.cancelSuggestions()
 	a.pageMore.stop()
 	st := &a.search
-	st.load.stop()
 	if query == "" {
+		st.cancelSearch()
 		st.query.Set("")
 		st.submitted, st.params, st.pageState = "", "", pageState{}
 		st.filters, st.top = nil, youtube.MusicItem{}
@@ -74,19 +77,55 @@ func (a *app) runSearch(query, params string) {
 	st.pageState = pageState{loading: true}
 	a.page.rowsDirty = true
 	a.page.scroll.ScrollTo(0, 0)
-	client := a.client()
-	startTask(a, &st.load, searchTimeout, func(ctx context.Context) (*youtube.SearchResult, error) {
-		return client.Search(ctx, query, youtube.SearchOptions{Params: params})
-	}, func(result *youtube.SearchResult, err error) {
-		a.page.rowsDirty = true
-		st.loading = false
-		if err != nil {
-			st.err, st.offline = failure(err)
+	st.ask.Set(searchAsk{query: query, params: params, seq: st.ask.Peek().seq + 1, client: a.client()})
+}
+
+func (st *searchState) cancelSearch() {
+	if ask := st.ask.Peek(); ask.query != "" {
+		st.ask.Set(searchAsk{seq: ask.seq + 1})
+	}
+}
+
+type searchAsk struct {
+	query, params string
+	seq           int
+	client        *youtube.Client
+}
+
+type searched struct {
+	ask    searchAsk
+	result *youtube.SearchResult
+	err    error
+}
+
+// watchSearch runs the search asked for and shows what it found. A new ask
+// cancels the search in flight. The error is part of the answer, for the
+// page to show with its retry.
+func (a *app) watchSearch() {
+	st := &a.search
+	asked := ui.NewAsync(st.ask.Get, func(ctx context.Context, ask searchAsk) (searched, error) {
+		if ask.query == "" {
+			return searched{ask: ask}, nil
+		}
+		ctx, cancel := context.WithTimeout(ctx, searchTimeout)
+		defer cancel()
+		result, err := ask.client.Search(ctx, ask.query, youtube.SearchOptions{Params: ask.params})
+		return searched{ask: ask, result: result, err: err}, nil
+	})
+	ui.WatchFunc(asked.Get, func(v, _ searched) {
+		if v.ask.query == "" || v.ask != st.ask.Peek() {
 			return
 		}
-		st.items, st.more = result.Items, result.ContinuationToken
-		st.filters, st.top = result.Filters, result.TopResult
-	})
+		a.page.rowsDirty = true
+		st.loading = false
+		if v.err != nil {
+			st.err, st.offline = failure(v.err)
+		} else {
+			st.items, st.more = v.result.Items, v.result.ContinuationToken
+			st.filters, st.top = v.result.Filters, v.result.TopResult
+		}
+		a.sync()
+	}, nil)
 }
 
 func (a *app) runSearchFrom(query string) {
