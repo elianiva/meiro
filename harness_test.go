@@ -1155,3 +1155,22 @@ func newTester(t testing.TB, view func(), width, height float32) *ui.Tester {
 	})
 	return tt
 }
+
+// answerSuggestions runs frames until the suggestions asked for by the last
+// typing have landed: the fetch runs on a goroutine of its own, and its
+// result is posted to the next frame.
+func answerSuggestions(t testing.TB, a *app, tt *ui.Tester) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		tt.Frame()
+		if ask := a.search.suggestAsk.Peek(); ask.query == "" || a.search.suggestAnswered == ask {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the suggestions were never answered")
+		}
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
+	}
+}

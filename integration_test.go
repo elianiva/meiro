@@ -319,7 +319,7 @@ func TestSearchFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("yor")
-	tt.Frame()
+	answerSuggestions(t, a, tt)
 	if !tt.HasText("Yorushika songs") {
 		t.Fatalf("suggestions are missing: %q", tt.Texts())
 	}
@@ -344,7 +344,7 @@ func TestSearchFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("yor")
-	tt.Frame()
+	answerSuggestions(t, a, tt)
 	if err := tt.Click("16M monthly audience"); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestRightClickingASuggestionOffersItsMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("yor")
-	tt.Frame()
+	answerSuggestions(t, a, tt)
 	if !tt.HasText("Suggested Song") || !tt.HasText("16M monthly audience") {
 		t.Fatalf("the items the query matches are missing: %q", tt.Texts())
 	}
@@ -498,7 +498,7 @@ func TestChoosingASuggestionFromAnotherPageShowsTheSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("yor")
-	tt.Frame()
+	answerSuggestions(t, a, tt)
 	if !tt.HasText("Yorushika songs") {
 		t.Fatalf("suggestions are missing: %q", tt.Texts())
 	}
@@ -542,7 +542,7 @@ func TestChoosingASuggestedSongStartsItsRadio(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Type("pick")
-			tt.Frame()
+			answerSuggestions(t, a, tt)
 			if !tt.HasText("Pick One") || !tt.HasText("Pick Two") {
 				t.Fatalf("the suggested songs are missing: %q", tt.Texts())
 			}
@@ -575,7 +575,7 @@ func TestChoosingASuggestedSongStartsItsRadio(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Type(" again")
-			tt.Frame()
+			answerSuggestions(t, a, tt)
 			if err := tt.RightClick("Pick One"); err != nil {
 				t.Fatal(err)
 			}
@@ -1315,7 +1315,7 @@ func TestSearchSuggestionsReadAsAList(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("yor")
-	tt.Frame()
+	answerSuggestions(t, a, tt)
 
 	field, ok := tt.AccessNamed(searchPlaceholder)
 	if !ok || field.AutoComplete != ui.AutoCompleteList {

@@ -49,6 +49,7 @@ func (a *app) view() {
 	a.seen = a.watch()
 	a.watchWindow(c)
 	a.watchHints()
+	a.watchSuggestions()
 
 	bar := c.TitleBar()
 	shell := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))

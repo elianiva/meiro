@@ -40,13 +40,18 @@ type searchState struct {
 	// (highlightTypedText is none). Touch a.t.search as the suggestions
 	// change.
 	suggestions youtube.SearchSuggestions
-	suggest     task
-	suggestOpen *ui.Signal[bool]
-	highlight   *ui.Signal[int]
+	// suggestAsk is what the suggestions are fetched for: the query typed,
+	// and a count so that asking again for the same text fetches again.
+	// An empty query asks for nothing.
+	suggestAsk *ui.Signal[suggestAsk]
+	// suggestAnswered is the ask the suggestions shown answer.
+	suggestAnswered suggestAsk
+	suggestOpen     *ui.Signal[bool]
+	highlight       *ui.Signal[int]
 }
 
 func newSearchState() searchState {
-	return searchState{query: ui.NewSignal(""), suggestOpen: ui.NewSignal(false), highlight: ui.NewSignal(highlightTypedText)}
+	return searchState{query: ui.NewSignal(""), suggestAsk: ui.NewSignal(suggestAsk{}), suggestOpen: ui.NewSignal(false), highlight: ui.NewSignal(highlightTypedText)}
 }
 
 func (a *app) runSearch(query, params string) {
@@ -101,24 +106,56 @@ func (a *app) suggestSearches(query string) {
 		return
 	}
 	a.search.suggestOpen.Set(true)
-	client := a.client()
-	startTask(a, &a.search.suggest, suggestDelay+suggestTimeout, func(ctx context.Context) (*youtube.SearchSuggestions, error) {
+	a.search.suggestAsk.Set(suggestAsk{query: query, seq: a.search.suggestAsk.Peek().seq + 1, client: a.client()})
+}
+
+type suggestAsk struct {
+	query  string
+	seq    int
+	client *youtube.Client
+}
+
+type suggested struct {
+	ask   suggestAsk
+	found youtube.SearchSuggestions
+}
+
+// watchSuggestions fetches the suggestions of the query asked for, after the
+// typing pause, and hands them to the popup. A new ask cancels the fetch in
+// flight, so only the last text typed is answered. A failed fetch leaves the
+// popup empty.
+func (a *app) watchSuggestions() {
+	st := &a.search
+	asked := ui.NewAsync(st.suggestAsk.Get, func(ctx context.Context, ask suggestAsk) (suggested, error) {
+		if ask.query == "" {
+			return suggested{ask: ask}, nil
+		}
+		ctx, cancel := context.WithTimeout(ctx, suggestDelay+suggestTimeout)
+		defer cancel()
 		if err := a.sleep(ctx, suggestDelay); err != nil {
-			return nil, err
+			return suggested{ask: ask}, nil
 		}
-		return client.GetSearchSuggestions(ctx, query)
-	}, func(suggestions *youtube.SearchSuggestions, err error) {
-		if err != nil || suggestions == nil {
-			suggestions = &youtube.SearchSuggestions{}
+		found, err := ask.client.GetSearchSuggestions(ctx, ask.query)
+		if err != nil || found == nil {
+			found = &youtube.SearchSuggestions{}
 		}
-		a.search.suggestions = *suggestions
-		a.search.highlight.Set(highlightTypedText)
-		a.touch(a.t.search)
+		return suggested{ask: ask, found: *found}, nil
 	})
+	ui.WatchFunc(asked.Get, func(v, _ suggested) {
+		if v.ask.query == "" || v.ask != st.suggestAsk.Peek() {
+			return
+		}
+		st.suggestions, st.suggestAnswered = v.found, v.ask
+		st.highlight.Set(highlightTypedText)
+		a.touch(a.t.search)
+		a.sync()
+	}, nil)
 }
 
 func (a *app) cancelSuggestions() {
-	a.search.suggest.stop()
+	if ask := a.search.suggestAsk.Peek(); ask.query != "" {
+		a.search.suggestAsk.Set(suggestAsk{seq: ask.seq + 1})
+	}
 	a.search.suggestions = youtube.SearchSuggestions{}
 	a.search.suggestOpen.Set(false)
 	a.search.highlight.Set(highlightTypedText)

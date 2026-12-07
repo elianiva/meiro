@@ -407,7 +407,7 @@ func typeInSearch(t *testing.T, a *app, query string) *ui.Tester {
 		t.Fatal(err)
 	}
 	tt.Type(query)
-	tt.Frame()
+	answerSuggestions(t, a, tt)
 	return tt
 }
 
@@ -501,7 +501,7 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 		tt := typeInSearch(t, a, "yor")
 		pressKeys(tt, ui.KeyDown, ui.KeyDown)
 		tt.Type("u")
-		tt.Frame()
+		answerSuggestions(t, a, tt)
 		if !tt.HasText("Yorushika songs") {
 			t.Fatalf("the new answer is missing: %q", tt.Texts())
 		}
