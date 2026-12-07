@@ -16,15 +16,23 @@ go_library(
     ],
     importpath = "github.com/elianiva/meiro/m3",
     visibility = ["//visibility:public"],
-    deps = ["@com_github_egoist_mygo//ui"],
+    deps = [
+        "@com_github_egoist_mygo//style",
+        "@com_github_egoist_mygo//ui",
+    ],
 )
 
 go_test(
     name = "m3_test",
     srcs = [
+        "components_test.go",
         "dialog_test.go",
         "slider_test.go",
+        "theme_test.go",
     ],
     embed = [":m3"],
-    deps = ["@com_github_egoist_mygo//ui"],
+    deps = [
+        "@com_github_egoist_mygo//style",
+        "@com_github_egoist_mygo//ui",
+    ],
 )

@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,24 +23,27 @@ type morph struct {
 
 var morphs = []morph{{0, 0}, {3, 0.17}, {4, 0.11}, {6, 0.11}, {8, 0.09}, {5, 0.14}}
 
-func LoadingIndicator(c *ui.Context, size float32, contained bool) ui.Element {
-	sc := Of(c).Scheme
+func LoadingIndicator(size float32, contained bool) ui.Element {
+	p := palette()
 	if contained {
-		return loadingIndicator(c, size, sc.OnPrimaryContainer, sc.PrimaryContainer)
+		return loadingIndicator(size, func() style.Color { return p().OnPrimaryContainer }, func() style.Color { return p().PrimaryContainer })
 	}
-	return loadingIndicator(c, size, sc.Primary, ui.Transparent)
+	return loadingIndicator(size, func() style.Color { return p().Primary }, nil)
 }
 
-func LoadingIndicatorIn(c *ui.Context, size float32, colour ui.Color) ui.Element {
-	return loadingIndicator(c, size, colour, ui.Transparent)
+func LoadingIndicatorIn(size float32, colour style.Color) ui.Element {
+	return loadingIndicator(size, func() style.Color { return colour }, nil)
 }
 
-func loadingIndicator(c *ui.Context, size float32, shape, disc ui.Color) ui.Element {
-	contained := disc.A != 0
-	e := ui.Box(c).Size(size, size).Shrink(0).Label("Loading")
+// loadingIndicator draws in the color shape gives, over the disc when there
+// is one; both follow the theme.
+func loadingIndicator(size float32, shape, disc func() style.Color) ui.Element {
+	contained := disc != nil
+	e := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Label("Loading")
 	if contained {
-		e.Radius(Full).Background(disc)
+		e.Style(style.Radius(Full), style.Background(disc))
 	}
+	ui.Watch(shape, func(_, _ style.Color) { e.Repaint() })
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		animatePaint(p)
 		const step = 700 * time.Millisecond
@@ -74,13 +78,14 @@ func loadingIndicator(c *ui.Context, size float32, shape, disc ui.Color) ui.Elem
 			}
 		}
 		path.Close()
-		p.FillPath(&path, shape)
+		p.FillPath(&path, ui.Untrack(shape))
 	})
 	return e
 }
 
-func Equalizer(c *ui.Context, size float32, playing bool, color ui.Color) ui.Element {
-	e := ui.Box(c).Size(size, size).Shrink(0)
+func Equalizer(size float32, playing bool, color style.Color) ui.Element {
+	c := ui.Current()
+	e := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
 	still := c.Preferences().ReduceMotion
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		if playing && !still {

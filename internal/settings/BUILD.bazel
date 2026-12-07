@@ -9,7 +9,7 @@ go_library(
         "//internal/audio",
         "//internal/fsutil",
         "//m3",
-        "@com_github_egoist_mygo//ui",
+        "@com_github_egoist_mygo//style",
     ],
 )
 

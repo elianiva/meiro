@@ -400,6 +400,7 @@ func (a *app) offerPremium() {
 		}
 		a.settings.PremiumOffered = true
 		a.saveSettings()
-		a.notice, a.noticePremium = "YouTube Premium found. Play audio as your account for higher bitrate?", true
+		a.noticePremium = true
+		a.say("YouTube Premium found. Play audio as your account for higher bitrate?")
 	})
 }

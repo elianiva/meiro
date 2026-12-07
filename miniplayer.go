@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/m3"
@@ -21,53 +22,60 @@ const (
 	miniVolumeSliderMax = miniWidth - 2*miniPadding - 2*(miniIconButtonSide+miniGap)
 )
 
-func (a *app) miniPlayer(c *ui.Context) {
-	a.beginArtFrame()
-	a.followArtwork()
-	m3.Provide(c, a.resolveTheme(c))
-	sc := m3.Of(c).Scheme
-	surface := sc.SurfaceContainer
-	if c.Vibrancy() {
-		surface = ui.Transparent
+func (a *app) miniPlayer() {
+	c := ui.Current()
+	a.openTheme(c, false)
+	vibrancy := c.Vibrancy()
+	surface := func() s.Color {
+		if vibrancy.Get() {
+			return s.Transparent
+		}
+		return a.scheme().SurfaceContainer
 	}
-	col := ui.Column(c.Key("mini")).Fill().Padding(miniPadding).Gap(miniGap).Background(surface)
+	col := ui.Column().Key("mini").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(miniPadding), s.Gap(miniGap), s.Background(surface))
 	if runtime.GOOS != "darwin" {
-		c.Root().Background(ui.Transparent)
-		col.Radius(m3.ExtraLarge)
+		c.Root().Style(s.Background(s.Transparent))
+		col.Style(s.Radius(m3.ExtraLarge))
 	}
 	col.Children(func() {
-		ui.Column(c.Key("mini-content")).Grow(1).MinHeight(0).Gap(8).Children(func() {
-			ui.Row(c.Key("mini-player")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-				a.playerArtwork(&a.miniCover, c, a.current.Thumbnail, playerArt, miniArt, m3.Large, func() {
-					if a.current.IsVideo() {
-						m3.VideoBadge(c, miniArt)
+		ui.Column().Key("mini-content").Style(s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
+			ui.Row().Key("mini-player").Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				region(a, "the mini player cover", func() coverKey {
+					a.t.playback.Get()
+					return coverKey{a.current.Thumbnail, a.current.IsVideo()}
+				}, func(k coverKey) {
+					a.playerArtwork(&a.miniCover, k.thumb, playerArt, miniArt, m3.Large, func() {
+						if k.video {
+							m3.VideoBadge(miniArt)
+						}
+					})
+				})
+				region(a, "the mini player title", func() bool { a.t.playback.Get(); return a.current.VideoID == "" }, func(empty bool) {
+					sc := m3.Of().Scheme
+					if empty {
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							m3.EmphasizedText(m3.TitleMedium, "Nothing playing").Style(s.TextColor(sc.OnSurface))
+							m3.Text(m3.BodySmall, "Pick something in Meiro").Style(s.TextColor(sc.OnSurfaceVariant))
+						})
+					} else {
+						a.trackLine(m3.TitleSmall, m3.BodySmall, false).Style(s.Grow(1))
 					}
 				})
-				if a.current.VideoID == "" {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						m3.EmphasizedText(c, m3.TitleMedium, "Nothing playing").TextColor(sc.OnSurface)
-						m3.Text(c, m3.BodySmall, "Pick something in Meiro").TextColor(sc.OnSurfaceVariant)
-					})
-				} else {
-					a.trackLine(c, m3.TitleSmall, m3.BodySmall, false).Grow(1)
-				}
 			})
-			a.scrubber(c)
-			a.transport(c, 48, 4)
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-				a.volumeControl(c, miniVolumeSliderMax)
-				a.speedButton(c, "mini-speed")
+			a.scrubber()
+			a.transport(48, 4)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				a.volumeControl(miniVolumeSliderMax)
+				a.speedButton("mini-speed")
 			})
-			a.sidePanel(c, false, true)
+			a.sidePanel(false, true)
 		})
-		ui.Row(c).Gap(8).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-			if m3.Button(c, m3.ButtonSpec{Label: "Open Meiro", Kind: m3.Tonal, Size: m3.Compact32, Key: "mini-open"}).Clicked() {
+		ui.Row().Style(s.Gap(8), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+			m3.Button(m3.ButtonSpec{Label: "Open Meiro", Kind: m3.Tonal, Size: m3.Compact32, Key: "mini-open", OnClick: func() {
 				a.desktop.closeMini()
 				a.desktop.bringToFront()
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Quit", Kind: m3.TextOnly, Size: m3.Compact32, Key: "mini-quit"}).Clicked() {
-				mygo.App.Quit()
-			}
+			}})
+			m3.Button(m3.ButtonSpec{Label: "Quit", Kind: m3.TextOnly, Size: m3.Compact32, Key: "mini-quit", OnClick: mygo.App.Quit})
 		})
 	})
 }
@@ -76,7 +84,7 @@ type mini struct {
 	win atomic.Pointer[mygo.Window]
 }
 
-func (d *desktop) showMini(view func(*ui.Context), shown func(bool)) {
+func (d *desktop) showMini(view func(), shown func(bool)) {
 	if d == nil || d.tray == nil {
 		return
 	}

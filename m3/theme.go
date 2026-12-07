@@ -2,7 +2,9 @@ package m3
 
 import (
 	"sync"
+	"sync/atomic"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,14 +29,14 @@ func (m Mode) String() string {
 func Modes() []Mode { return []Mode{System, Light, Dark} }
 
 type Config struct {
-	Seed   ui.Color
+	Seed   style.Color
 	Style  Style
 	Mode   Mode
 	Font   string
 	Colors *Colors
 }
 
-var DefaultSeed = ui.Hex("#6750a4")
+var DefaultSeed = style.Hex("#6750a4")
 
 type Theme struct {
 	Config
@@ -48,7 +50,7 @@ type Theme struct {
 }
 
 func New(cfg Config, systemDark bool) *Theme {
-	if cfg.Seed == (ui.Color{}) {
+	if cfg.Seed == (style.Color{}) {
 		cfg.Seed = DefaultSeed
 	}
 	dark := systemDark
@@ -66,27 +68,87 @@ func New(cfg Config, systemDark bool) *Theme {
 	return &Theme{Config: cfg, Dark: dark, Palettes: p, Scheme: scheme}
 }
 
+var baseline = sync.OnceValue(func() *Theme { return New(Config{}, false) })
+
+// active is where the elements made now take their colors from: the theme
+// each window follows. An element holds the source it was made under and
+// reads its colors through it in bindings, so a change of the theme (or a
+// glide from one to another) updates it in place, with nothing remade.
 var (
 	activeMu sync.RWMutex
-	active   = map[ui.Services]*Theme{}
-	baseline = sync.OnceValue(func() *Theme { return New(Config{}, false) })
+	active   = map[*ui.Context]func() *Theme{}
 )
 
-func Provide(c *ui.Context, th *Theme) {
+// window is the context of the window being made or handled, nil outside.
+func window() (c *ui.Context) {
+	defer func() { _ = recover() }()
+	return ui.Current()
+}
+
+func provide(get func() *Theme) {
 	activeMu.Lock()
-	active[c.Services()] = th
+	active[window()] = get
 	activeMu.Unlock()
+}
+
+// Provide makes th the theme of the elements made from now on in this
+// window, and gives the window its colors.
+func Provide(th *Theme) {
+	provide(func() *Theme { return th })
+	c := ui.Current()
 	c.SetTheme(th.UI(c.Theme()))
 }
 
-func Of(c *ui.Context) *Theme {
+// ProvideLive makes the theme that get returns the theme of the elements
+// made from now on in this window. get is read in bindings (a memo's Get),
+// so the elements follow it. The caller gives the window its colors
+// (Theme.UI).
+func ProvideLive(get func() *Theme) { provide(get) }
+
+// source is the theme the element being made follows: a tracked read.
+func source() func() *Theme {
 	activeMu.RLock()
-	t := active[c.Services()]
+	g := active[window()]
 	activeMu.RUnlock()
-	if t != nil {
-		return t
+	if g != nil {
+		return g
 	}
-	return baseline()
+	return baseline
+}
+
+// pal is the colors of the theme an element follows; a read inside a
+// binding follows the theme.
+type pal func() *Scheme
+
+func palette() pal {
+	th := source()
+	return func() *Scheme { return &th().Scheme }
+}
+
+// peek is the scheme now, for paint callbacks, which follow nothing.
+func (p pal) peek() *Scheme { return ui.Untrack(p) }
+
+// repaintOnTheme repaints e when the theme changes.
+func repaintOnTheme(e ui.Element, p pal) {
+	ui.Watch(func() Scheme { return *p() }, func(_, _ Scheme) { e.Repaint() })
+}
+
+var baked atomic.Int64
+
+// Baked counts how often Of was called: code that takes colors from Of
+// holds them from the moment it runs, so what it makes must be made anew
+// when the theme changes. Regions use it to tell.
+func Baked() int64 { return baked.Load() }
+
+// SetBaked sets the count back, for a region that measured its own build.
+func SetBaked(n int64) { baked.Store(n) }
+
+// Of is the theme now, for code that takes its colors once as it builds.
+// What it makes holds those colors: prefer the colors of the elements of
+// this package, which follow the theme.
+func Of() *Theme {
+	baked.Add(1)
+	return ui.Untrack(source())
 }
 
 func (t *Theme) UI(base *ui.Theme) *ui.Theme {
@@ -143,26 +205,41 @@ const (
 	Full            float32 = 9999
 )
 
-func Elevation(c *ui.Context, e ui.Element, level int) ui.Element {
-	t := Of(c)
+// shadowAt is the shadow of an elevation in theme t, a constant.
+func shadowAt(t *Theme, level int) style.Attr {
 	k := float32(1)
 	if t.Dark {
 		k = 1.6
 	}
 	shadow := t.Scheme.Shadow
 	switch level {
-	case 1:
-		e.Shadow(0, 1, 2, 0, shadow.Alpha(0.30*k))
-	case 2:
-		e.Shadow(0, 1, 2, 0, shadow.Alpha(0.30*k))
+	case 1, 2:
+		return style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: shadow.Alpha(0.30 * k)})
 	case 3:
-		e.Shadow(0, 1, 3, 0, shadow.Alpha(0.30*k))
+		return style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: shadow.Alpha(0.30 * k)})
 	case 4:
-		e.Shadow(0, 2, 3, 0, shadow.Alpha(0.30*k))
+		return style.Shadow(style.BoxShadow{Y: 2, Blur: 3, Color: shadow.Alpha(0.30 * k)})
 	case 5:
-		e.Shadow(0, 4, 4, 0, shadow.Alpha(0.30*k))
+		return style.Shadow(style.BoxShadow{Y: 4, Blur: 4, Color: shadow.Alpha(0.30 * k)})
 	}
-	return e
+	return style.Attr{}
+}
+
+func shadowFor(th func() *Theme, level int) style.Attr {
+	if level < 1 || level > 5 {
+		return style.Attr{}
+	}
+	return style.Dynamic(func() style.Attr { return shadowAt(th(), level) })
+}
+
+func shadowOf(level int) style.Attr { return shadowFor(source(), level) }
+
+// ElevationOf is the shadow of an elevation, for a binding: it follows the
+// theme.
+func ElevationOf(level int) style.Attr { return shadowAt(source()(), level) }
+
+func Elevation(e ui.Element, level int) ui.Element {
+	return e.Style(shadowOf(level))
 }
 
 type Role struct {
@@ -196,21 +273,26 @@ func (r Role) Style(e ui.Element, emphasized bool) ui.Element {
 	if emphasized {
 		w = r.Emphasis
 	}
-	return e.FontSize(r.Size).FixedLineHeight(r.Line).FontWeight(w).LetterSpacing(r.Tracking)
+	return e.Style(style.FontSize(r.Size), style.FixedLineHeight(r.Line), style.FontWeight(style.Weight(w)), style.LetterSpacing(r.Tracking))
 }
 
-func Text(c *ui.Context, r Role, s string) ui.Element {
-	return r.Style(ui.Text(c, s), false).TextColor(Of(c).Scheme.OnSurface)
+func Text(r Role, s string) ui.Element {
+	return r.Style(ui.Text(s), false).Style(style.TextColor(onSurface()))
 }
 
-func EmphasizedText(c *ui.Context, r Role, s string) ui.Element {
-	return r.Style(ui.Text(c, s), true).TextColor(Of(c).Scheme.OnSurface)
+func EmphasizedText(r Role, s string) ui.Element {
+	return r.Style(ui.Text(s), true).Style(style.TextColor(onSurface()))
 }
 
-func RichText(c *ui.Context, r Role, spans ...ui.Span) ui.Element {
-	return r.Style(ui.RichText(c, spans...), false).TextColor(Of(c).Scheme.OnSurface)
+func RichText(r Role, spans ...ui.Span) ui.Element {
+	return r.Style(ui.Spans(spans), false).Style(style.TextColor(onSurface()))
 }
 
-func EmphasizedRichText(c *ui.Context, r Role, spans ...ui.Span) ui.Element {
-	return r.Style(ui.RichText(c, spans...), true).TextColor(Of(c).Scheme.OnSurface)
+func EmphasizedRichText(r Role, spans ...ui.Span) ui.Element {
+	return r.Style(ui.Spans(spans), true).Style(style.TextColor(onSurface()))
+}
+
+func onSurface() func() style.Color {
+	p := palette()
+	return func() style.Color { return p().OnSurface }
 }

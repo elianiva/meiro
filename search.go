@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/m3"
@@ -25,48 +27,60 @@ const (
 
 type searchState struct {
 	pageState
-	query       string
-	submitted   string
-	params      string
-	filters     []youtube.SearchFilter
-	top         youtube.MusicItem
-	load        task
+	// query is the search field's text. It lives on the app, so the text
+	// survives the top bar being made again.
+	query     *ui.Signal[string]
+	submitted string
+	params    string
+	filters   []youtube.SearchFilter
+	top       youtube.MusicItem
+	load      task
+	// suggestions are what the field's popup shows; suggestOpen is the
+	// popup's open signal, and highlight the row the arrow keys are on
+	// (highlightTypedText is none). Touch a.t.search as the suggestions
+	// change.
 	suggestions youtube.SearchSuggestions
 	suggest     task
-	suggestOpen bool
-	highlight   int
+	suggestOpen *ui.Signal[bool]
+	highlight   *ui.Signal[int]
+}
+
+func newSearchState() searchState {
+	return searchState{query: ui.NewSignal(""), suggestOpen: ui.NewSignal(false), highlight: ui.NewSignal(highlightTypedText)}
 }
 
 func (a *app) runSearch(query, params string) {
 	query = strings.TrimSpace(query)
 	a.cancelSuggestions()
 	a.pageMore.stop()
-	s := &a.search
-	s.load.stop()
+	st := &a.search
+	st.load.stop()
 	if query == "" {
-		s.query, s.submitted, s.params, s.pageState = "", "", "", pageState{}
-		s.filters, s.top = nil, youtube.MusicItem{}
+		st.query.Set("")
+		st.submitted, st.params, st.pageState = "", "", pageState{}
+		st.filters, st.top = nil, youtube.MusicItem{}
 		a.page.rowsDirty = true
 		return
 	}
-	s.query, s.submitted, s.params = query, query, params
+	st.query.Set(query)
+	st.submitted, st.params = query, params
 	a.settings.Remember(query)
 	a.saveSettings()
-	s.pageState = pageState{loading: true}
+	st.pageState = pageState{loading: true}
 	a.page.rowsDirty = true
-	a.list.ScrollTo(0, ui.Start)
+	a.page.scroll.ScrollTo(0, 0)
 	client := a.client()
-	startTask(a, &s.load, searchTimeout, func(ctx context.Context) (*youtube.SearchResult, error) {
+	startTask(a, &st.load, searchTimeout, func(ctx context.Context) (*youtube.SearchResult, error) {
 		return client.Search(ctx, query, youtube.SearchOptions{Params: params})
 	}, func(result *youtube.SearchResult, err error) {
 		a.page.rowsDirty = true
-		s.loading = false
+		st.loading = false
 		if err != nil {
-			s.err, s.offline = failure(err)
+			st.err, st.offline = failure(err)
 			return
 		}
-		s.items, s.more = result.Items, result.ContinuationToken
-		s.filters, s.top = result.Filters, result.TopResult
+		st.items, st.more = result.Items, result.ContinuationToken
+		st.filters, st.top = result.Filters, result.TopResult
 	})
 }
 
@@ -86,7 +100,7 @@ func (a *app) suggestSearches(query string) {
 	if query == "" {
 		return
 	}
-	a.search.suggestOpen = true
+	a.search.suggestOpen.Set(true)
 	client := a.client()
 	startTask(a, &a.search.suggest, suggestDelay+suggestTimeout, func(ctx context.Context) (*youtube.SearchSuggestions, error) {
 		if err := a.sleep(ctx, suggestDelay); err != nil {
@@ -97,27 +111,32 @@ func (a *app) suggestSearches(query string) {
 		if err != nil || suggestions == nil {
 			suggestions = &youtube.SearchSuggestions{}
 		}
-		a.search.suggestions, a.search.highlight = *suggestions, highlightTypedText
+		a.search.suggestions = *suggestions
+		a.search.highlight.Set(highlightTypedText)
+		a.touch(a.t.search)
 	})
 }
 
 func (a *app) cancelSuggestions() {
 	a.search.suggest.stop()
 	a.search.suggestions = youtube.SearchSuggestions{}
-	a.search.suggestOpen = false
-	a.search.highlight = highlightTypedText
+	a.search.suggestOpen.Set(false)
+	a.search.highlight.Set(highlightTypedText)
+	a.touch(a.t.search)
 }
 
+// shownSuggestions are the rows the popup shows now. Read it in a handler or
+// a region's build, not in a binding.
 func (a *app) shownSuggestions() (queries []string, items []youtube.MusicItem) {
-	s := &a.search
-	if !s.suggestOpen || strings.TrimSpace(s.query) == "" {
+	st := &a.search
+	if !st.suggestOpen.Peek() || strings.TrimSpace(st.query.Peek()) == "" {
 		return nil, nil
 	}
-	queries = s.suggestions.Queries
+	queries = st.suggestions.Queries
 	if len(queries) > suggestQueries {
 		queries = queries[:suggestQueries]
 	}
-	items = a.visibleItems(s.suggestions.Items)
+	items = a.visibleItems(st.suggestions.Items)
 	if len(items) > suggestItems {
 		items = items[:suggestItems]
 	}
@@ -125,14 +144,17 @@ func (a *app) shownSuggestions() (queries []string, items []youtube.MusicItem) {
 }
 
 func (a *app) highlightSuggestion(step, n int) {
-	h := a.search.highlight
+	h := a.search.highlight.Peek()
 	if h < 0 || h > n {
 		h = 0
 	}
-	a.search.highlight = (h + step + n + 1) % (n + 1)
+	a.search.highlight.Set((h + step + n + 1) % (n + 1))
 }
 
 func (a *app) chooseSuggestion(index int, queries []string, items []youtube.MusicItem) {
+	if index < 0 || index >= len(queries)+len(items) {
+		return
+	}
 	if index < len(queries) {
 		a.runSearchFrom(queries[index])
 		return
@@ -145,141 +167,154 @@ func suggestionKey(position int) string {
 	return "suggestion-item-" + strconv.Itoa(position)
 }
 
-func searchTint(c *ui.Context) ui.Color {
-	sc := m3.Of(c).Scheme
+func searchTint() s.Color {
+	sc := m3.Of().Scheme
 	return sc.PrimaryContainer.Mix(sc.Surface, 0.72)
 }
 
-func (a *app) searchBar(c *ui.Context) (bar, field ui.Element) {
-	trailingPadding := float32(0)
-	if a.keyboard.hints {
-		trailingPadding = 40
-	}
-	result, bar, field := m3.SearchBar(c, m3.SearchSpec{
-		Value:           &a.search.query,
-		Placeholder:     searchPlaceholder,
-		Key:             "search",
-		Focus:           &a.searchField,
-		Height:          48,
-		MaxWidth:        520,
-		Container:       searchTint(c),
-		TrailingPadding: trailingPadding,
+// searchBar makes the field of the top bar. Its text is a.search.query, so
+// it survives the bar being made again.
+func (a *app) searchBar() (bar, field ui.Element) {
+	st := &a.search
+	bar, field = m3.SearchBar(m3.SearchSpec{
+		Value:        st.query,
+		Placeholder:  searchPlaceholder,
+		Key:          "search",
+		Focus:        &a.searchField,
+		Height:       48,
+		MaxWidth:     520,
+		Container:    searchTint(),
+		AutoComplete: ui.AutoCompleteList,
+		OnSubmit: a.on(func() {
+			queries, items := a.shownSuggestions()
+			if h := st.highlight.Peek(); h > highlightTypedText && h <= len(queries)+len(items) {
+				a.chooseSuggestion(h-1, queries, items)
+				return
+			}
+			a.runSearchFrom(st.query.Peek())
+		}),
+		OnChange: a.on(func() { a.suggestSearches(st.query.Peek()) }),
+		OnClear:  a.on(a.cancelSuggestions),
 	})
-	field.AutoComplete(ui.AutoCompleteList)
-	queries, items := a.shownSuggestions()
-	n := len(queries) + len(items)
-	if a.search.highlight > n {
-		a.search.highlight = highlightTypedText
-	}
-	if n > 0 {
-		a.searchField.OnShortcut(c, 0, ui.KeyDown, func() { a.highlightSuggestion(1, n) })
-		a.searchField.OnShortcut(c, 0, ui.KeyUp, func() { a.highlightSuggestion(-1, n) })
-	}
-	switch {
-	case result.Submitted && a.search.highlight > highlightTypedText:
-		a.chooseSuggestion(a.search.highlight-1, queries, items)
-	case result.Submitted:
-		a.runSearchFrom(a.search.query)
-	case result.Cleared:
-		a.search.query = ""
-		a.cancelSuggestions()
-	case result.Changed:
-		a.suggestSearches(a.search.query)
-	}
+	field.Style(s.PaddingRight(func() float64 {
+		if a.hints.Get() {
+			return 40
+		}
+		return 0
+	}))
+	field.OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Mods != 0 || (ev.Key != ui.KeyDown && ev.Key != ui.KeyUp) {
+			return false
+		}
+		queries, items := a.shownSuggestions()
+		n := len(queries) + len(items)
+		if n == 0 {
+			return false
+		}
+		step := 1
+		if ev.Key == ui.KeyUp {
+			step = -1
+		}
+		a.highlightSuggestion(step, n)
+		return true
+	})
 	return bar, field
 }
 
-func (a *app) searchSuggestions(c *ui.Context, bar, field ui.Element) {
-	s := &a.search
-	queries, items := a.shownSuggestions()
-	if len(queries) == 0 && len(items) == 0 {
-		s.highlight = highlightTypedText
-		return
-	}
-	width := bar.Bounds().W
-	if width < 320 {
-		width = 320
-	}
-	n := len(queries) + len(items)
-	ui.PopoverBase(c, bar, &s.suggestOpen, func(panel ui.Element) {
-		sc := m3.Of(c).Scheme
-		panel.Key("search-suggestions").Width(width).Padding(8).Gap(2).Radius(m3.Large).Margin(8, 0, 0, 0).
-			Background(sc.SurfaceContainerHigh).TextColor(sc.OnSurface).Role(ui.RoleListBox).Label("Search suggestions")
-		m3.Elevation(c, panel, 3)
-		panel.Children(func() {
-			for i, query := range queries {
-				row, chosen := a.suggestionRow(c, query, i+1, n, s.highlight == i+1)
-				if s.highlight == i+1 {
-					field.ActiveDescendant(row)
-				}
-				if chosen {
-					a.chooseSuggestion(i, queries, items)
-				}
-			}
-			if len(queries) > 0 && len(items) > 0 {
-				ui.Box(c).Height(1).FillWidth().Margin(8, 8).Background(sc.OutlineVariant).AccessHidden(true)
-			}
-			for i, item := range items {
-				slot := len(queries) + i + 1
-				row, chosen := a.suggestionItem(c, item, i, slot, n, s.highlight == slot)
-				if s.highlight == slot {
-					field.ActiveDescendant(row)
-				}
-				if chosen {
-					a.chooseSuggestion(slot-1, queries, items)
-				}
-			}
-		})
-	})
+type suggestKey struct {
+	rev  uint64
+	open bool
 }
 
-func (a *app) suggestionRow(c *ui.Context, query string, slot, total int, highlighted bool) (ui.Element, bool) {
-	sc := m3.Of(c).Scheme
-	row := ui.ButtonBase(c.Key("suggestion-" + query))
-	row.Height(m3.MinTarget).PaddingX(12).Gap(12).AlignItems(ui.Center).Radius(m3.Medium).
-		Cursor(ui.CursorPointer).Label(query).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).
-		Background(m3.StateFill(ui.Transparent, sc.OnSurface, row.Hovered(), row.Pressed(), highlighted || row.FocusVisible()))
-	row.Children(func() {
-		ui.Icon(c, m3.IconSearch).FontSize(20).TextColor(sc.OnSurfaceVariant)
-		m3.Text(c, m3.BodyLarge, query).Grow(1).MinWidth(0).SingleLine().TextColor(sc.OnSurface)
-	})
-	return row, row.Clicked()
-}
-
-func (a *app) suggestionItem(c *ui.Context, item youtube.MusicItem, position, slot, total int, highlighted bool) (ui.Element, bool) {
-	sc := m3.Of(c).Scheme
-	key := suggestionKey(position)
-	row := ui.ButtonBase(c.Key(key))
-	row.Height(56).Padding(8, 8).Gap(12).Radius(m3.Medium).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Label(item.Title).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).
-		Background(m3.StateFill(ui.Transparent, sc.OnSurface, row.Hovered(), row.Pressed(), highlighted || row.FocusVisible()))
-	var menuAnchor ui.Element
-	hasAnchor := false
-	row.Children(func() {
-		a.art(c, item.Thumbnail, 128, 40, artRadius(item, m3.Small))
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			m3.Text(c, m3.BodyLarge, item.Title).SingleLine().TextColor(sc.OnSurface)
-			if item.Subtitle != "" {
-				m3.Text(c, m3.BodySmall, item.Subtitle).SingleLine().TextColor(sc.OnSurfaceVariant)
+// searchSuggestions is the popup under the field: a region made anew as the
+// suggestions arrive, and as the popup closes.
+func (a *app) searchSuggestions(bar, field ui.Element) {
+	st := &a.search
+	region(a, "the search suggestions", func() suggestKey {
+		return suggestKey{a.t.search.Get(), st.suggestOpen.Get()}
+	}, func(suggestKey) {
+		queries, items := a.shownSuggestions()
+		n := len(queries) + len(items)
+		if n == 0 {
+			if st.highlight.Peek() != highlightTypedText {
+				st.highlight.Set(highlightTypedText)
 			}
-		})
-		menuAnchor, hasAnchor = a.menu.pointerAnchor(c, key)
-	})
-	if row.RightClicked() {
-		x, y, _ := row.PointerPosition()
-		a.menu.show(key, true, x, y)
-	}
-	if row.Shortcut(ui.Shift, ui.KeyF10) {
-		a.menu.show(key, false, 0, 0)
-	}
-	if a.menu.owns(key) {
-		anchor := row
-		if hasAnchor {
-			anchor = menuAnchor
+			return
 		}
-		a.cardMenu(c, anchor, key, item, nil)
-	}
-	return row, row.Clicked()
+		width := max(bar.Bounds().W, 320)
+		var rows []ui.Element
+		ui.PopoverBase(bar, st.suggestOpen, func(panel ui.Element) {
+			sc := m3.Of().Scheme
+			panel.Key("search-suggestions").Style(s.Width(width), s.Padding(8), s.Gap(2), s.Radius(m3.Large),
+				s.Background(sc.SurfaceContainerHigh), s.TextColor(sc.OnSurface)).Role(ui.RoleListBox).Label("Search suggestions")
+			m3.Elevation(panel, 3)
+			panel.Children(func() {
+				for i, query := range queries {
+					rows = append(rows, a.suggestionRow(query, i+1, n, a.on(func() { a.chooseSuggestion(i, queries, items) })))
+				}
+				if len(queries) > 0 && len(items) > 0 {
+					ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Margin(8, 8), s.Background(sc.OutlineVariant)).AccessHidden(true)
+				}
+				for i, item := range items {
+					slot := len(queries) + i + 1
+					rows = append(rows, a.suggestionItem(item, i, slot, n, a.on(func() { a.chooseSuggestion(slot-1, queries, items) })))
+				}
+			})
+		}, ui.Placement{Offset: 8})
+		ui.Watch(st.highlight.Get, func(h, _ int) {
+			if h > highlightTypedText && h <= len(rows) {
+				field.ActiveDescendant(rows[h-1])
+			}
+		})
+	})
+}
+
+func (a *app) suggestionRow(query string, slot, total int, choose func()) ui.Element {
+	sc := m3.Of().Scheme
+	highlighted := func() bool { return a.search.highlight.Get() == slot }
+	row := ui.ButtonBase().Key("suggestion-" + query)
+	row.Style(s.Height(m3.MinTarget), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
+		s.Background(func() s.Color {
+			return m3.StateFill(s.Transparent, sc.OnSurface, false, false, highlighted() || row.FocusVisible())
+		}),
+		s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
+		s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+		Label(query).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).OnClick(choose)
+	row.Children(func() {
+		ui.Icon(m3.IconSearch).Style(s.FontSize(20), s.TextColor(sc.OnSurfaceVariant))
+		m3.Text(m3.BodyLarge, query).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextColor(sc.OnSurface))
+	})
+	return row
+}
+
+func (a *app) suggestionItem(item youtube.MusicItem, position, slot, total int, choose func()) ui.Element {
+	sc := m3.Of().Scheme
+	key := suggestionKey(position)
+	highlighted := func() bool { return a.search.highlight.Get() == slot }
+	row := ui.ButtonBase().Key(key)
+	row.Style(s.Height(56), s.Padding(8, 8), s.Gap(12), s.Radius(m3.Medium), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Background(func() s.Color {
+			return m3.StateFill(s.Transparent, sc.OnSurface, false, false, highlighted() || row.FocusVisible())
+		}),
+		s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
+		s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+		Label(item.Title).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).OnClick(choose)
+	row.OnPointer(a.menuPointer(row, key))
+	a.menuShortcut(row, key)
+	row.Children(func() {
+		a.art(item.Thumbnail, 128, 40, artRadius(item, m3.Small))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			m3.Text(m3.BodyLarge, item.Title).Style(s.SingleLine(true), s.TextColor(sc.OnSurface))
+			if item.Subtitle != "" {
+				m3.Text(m3.BodySmall, item.Subtitle).Style(s.SingleLine(true), s.TextColor(sc.OnSurfaceVariant))
+			}
+		})
+		ui.Show(a.menuOpen(key), func() {
+			pointer, has := a.menu.pointerAnchor(key)
+			a.cardMenu(a.menu.anchor(row, pointer, has), key, item, nil)
+		})
+	})
+	return row
 }
 
 func (a *app) openSuggestion(item youtube.MusicItem, key string) {
@@ -291,155 +326,185 @@ func (a *app) openSuggestion(item youtube.MusicItem, key string) {
 	a.activate(item, nil)
 }
 
-func (a *app) searchPage(c *ui.Context) {
-	ui.Column(c).Fill().Children(func() {
-		a.searchFilters(c)
-		if a.search.submitted == "" {
-			a.searchLanding(c)
-			return
-		}
-		a.pageList(c)
-	})
-}
-
-func (a *app) searchFilters(c *ui.Context) {
-	if len(a.search.filters) == 0 {
-		return
-	}
-	ui.Row(c).Gap(8).Wrap().Shrink(0).Padding(4, pageGutter, 12).Children(func() {
-		for _, filter := range a.search.filters {
-			key := "filter-" + filter.Label + filter.Params
-			if filter.Params == "" {
-				if a.search.params == "" {
-					continue
-				}
-				if m3.IconChip(c, m3.IconClose, "Clear filters", key).Clicked() {
-					a.runSearch(a.search.submitted, "")
-				}
-				continue
-			}
-			selected := filter.Params == a.search.params
-			if m3.Chip(c, filter.Label, selected, key).Clicked() && !selected {
-				a.runSearch(a.search.submitted, filter.Params)
-			}
-		}
-	})
-}
-
-func (a *app) searchLanding(c *ui.Context) {
-	sc := m3.Of(c).Scheme
-	if len(a.settings.Recent) == 0 {
-		ui.Column(c).Grow(1).Center().Children(func() {
-			a.message(c, m3.IconSearch, "Find your next favourite",
-				"Search for songs, albums, artists and playlists, then press Enter.", "", nil)
-		})
-		return
-	}
-	ui.Scroll(c).Grow(1).Padding(8, 0, a.clearance()).Children(func() {
-		m3.EmphasizedText(c, m3.TitleMedium, "Recent searches").Padding(8, pageGutter, 8).TextColor(sc.OnSurfaceVariant)
-		for _, query := range a.settings.Recent {
-			row := ui.ButtonBase(c.Key("recent-" + query))
-			row.Height(56).Margin(0, pageGutter-8).Padding(0, 4, 0, 16).Gap(16).AlignItems(ui.Center).Radius(m3.Large).
-				Cursor(ui.CursorPointer).Label(query).
-				Background(m3.StateFill(ui.Transparent, sc.OnSurface, row.Hovered(), row.Pressed(), row.FocusVisible()))
-			removed := false
-			row.Children(func() {
-				ui.Icon(c, m3.IconHistory).FontSize(24).TextColor(sc.OnSurfaceVariant)
-				m3.Text(c, m3.BodyLarge, query).Grow(1).SingleLine().TextColor(sc.OnSurface)
-				if m3.IconButton(c, m3.IconButtonSpec{Icon: m3.IconClose, Label: "Remove " + query, Size: m3.ExtraSmall32, Key: "forget-" + query}).Clicked() {
-					removed = true
-				}
-			})
-			switch {
-			case removed:
-				a.settings.Forget(query)
-				a.saveSettings()
-			case row.Clicked():
-				a.runSearch(query, "")
-			}
-		}
-	})
-}
-
-func (a *app) topResult(c *ui.Context, item youtube.MusicItem) {
-	sc := m3.Of(c).Scheme
-	target := item.Target()
-	key := "top-result"
-	card := ui.ButtonBase(c.Key(key))
-	card.Padding(8).Margin(0, pageGutter-8).Gap(20).Radius(m3.ExtraLarge).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(item.Title).
-		Background(m3.StateFill(ui.Transparent, sc.OnSurface, card.Hovered(), card.Pressed(), card.FocusVisible()))
-	played, shuffled, menuClicked := false, false, false
-	hovered := card.Hovered()
-	var menuButton, menuAnchor ui.Element
-	hasMenu, hasAnchor := false, false
-	card.Children(func() {
-		art := a.art(c, item.Thumbnail, 256, 132, artRadius(item, m3.LargeIncreased), func() {
-			if a.isOpening(key) {
-				ui.Box(c).Size(132, 132).Radius(artRadius(item, m3.LargeIncreased)).Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).
-					Center().Background(sc.Scrim.Alpha(0.45)).Children(func() {
-					m3.LoadingIndicatorIn(c, 28, ui.RGB(255, 255, 255))
-				})
+func (a *app) searchPage() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		a.searchFilters()
+		region(a, "the search results", func() bool {
+			a.t.page.Get()
+			return a.search.submitted == ""
+		}, func(landing bool) {
+			if landing {
+				a.searchLanding()
 				return
 			}
-			if target.Kind != youtube.TargetNone {
-				menuButton = m3.IconButton(c, m3.IconButtonSpec{
-					Icon: m3.IconMore, Label: "More options for " + item.Title, Key: key + "-menu",
-					Container: sc.SurfaceContainerHighest.Alpha(0.85),
-				}).Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(0).Right(0)
-				hasMenu = true
-				if !hovered && !card.FocusWithin() && !a.menu.opened(key+"-menu") {
-					menuButton.Opacity(0).PassThrough()
+			a.pageList()
+		})
+	})
+}
+
+func (a *app) searchFilters() {
+	region(a, "the search filters", func() uint64 { return a.t.page.Get() + a.t.search.Get() }, func(uint64) {
+		st := &a.search
+		if len(st.filters) == 0 {
+			return
+		}
+		ui.Row().Style(s.Gap(8), s.Wrap(true), s.NoShrink(true), s.Padding(4, pageGutter, 12)).Children(func() {
+			for _, filter := range st.filters {
+				key := "filter-" + filter.Label + filter.Params
+				if filter.Params == "" {
+					if st.params == "" {
+						continue
+					}
+					m3.IconChip(m3.IconClose, "Clear filters", key).OnClick(a.on(func() { a.runSearch(st.submitted, "") }))
+					continue
 				}
+				selected := filter.Params == st.params
+				m3.Chip(filter.Label, selected, key).OnClick(a.on(func() {
+					if !selected {
+						a.runSearch(st.submitted, filter.Params)
+					}
+				}))
 			}
 		})
-		if target.Opens() {
-			art.Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: coverMatch{card: key}})
+	})
+}
+
+// searchLanding is what the search page shows before anything is searched:
+// the recent searches, or an invitation.
+func (a *app) searchLanding() {
+	region(a, "the recent searches", func() string {
+		a.t.settings.Get()
+		return strings.Join(a.settings.Recent, "\x00")
+	}, func(string) {
+		sc := m3.Of().Scheme
+		if len(a.settings.Recent) == 0 {
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				a.message(m3.IconSearch, "Find your next favourite",
+					"Search for songs, albums, artists and playlists, then press Enter.", "", nil)
+			})
+			return
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-			m3.EmphasizedText(c, m3.HeadlineSmall, item.Title).MaxLines(2).TextColor(sc.OnSurface)
+		ui.ScrollView().Style(s.Grow(1), s.PaddingTop(8), s.PaddingBottom(a.clearanceFor())).Children(func() {
+			m3.EmphasizedText(m3.TitleMedium, "Recent searches").Style(s.Padding(8, pageGutter, 8), s.TextColor(sc.OnSurfaceVariant))
+			for _, query := range slices.Clone(a.settings.Recent) {
+				removed := false
+				row := ui.ButtonBase().Key("recent-" + query)
+				row.Style(s.Height(56), s.Margin(0, pageGutter-8), s.Padding(0, 4, 0, 16), s.Gap(16), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer),
+					s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface, false, false, row.FocusVisible()) }),
+					s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
+					s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+					Label(query).OnClick(a.on(func() {
+					if removed {
+						removed = false
+						return
+					}
+					a.runSearch(query, "")
+				}))
+				row.Children(func() {
+					ui.Icon(m3.IconHistory).Style(s.FontSize(24), s.TextColor(sc.OnSurfaceVariant))
+					m3.Text(m3.BodyLarge, query).Style(s.Grow(1), s.SingleLine(true), s.TextColor(sc.OnSurface))
+					m3.IconButton(m3.IconButtonSpec{
+						Icon: m3.IconClose, Label: "Remove " + query, Size: m3.ExtraSmall32, Key: "forget-" + query,
+						OnClick: a.on(func() {
+							removed = true
+							a.settings.Forget(query)
+							a.saveSettings()
+						}),
+					})
+				})
+			}
+		})
+	})
+}
+
+func (a *app) topResult(item youtube.MusicItem) {
+	sc := m3.Of().Scheme
+	target := item.Target()
+	key := "top-result"
+	menuKey := key + "-menu"
+	hov := ui.NewSignal(false)
+	opening := derive(func() bool { return a.isOpening(key) }, a.t.page)
+	card := ui.ButtonBase().Key(key)
+	card.OnHover(func(in bool) { hov.Set(in) })
+	card.Style(s.Padding(8), s.Margin(0, pageGutter-8), s.Gap(20), s.Radius(m3.ExtraLarge), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface, false, false, card.FocusVisible()) }),
+		s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
+		s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+		Label(item.Title).OnClick(a.on(func() {
+		a.rememberCover(key, item)
+		a.activate(item, a.page.playable)
+		a.touch(a.t.page)
+	}))
+	var menuButton ui.Element
+	hasMenu := target.Kind != youtube.TargetNone
+	menuOpened := a.menuOpen(menuKey)
+	card.Children(func() {
+		art := a.art(item.Thumbnail, 256, 132, artRadius(item, m3.LargeIncreased), func() {
+			ui.Show(opening, func() {
+				ui.Box().Style(s.Width(132), s.Height(132), s.Radius(artRadius(item, m3.LargeIncreased)), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Align(s.Center), s.Justify(s.Center), s.Background(sc.Scrim.Alpha(0.45))).Children(func() {
+					m3.LoadingIndicatorIn(28, s.RGB(255, 255, 255))
+				})
+			}, func() {
+				if !hasMenu {
+					return
+				}
+				shown := func() bool { return hov.Get() || card.FocusWithin() || menuOpened.Get() }
+				menuButton = m3.IconButton(m3.IconButtonSpec{
+					Icon: m3.IconMore, Label: "More options for " + item.Title, Key: menuKey,
+					Container: sc.SurfaceContainerHighest.Alpha(0.85),
+					OnClick:   a.on(func() { a.menu.show(menuKey, false, 0, 0) }),
+				}).Style(s.Attach(s.AnchorTopRight, s.AnchorTopRight), s.Top(0), s.Right(0), s.Opacity(func() float32 {
+					if shown() {
+						return 1
+					}
+					return 0
+				})).PassThrough(func() bool { return !shown() })
+				menuButton.OnPointer(a.menuPointer(card, menuKey))
+			})
+		})
+		if target.Opens() {
+			art.Style(ui.Animate(&ui.Transition{Animation: ui.Snappy, Match: coverMatch{card: key}, Position: true, Size: true, Colors: true, Shadow: true}))
+		}
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
+			m3.EmphasizedText(m3.HeadlineSmall, item.Title).Style(s.MaxLines(2), s.TextColor(sc.OnSurface))
 			if item.Subtitle != "" {
-				m3.Text(c, m3.BodyMedium, item.Subtitle).SingleLine().TextColor(sc.OnSurfaceVariant)
+				m3.Text(m3.BodyMedium, item.Subtitle).Style(s.SingleLine(true), s.TextColor(sc.OnSurfaceVariant))
 			}
 			switch target.Kind {
 			case youtube.TargetTrack:
-				ui.Row(c).Padding(4, 0, 0).Children(func() {
-					if m3.Button(c, m3.ButtonSpec{Label: "Play", Icon: m3.IconPlay, Size: m3.Small40, Key: key + "-play"}).Clicked() {
-						played = true
-					}
+				ui.Row().Style(s.Padding(4, 0, 0)).Children(func() {
+					m3.Button(m3.ButtonSpec{
+						Label: "Play", Icon: m3.IconPlay, Size: m3.Small40, Key: key + "-play",
+						OnClick: a.on(func() { a.playCollection(item, key, false) }),
+					})
 				})
 			case youtube.TargetAlbum, youtube.TargetPlaylist, youtube.TargetArtist:
-				ui.Row(c).Gap(8).Padding(4, 0, 0).Children(func() {
-					if m3.Button(c, m3.ButtonSpec{Label: "Play", Icon: m3.IconPlay, Size: m3.Small40, Key: key + "-play"}).Clicked() {
-						played = true
-					}
-					if m3.Button(c, m3.ButtonSpec{Label: "Shuffle", Icon: m3.IconShuffle, Kind: m3.Tonal, Size: m3.Small40, Key: key + "-shuffle"}).Clicked() {
-						shuffled = true
-					}
+				ui.Row().Style(s.Gap(8), s.Padding(4, 0, 0)).Children(func() {
+					m3.Button(m3.ButtonSpec{
+						Label: "Play", Icon: m3.IconPlay, Size: m3.Small40, Key: key + "-play",
+						OnClick: a.on(func() { a.playCollection(item, key, false) }),
+					})
+					m3.Button(m3.ButtonSpec{
+						Label: "Shuffle", Icon: m3.IconShuffle, Kind: m3.Tonal, Size: m3.Small40, Key: key + "-shuffle",
+						OnClick: a.on(func() { a.playCollection(item, key, true) }),
+					})
 				})
 			case youtube.TargetPodcast, youtube.TargetNone:
 			}
 		})
-		menuAnchor, hasAnchor = a.menu.pointerAnchor(c, key+"-menu")
+		if hasMenu {
+			ui.Show(menuOpened, func() {
+				pointer, has := a.menu.pointerAnchor(menuKey)
+				anchor := card
+				if menuButton != (ui.Element{}) {
+					anchor = menuButton
+				}
+				a.cardMenu(a.menu.anchor(anchor, pointer, has), menuKey, item, a.page.playable)
+			})
+		}
 	})
 	if hasMenu {
-		pointer := card.RightClicked() || menuButton.RightClicked()
-		x, y, _ := card.PointerPosition()
-		if menuButton.Clicked() || pointer || card.Shortcut(ui.Shift, ui.KeyF10) {
-			a.menu.show(key+"-menu", pointer, x, y)
-			menuClicked = true
-		}
-	}
-	if hasMenu && a.menu.owns(key+"-menu") {
-		a.cardMenu(c, a.menu.anchor(menuButton, menuAnchor, hasAnchor), key+"-menu", item, a.page.playable)
-	}
-	switch {
-	case menuClicked:
-	case played:
-		a.playCollection(item, key, false)
-	case shuffled:
-		a.playCollection(item, key, true)
-	case card.Clicked():
-		a.rememberCover(key, item)
-		a.activate(item, a.page.playable)
+		card.OnPointer(a.menuPointer(card, menuKey))
+		a.menuShortcut(card, menuKey)
 	}
 }

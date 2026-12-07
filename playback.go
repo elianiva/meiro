@@ -132,8 +132,8 @@ func (a *app) skipUnplayable(item youtube.MusicItem) {
 		return
 	}
 	a.skipped++
-	a.notice = "Skipped " + item.Title + ": " + strings.TrimSuffix(a.playErr, ".")
 	a.noticeHelp = isFormatUnavailable(a.rawPlayErr)
+	a.say("Skipped " + item.Title + ": " + strings.TrimSuffix(a.playErr, "."))
 	a.startTrack(a.queue.moveTo(next), true)
 }
 
@@ -249,12 +249,12 @@ func (a *app) enqueue(item youtube.MusicItem, playNext bool) int {
 	}
 	if a.excludesItem(item) {
 		_, why := a.excludedReason(item)
-		a.notice = "Skipped " + item.Title + ": " + why
+		a.say("Skipped " + item.Title + ": " + why)
 		return -1
 	}
 	if a.current.VideoID == "" || a.queue.len() == 0 {
 		a.playFrom(item, nil, 0, youtube.UpNextOptions{}, "Queue")
-		a.notice = "Playing " + item.Title
+		a.say("Playing " + item.Title)
 		return a.queue.index
 	}
 	index := a.queue.insert(item, playNext, a.settings.AutoPlay)
@@ -262,9 +262,9 @@ func (a *app) enqueue(item youtube.MusicItem, playNext bool) int {
 	a.rememberQueued(item.VideoID)
 	a.learnCredits(item)
 	if playNext {
-		a.notice = item.Title + " will play next"
+		a.say(item.Title + " will play next")
 	} else {
-		a.notice = "Added " + item.Title + " to the queue"
+		a.say("Added " + item.Title + " to the queue")
 	}
 	a.syncPreload()
 	a.syncSystemMedia()
@@ -285,7 +285,7 @@ func (a *app) removeFromQueue(index int) {
 	if !a.queue.remove(index) {
 		return
 	}
-	a.notice = "Removed " + title + " from the queue"
+	a.say("Removed " + title + " from the queue")
 	a.queueChanged()
 }
 
@@ -311,7 +311,7 @@ func (a *app) removeSelectedFromQueue() {
 	for _, index := range indices {
 		a.queue.remove(index)
 	}
-	a.notice = fmt.Sprintf("Removed %d tracks from the queue", len(indices))
+	a.say(fmt.Sprintf("Removed %d tracks from the queue", len(indices)))
 	a.queueChanged()
 }
 
@@ -331,7 +331,7 @@ func (a *app) playNextInQueue(index int) {
 func (a *app) clearUpcoming() {
 	a.queueRest.stop()
 	if a.queue.clearUpcoming() {
-		a.notice = "Cleared the queue"
+		a.say("Cleared the queue")
 		a.queueChanged()
 	}
 }
@@ -339,6 +339,7 @@ func (a *app) clearUpcoming() {
 func (a *app) queueChanged() {
 	a.clearQueueSelection()
 	a.nowPlaying.queueFollow = ""
+	a.touch(a.t.queue)
 	a.warmNext()
 	a.syncPreload()
 	a.ensureUpNext()
@@ -348,7 +349,7 @@ func (a *app) queueChanged() {
 func (a *app) clearQueueSelection() {
 	a.nowPlaying.queueSelection.Clear()
 	a.nowPlaying.queueSelectionAnchor = -1
-	a.nowPlaying.queueSelectionCursor = -1
+	a.nowPlaying.setCursor(-1)
 }
 
 func (a *app) playVideoID(id string) {
@@ -450,7 +451,7 @@ func (a *app) advance() {
 		a.upNext.waiting = false
 		limit := a.queue.limit(a.settings.AutoPlay)
 		if a.queue.index < limit && (a.queue.index+1 < limit || a.repeat == repeatQueue) {
-			a.notice = "Playback stopped because every remaining track is disliked"
+			a.say("Playback stopped because every remaining track is disliked")
 		}
 		a.stopAtQueueEnd()
 		return
@@ -636,6 +637,7 @@ func (a *app) cycleRepeat() {
 func (a *app) setAudioCacheLimit(limit int) {
 	a.settings.CacheSongs = audio.ValidLimit(limit)
 	a.cacheSongsText = strconv.Itoa(a.settings.CacheSongs)
+	a.touch(a.t.cache)
 	cache, count := a.currentAudioCache(), a.settings.CacheSongs
 	a.run(func() { cache.SetLimit(count) })
 	a.saveSettings()

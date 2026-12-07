@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/m3"
@@ -43,7 +44,7 @@ func (a *app) blockArtist(id, name string) {
 	a.settings.BlockedArtists = append(a.settings.BlockedArtists, settings.BlockedArtist{ID: id, Name: name})
 	a.saveSettings()
 	a.blockedArtistsChanged()
-	a.notice = "Blocked " + blockedArtistName(name)
+	a.say("Blocked " + blockedArtistName(name))
 }
 
 func (a *app) unblockArtist(id string) {
@@ -55,7 +56,7 @@ func (a *app) unblockArtist(id string) {
 	a.settings.BlockedArtists = slices.Delete(a.settings.BlockedArtists, index, index+1)
 	a.saveSettings()
 	a.blockedArtistsChanged()
-	a.notice = "Unblocked " + blockedArtistName(name)
+	a.say("Unblocked " + blockedArtistName(name))
 }
 
 // blockedArtistsChanged applies the list as it now is: songs by a blocked
@@ -69,39 +70,52 @@ func (a *app) blockedArtistsChanged() {
 	}
 }
 
-func (a *app) blockArtistButton(c *ui.Context, r *route, id string) {
+func (a *app) blockArtistButton(r *route, id string) {
 	if r.target != youtube.TargetArtist || id == "" {
 		return
 	}
-	label, icon, kind := "Block", m3.IconBlock, m3.Outlined
-	if a.artistIsBlocked(id) {
-		label, kind = "Unblock", m3.Tonal
+	type blockKey struct {
+		blocked bool
+		size    m3.ButtonSize
 	}
-	if m3.Button(c, m3.ButtonSpec{Label: label, Icon: icon, Kind: kind, Size: a.heroButtonSize(), Key: "hero-block"}).Clicked() {
-		if a.artistIsBlocked(id) {
-			a.unblockArtist(id)
-			return
+	p := a.page
+	region(a, "the block button", func() blockKey {
+		a.t.library.Get()
+		return blockKey{a.artistIsBlocked(id), a.heroButtonSize()}
+	}, func(k blockKey) {
+		label, icon, kind := "Block", m3.IconBlock, m3.Outlined
+		if k.blocked {
+			label, kind = "Unblock", m3.Tonal
 		}
-		a.blockArtist(id, a.page.detail.title)
-	}
+		m3.Button(m3.ButtonSpec{Label: label, Icon: icon, Kind: kind, Size: k.size, Key: "hero-block", OnClick: a.on(func() {
+			if a.artistIsBlocked(id) {
+				a.unblockArtist(id)
+				return
+			}
+			a.blockArtist(id, p.detail.title)
+		})})
+	})
 }
 
-func (a *app) blockedArtistsCard(c *ui.Context) {
-	sc := m3.Of(c).Scheme
-	a.settingsCard(c, "Blocked artists", m3.IconBlock, func() {
-		settingLabel(c, "Skip these artists",
+func (a *app) blockedArtistsCard() {
+	sc := m3.Of().Scheme
+	a.settingsCard("Blocked artists", m3.IconBlock, func() {
+		settingLabel("Skip these artists",
 			"Meiro skips their songs and hides them from lists and recommendations. Songs that only feature them still play. Block an artist from a song's menu or from their page.")
-		if len(a.settings.BlockedArtists) == 0 {
-			m3.Text(c, m3.BodyMedium, "No blocked artists.").TextColor(sc.OnSurfaceVariant)
-			return
-		}
-		for _, artist := range slices.Clone(a.settings.BlockedArtists) {
-			ui.Row(c.Key("blocked-" + artist.ID)).Gap(12).AlignItems(ui.Center).Children(func() {
-				m3.Text(c, m3.BodyLarge, cmp.Or(artist.Name, artist.ID)).SingleLine().Grow(1).MinWidth(0).TextColor(sc.OnSurface)
-				if m3.Button(c, m3.ButtonSpec{Label: "Unblock", Kind: m3.Outlined, Size: m3.Small40, Key: "unblock-" + artist.ID}).Clicked() {
-					a.unblockArtist(artist.ID)
+		region(a, "the blocked artists", func() uint64 { a.t.library.Get(); return a.blockedVersion }, func(uint64) {
+			artists := slices.Clone(a.settings.BlockedArtists)
+			if len(artists) == 0 {
+				m3.Text(m3.BodyMedium, "No blocked artists.").Style(s.TextColor(sc.OnSurfaceVariant))
+				return
+			}
+			ui.Column().Style(s.Gap(22)).Children(func() {
+				for _, artist := range artists {
+					ui.Row().Key("blocked-"+artist.ID).Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+						m3.Text(m3.BodyLarge, cmp.Or(artist.Name, artist.ID)).Style(s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextColor(sc.OnSurface))
+						m3.Button(m3.ButtonSpec{Label: "Unblock", Kind: m3.Outlined, Size: m3.Small40, Key: "unblock-" + artist.ID, OnClick: a.on(func() { a.unblockArtist(artist.ID) })})
+					})
 				}
 			})
-		}
+		})
 	})
 }

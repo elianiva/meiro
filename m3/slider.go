@@ -3,13 +3,14 @@ package m3
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const hueSteps = 24
 
-var hueStrip = func() [hueSteps + 1]ui.Color {
-	var strip [hueSteps + 1]ui.Color
+var hueStrip = func() [hueSteps + 1]style.Color {
+	var strip [hueSteps + 1]style.Color
 	for i := range strip {
 		strip[i] = FromHue(float64(i%hueSteps) * 360 / hueSteps)
 	}
@@ -47,10 +48,14 @@ type SliderSpec struct {
 	Hue          bool
 	Vertical     bool
 	Disabled     bool
+	// Off, when set, is a binding that disables the slider while it is true;
+	// it follows in place.
+	Off func() bool
 }
 
-func Slider(c *ui.Context, value *float64, lo, hi float64, spec SliderSpec) ui.Element {
-	sc := &Of(c).Scheme
+func Slider(value *ui.Signal[float64], lo, hi float64, spec SliderSpec) ui.Element {
+	c := ui.Current()
+	pal := palette()
 	thick := spec.Thickness
 	if thick == 0 {
 		thick = 4
@@ -61,43 +66,64 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, spec SliderSpec) ui.E
 	}
 	const pad float32 = 10
 	handleH := max(thick+16, 24)
-	s := ui.SliderBase(c.Key(key), value, lo, hi).Height(max(handleH, MinTarget)).PaddingX(pad).
-		Cursor(ui.CursorPointer).Grow(1).MinWidth(40).FocusRing(false)
+	opts := ui.SliderOptions{}
+	if spec.Vertical {
+		opts.Orientation = ui.Vertical
+	}
+	s := ui.SliderBase(value, lo, hi, opts).Key(key).Style(style.Height(max(handleH, MinTarget)), style.Padding(0, pad, 0, pad), style.Cursor(style.CursorPointer), style.Grow(1), style.MinWidth(40)).FocusRing(false)
 	if !spec.Vertical {
-		s.Margin(-slop(max(handleH, 32)), 0)
+		s.Style(style.Margin(-slop(max(handleH, 32)), 0))
 	}
 	if spec.Label != "" {
 		s.Label(spec.Label)
 	}
 	if spec.Vertical {
-		s.Vertical().Padding(pad)
+		s.Style(style.Padding(pad))
 	}
 	if spec.Disabled {
 		s.Disabled(true)
 	}
+	if spec.Off != nil {
+		s.Disabled(spec.Off)
+	}
 
-	frac := float32(0)
-	if hi > lo {
-		frac = float32((*value - lo) / (hi - lo))
-	}
-	frac = min(max(frac, 0), 1)
-	pressed := s.Pressed()
-	handleW := Animate(s, "handle", pick(pressed, float32(2), 4), SpatialFast)
-	amplitude := float32(0)
-	if spec.Wavy {
-		amplitude = Animate(s, "wave", pick(spec.Waving, float32(2.4), 0), SpatialDefault)
-	}
-	active, inactive, handle := sc.Primary, sc.SecondaryContainer, sc.Primary
-	if spec.Hue {
-		inactive = sc.SurfaceContainerHighest
-	}
-	if spec.Disabled {
-		active, inactive, handle = sc.OnSurface.Alpha(0.38), sc.OnSurface.Alpha(0.12), sc.OnSurface.Alpha(0.38)
-	}
-	focused := s.FocusVisible()
+	down := ui.NewSignal(false)
+	s.OnPress(func(d bool) { down.Set(d) })
+	handleAnim := Animate(func() float32 { return pick(down.Get(), float32(2), 4) }, SpatialFast)
+	waveAnim := Animate(func() float32 { return pick(spec.Waving, float32(2.4), 0) }, SpatialDefault)
 	still := c.Preferences().ReduceMotion
+	ui.Effect(func() {
+		if spec.Off != nil {
+			spec.Off()
+		}
+		pal()
+		value.Get()
+		handleAnim.Get()
+		waveAnim.Get()
+		down.Get()
+		s.Repaint()
+	})
 
 	s.Draw(func(p *ui.Painter, r ui.Rect) {
+		sc := pal.peek()
+		active, inactive, handle := sc.Primary, sc.SecondaryContainer, sc.Primary
+		if spec.Hue {
+			inactive = sc.SurfaceContainerHighest
+		}
+		if spec.Disabled || spec.Off != nil && ui.Untrack(spec.Off) {
+			active, inactive, handle = sc.OnSurface.Alpha(0.38), sc.OnSurface.Alpha(0.12), sc.OnSurface.Alpha(0.38)
+		}
+		frac := float32(0)
+		if hi > lo {
+			frac = float32((value.Peek() - lo) / (hi - lo))
+		}
+		frac = min(max(frac, 0), 1)
+		pressed, focused := down.Peek(), s.FocusVisible()
+		handleW := handleAnim.Peek()
+		amplitude := float32(0)
+		if spec.Wavy {
+			amplitude = waveAnim.Peek()
+		}
 		x0, x1 := r.X+pad, r.X+r.W-pad
 		cy := r.Y + r.H/2
 		hx := x0 + (x1-x0)*frac
@@ -126,7 +152,7 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, spec SliderSpec) ui.E
 			}
 			p.Fill(ui.Rect{X: cx - d/2, Y: hy - d/2, W: d, H: d}, handle, d/2)
 			if focused {
-				p.Stroke(ui.Rect{X: cx - d/2 - 3, Y: hy - d/2 - 3, W: d + 6, H: d + 6}, sc.Secondary, 6, 2)
+				p.Border(ui.Rect{X: cx - d/2 - 3, Y: hy - d/2 - 3, W: d + 6, H: d + 6}, sc.Secondary, 2, 6)
 			}
 			return
 		}
@@ -143,7 +169,7 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, spec SliderSpec) ui.E
 			p.Fill(ui.Rect{X: hx - 3, Y: cy - handleH/2, W: 6, H: handleH}, sc.Surface, 3)
 			p.Fill(ui.Rect{X: hx - 1.5, Y: cy - handleH/2 + 2, W: 3, H: handleH - 4}, sc.OnSurface, 1.5)
 			if focused {
-				p.Stroke(ui.Rect{X: hx - 6, Y: cy - handleH/2 - 3, W: 12, H: handleH + 6}, sc.OnSurface, 6, 2)
+				p.Border(ui.Rect{X: hx - 6, Y: cy - handleH/2 - 3, W: 12, H: handleH + 6}, sc.OnSurface, 2, 6)
 			}
 			return
 		}
@@ -188,7 +214,7 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, spec SliderSpec) ui.E
 		}
 		p.Fill(handleBox(p, hx, cy, handleW, handleH), handle, handleW/2)
 		if focused {
-			p.Stroke(ui.Rect{X: hx - 6, Y: cy - handleH/2 - 3, W: 12, H: handleH + 6}, sc.Secondary, 6, 2)
+			p.Border(ui.Rect{X: hx - 6, Y: cy - handleH/2 - 3, W: 12, H: handleH + 6}, sc.Secondary, 2, 6)
 		}
 	})
 	return s

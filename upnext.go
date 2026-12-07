@@ -22,6 +22,7 @@ func (a *app) resetUpNext(options youtube.UpNextOptions) {
 	u.load.stop()
 	u.options, u.fetched, u.token, u.err, u.waiting = options, false, "", "", false
 	u.seen = map[string]struct{}{}
+	a.touch(a.t.queue)
 }
 
 const upNextTimeout = 45 * time.Second
@@ -67,6 +68,7 @@ func (a *app) ensureUpNext() {
 		}
 		return client.ContinueUpNext(ctx, options, continuation)
 	}, func(result *youtube.BrowseResult, err error) {
+		defer a.touch(a.t.queue)
 		if err != nil {
 			u.err, u.token = err.Error(), ""
 			if u.waiting {
@@ -121,6 +123,7 @@ func (a *app) setAutoPlay(enabled bool) {
 	a.saveSettings()
 	a.upNext.load.stop()
 	a.upNext.err, a.upNext.waiting = "", false
+	a.touch(a.t.queue)
 	if enabled {
 		a.upNext.fetched, a.upNext.token = false, ""
 		a.upNext.seen = map[string]struct{}{}

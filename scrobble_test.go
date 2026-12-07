@@ -553,12 +553,32 @@ func TestConnectingCanBeCancelled(t *testing.T) {
 		<-gate
 		return ctx.Err()
 	}
-	a.run = func(work func()) { go work() }
+	var mu sync.Mutex
+	var done []chan struct{}
+	a.run = func(work func()) {
+		d := make(chan struct{})
+		mu.Lock()
+		done = append(done, d)
+		mu.Unlock()
+		go func() {
+			defer close(d)
+			work()
+		}()
+	}
 	a.openURL = func(string) error { return nil }
 	a.connectLastFM()
 	waitFor(t, func() bool { return len(f.called("auth.getSession")) > 0 })
+	// Updates run inline here, so let the token step finish before the test
+	// changes the same state from its own goroutine.
+	<-done[0]
 	a.cancelLastFMConnect()
 	close(gate)
+	mu.Lock()
+	pending := slices.Clone(done)
+	mu.Unlock()
+	for _, d := range pending {
+		<-d
+	}
 	if a.scrobble.connect.busy() || a.settings.LastFMUser != "" {
 		t.Error("cancelling left the connection going")
 	}

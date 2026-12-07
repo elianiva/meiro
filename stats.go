@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 
@@ -96,54 +97,68 @@ func (a *app) statsSummary(now time.Time, days int) history.Summary {
 
 var statsRanges = []int{7, 14, 30}
 
-func (a *app) statsPage(c *ui.Context) {
-	summary := a.statsSummary(c.Now(), a.statsRangeDays)
-	ui.Scroll(c).Grow(1).Padding(0, pageGutter, a.clearance()).Children(func() {
-		ui.Column(c).MaxWidth(780).Gap(16).Children(func() {
-			ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-				settingLabel(c, "Listening stats", "From plays on this device.").Grow(1)
-				labels := []string{"7 days", "14 days", "30 days"}
-				picked := 1
-				for i, days := range statsRanges {
-					if a.statsRangeDays == days {
-						picked = i
-					}
-				}
-				if m3.ButtonGroup(c, "stats-range", &picked, labels, nil) {
-					a.statsRangeDays = statsRanges[picked]
-				}
+type statsKey struct {
+	days, rev, entries int
+	loaded             bool
+}
+
+func (a *app) statsPage() {
+	picked := ui.NewSignal(1)
+	for i, days := range statsRanges {
+		if a.statsRangeDays == days {
+			picked.Set(i)
+		}
+	}
+	ui.Watch(picked.Get, func(i, _ int) {
+		if a.statsRangeDays != statsRanges[i] {
+			a.statsRangeDays = statsRanges[i]
+			a.touch(a.t.stats)
+			a.sync()
+		}
+	})
+	ui.ScrollView().Style(s.Grow(1), s.PaddingX(pageGutter), s.PaddingBottom(a.clearanceFor())).Children(func() {
+		ui.Column().Style(s.MaxWidth(780), s.Gap(16)).Children(func() {
+			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+				settingLabel("Listening stats", "From plays on this device.").Style(s.Grow(1))
+				m3.ButtonGroup("stats-range", picked, []string{"7 days", "14 days", "30 days"}, nil)
 			})
-			if summary.Plays == 0 && a.historyLoaded {
-				a.message(c, m3.IconTrending, "No plays yet", "Songs you listen to in Meiro are counted here, for the last "+strconv.Itoa(a.statsRangeDays)+" days.", "", nil)
-				return
-			}
-			a.statsTotals(c, summary)
-			a.playsChart(c, summary)
-			a.topList(c, "Most played", summary.TopTracks, true)
-			a.topList(c, "Top artists", summary.TopArtists, false)
+			region(a, "the stats", func() statsKey {
+				a.t.stats.Get()
+				a.t.history.Get()
+				return statsKey{a.statsRangeDays, a.historyRev, len(a.history), a.historyLoaded}
+			}, func(statsKey) {
+				summary := a.statsSummary(ui.Current().Now(), a.statsRangeDays)
+				if summary.Plays == 0 && a.historyLoaded {
+					a.message(m3.IconTrending, "No plays yet", "Songs you listen to in Meiro are counted here, for the last "+strconv.Itoa(a.statsRangeDays)+" days.", "", nil)
+					return
+				}
+				a.statsTotals(summary)
+				a.playsChart(summary)
+				a.topList("Most played", summary.TopTracks, true)
+				a.topList("Top artists", summary.TopArtists, false)
+			})
 		})
 	})
 }
 
-func (a *app) statsTotals(c *ui.Context, summary history.Summary) {
-	sc := m3.Of(c).Scheme
-	ui.Row(c).Gap(16).Children(func() {
+func (a *app) statsTotals(summary history.Summary) {
+	sc := m3.Of().Scheme
+	ui.Row().Style(s.Gap(16)).Children(func() {
 		for _, total := range []struct{ value, label string }{
 			{strconv.Itoa(summary.Plays), "plays"},
 			{strconv.Itoa(summary.Artists), "artists"},
 		} {
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(20).Gap(4).Radius(m3.ExtraLarge).
-				Background(sc.SurfaceContainerLow).Children(func() {
-				m3.EmphasizedText(c, m3.DisplaySmall, total.value)
-				m3.Text(c, m3.BodyMedium, total.label).TextColor(sc.OnSurfaceVariant)
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(20), s.Gap(4), s.Radius(m3.ExtraLarge), s.Background(sc.SurfaceContainerLow)).Children(func() {
+				m3.EmphasizedText(m3.DisplaySmall, total.value)
+				m3.Text(m3.BodyMedium, total.label).Style(s.TextColor(sc.OnSurfaceVariant))
 			})
 		}
 	})
 }
 
-func (a *app) playsChart(c *ui.Context, summary history.Summary) {
-	sc := m3.Of(c).Scheme
-	a.settingsCard(c, "Plays per day", m3.IconTrending, func() {
+func (a *app) playsChart(summary history.Summary) {
+	sc := m3.Of().Scheme
+	a.settingsCard("Plays per day", m3.IconTrending, func() {
 		most := 1
 		labels := make([]string, len(summary.ByDay))
 		for i, d := range summary.ByDay {
@@ -152,42 +167,42 @@ func (a *app) playsChart(c *ui.Context, summary history.Summary) {
 		}
 		x := chart.NewBand(labels...).Padding(0.35, 0.2)
 		y := chart.NewLinear(0, float64(most)).Nice(4)
-		chart.Plot(c, chart.Axes{Left: y.Ticks(4)}, func(area ui.Element) {
-			area.Height(180)
+		chart.Plot(chart.Axes{Left: y.Ticks(4), Gap: 8}, func(area ui.Element) {
+			area.Style(s.Height(180))
 			for i, d := range summary.ByDay {
 				span := x.Band(i)
 				height := y.Span(0, float64(d.Plays))
-				bar := chart.Rect(c, span, height)
+				bar := chart.Rect(span, height)
 				fill := sc.Primary
 				if d.Plays == 0 {
 					fill = sc.SurfaceContainerHighest
 				}
-				bar.Background(fill).Radius(m3.Small)
+				bar.Style(s.Background(fill), s.Radius(m3.Small))
 			}
-		}).Label("Plays per day").Gap(8)
+		}).Label("Plays per day")
 	})
 }
 
-func (a *app) topList(c *ui.Context, title string, counts []history.Count, showArtist bool) {
+func (a *app) topList(title string, counts []history.Count, showArtist bool) {
 	if len(counts) == 0 {
 		return
 	}
-	a.settingsCard(c, title, m3.IconMusicNote, func() {
-		ui.Column(c).Gap(4).Children(func() {
+	a.settingsCard(title, m3.IconMusicNote, func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
 			for i, tc := range counts {
-				ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(8, 4).Children(func() {
-					m3.Text(c, m3.TitleMedium, strconv.Itoa(i+1)+".").Width(28).Shrink(0).TextColor(m3.Of(c).Scheme.OnSurfaceVariant)
-					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Row().Style(s.Gap(12), s.Align(s.Center), s.Padding(8, 4)).Children(func() {
+					m3.Text(m3.TitleMedium, strconv.Itoa(i+1)+".").Style(s.Width(28), s.NoShrink(true), s.TextColor(m3.Of().Scheme.OnSurfaceVariant))
+					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 						name := tc.Title
 						if name == "" {
 							name = "Unknown track"
 						}
-						m3.EmphasizedText(c, m3.BodyLarge, name).SingleLine()
+						m3.EmphasizedText(m3.BodyLarge, name).Style(s.SingleLine(true))
 						if showArtist && tc.Artist != "" {
-							m3.Text(c, m3.BodySmall, tc.Artist).SingleLine().TextColor(m3.Of(c).Scheme.OnSurfaceVariant)
+							m3.Text(m3.BodySmall, tc.Artist).Style(s.SingleLine(true), s.TextColor(m3.Of().Scheme.OnSurfaceVariant))
 						}
 					})
-					m3.Text(c, m3.LabelLarge, pluralPlays(tc.Plays)).TextColor(m3.Of(c).Scheme.OnSurfaceVariant)
+					m3.Text(m3.LabelLarge, pluralPlays(tc.Plays)).Style(s.TextColor(m3.Of().Scheme.OnSurfaceVariant))
 				})
 			}
 		})

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/elianiva/meiro/internal/artwork"
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/lyrics"
@@ -1092,4 +1093,35 @@ func blockedAlbumPage() string {
 		song("bad-song", "Blocked Song", [2]string{"Bad Artist", "UCbad"}) + "," +
 		song("feature-song", "Feature Song", [2]string{"Good Artist", "UCgood"}, [2]string{"Bad Artist", "UCbad"}) + "," +
 		song("good-song", "Good Song", [2]string{"Good Artist", "UCgood"}) + `]}}}`
+}
+
+// clickWith clicks the element showing s with mods held, as a user holding
+// Cmd or Shift does.
+func clickWith(tt *ui.Tester, mods ui.Modifiers, s string) error {
+	r, ok := tt.Find(s)
+	if !ok {
+		return fmt.Errorf("no element shows %q", s)
+	}
+	p := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.HoldModifiers(mods)
+	defer tt.HoldModifiers(0)
+	tt.Press(p, mods)
+	tt.Release(p)
+	return nil
+}
+
+// panelView is the now playing panel alone in a window: it needs the theme
+// the app's view gives every region.
+func panelView(a *app) func() {
+	return func() {
+		a.openTheme(ui.Current(), true)
+		a.nowPlayingView()
+	}
+}
+
+// hasLink reports whether an element named name shows: a link inside rich
+// text is named by its label, which Texts and HasText leave out.
+func hasLink(tt *ui.Tester, name string) bool {
+	_, ok := tt.Find(name)
+	return ok
 }

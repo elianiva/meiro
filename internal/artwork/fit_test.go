@@ -45,19 +45,19 @@ func TestFitKeepsSmallPicture(t *testing.T) {
 func TestArtAndAvatarRoundImagesAtDrawTime(t *testing.T) {
 	const side = 32
 	pic := ui.NewBitmap(solid(side, side))
-	views := map[string]func(*ui.Context){
-		"art": func(c *ui.Context) {
-			m3.Art(c, pic, side, 8)
+	views := map[string]func(){
+		"art": func() {
+			m3.Art(pic, side, 8)
 		},
-		"avatar": func(c *ui.Context) {
-			m3.Avatar(c, "A", pic, side)
+		"avatar": func() {
+			m3.Avatar("A", pic, side)
 		},
 	}
 	for name, view := range views {
 		t.Run(name, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
-				m3.Provide(c, m3.New(m3.Config{Mode: m3.Light}, false))
-				view(c)
+			tt := ui.NewTester(func() {
+				m3.Provide(m3.New(m3.Config{Mode: m3.Light}, false))
+				view()
 			}, side, side)
 			corner := tt.Image().RGBAAt(0, 0)
 			center := tt.Image().RGBAAt(side/2, side/2)

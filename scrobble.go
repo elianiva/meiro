@@ -177,6 +177,7 @@ func (a *app) observe(at time.Time, position, total time.Duration) {
 		a.sendNowPlaying(l.Track)
 	case lastfm.Qualified:
 		s.outbox.Add(l.Scrobble(total))
+		a.touch(a.t.lastfm)
 		a.flushScrobbles()
 	case lastfm.Nothing:
 	}
@@ -205,7 +206,8 @@ func (a *app) sendNowPlaying(track lastfm.Track) {
 func (a *app) scrobbleFailed(err error) {
 	if lastfm.InvalidSession(err) && !a.scrobble.reconnect && a.settings.LastFMUser != "" {
 		a.scrobble.reconnect = true
-		a.notice = "Last.fm needs you to connect again"
+		a.touch(a.t.lastfm)
+		a.say("Last.fm needs you to connect again")
 	}
 }
 
@@ -218,6 +220,7 @@ func (a *app) flushScrobbles() {
 	startTask(a, &s.flush, noTimeout, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, deliver(ctx, client, key, outbox, now, sleep)
 	}, func(_ struct{}, failure error) {
+		a.touch(a.t.lastfm)
 		if failure != nil {
 			log.Printf("last.fm: scrobbling: %v", failure)
 			a.scrobbleFailed(failure)
@@ -267,6 +270,7 @@ func (a *app) openScrobbler(session secretfile.File, outboxPath string) {
 	s := &a.scrobble
 	s.store = session
 	s.outbox = lastfm.OpenOutbox(outboxPath)
+	a.touch(a.t.lastfm)
 }
 
 func (a *app) openCredits(path string) { a.scrobble.credits = credits.Open(path) }
@@ -283,6 +287,7 @@ func (a *app) loadScrobbleSession() {
 		if err != nil {
 			log.Printf("last.fm: reading the saved session: %v", err)
 			s.reconnect = true
+			a.touch(a.t.lastfm)
 			return
 		}
 		s.session = key

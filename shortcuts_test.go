@@ -242,7 +242,7 @@ func TestKeyboardSuggestionMenuReturnsToTheSearch(t *testing.T) {
 		t.Fatal("the suggestion's menu did not take focus")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.menu.open || !tt.Focused("Suggested Song") || !a.search.suggestOpen {
+	if a.menu.open || !tt.Focused("Suggested Song") || !a.search.suggestOpen.Peek() {
 		t.Fatal("Escape did not return to the search suggestion")
 	}
 }
@@ -378,9 +378,10 @@ func TestSpacePlaysAndPausesAfterAClick(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	tt.TypeKey(0, ui.KeySpace, " ")
+	tt.Key(0, ui.KeySpace)
+	tt.Type(" ")
 	tt.Frame()
-	if a.search.query != " " || a.player.Paused() {
+	if a.search.query.Peek() != " " || a.player.Paused() {
 		t.Fatal("Space was not typed into the search field or affected playback")
 	}
 }
@@ -389,7 +390,7 @@ func untilPlaying(t *testing.T, a *app, tt *ui.Tester) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for !a.player.Playing() && time.Now().Before(deadline) {
-		a.poll()
+		a.update(a.poll)
 		tt.Frame()
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -418,8 +419,8 @@ func pressKeys(tt *ui.Tester, keys ...ui.Key) {
 
 func wantSearched(t *testing.T, a *app, query string) {
 	t.Helper()
-	if n := searches.Load(); n != 1 || a.search.submitted != query || a.search.query != query {
-		t.Fatalf("searched %d times for %q, the field reads %q; want one search for %q", n, a.search.submitted, a.search.query, query)
+	if n := searches.Load(); n != 1 || a.search.submitted != query || a.search.query.Peek() != query {
+		t.Fatalf("searched %d times for %q, the field reads %q; want one search for %q", n, a.search.submitted, a.search.query.Peek(), query)
 	}
 	if a.current.VideoID != "" {
 		t.Errorf("a search played %q", a.current.VideoID)
@@ -454,8 +455,8 @@ func TestArrowKeysChooseASearchSuggestion(t *testing.T) {
 				t.Fatalf("the panel is missing: %q", tt.Texts())
 			}
 			pressKeys(tt, tc.keys...)
-			if !tt.Focused(searchPlaceholder) || a.search.query != "yor" || searches.Load() != 0 {
-				t.Fatalf("the arrows moved the focus, edited the text or searched: field %q, %d searches", a.search.query, searches.Load())
+			if !tt.Focused(searchPlaceholder) || a.search.query.Peek() != "yor" || searches.Load() != 0 {
+				t.Fatalf("the arrows moved the focus, edited the text or searched: field %q, %d searches", a.search.query.Peek(), searches.Load())
 			}
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
@@ -474,7 +475,7 @@ func TestArrowKeysChooseASearchSuggestion(t *testing.T) {
 					t.Errorf("Enter played %q with %d searches, want %q", a.current.VideoID, searches.Load(), tc.video)
 				}
 			}
-			if tc.search == "" && a.search.suggestOpen {
+			if tc.search == "" && a.search.suggestOpen.Peek() {
 				t.Error("the panel stayed open after an item was chosen")
 			}
 		})
@@ -487,8 +488,8 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 		searches.Store(0)
 		tt := typeInSearch(t, a, "yor")
 		pressKeys(tt, ui.KeyDown, ui.KeyEscape)
-		if a.search.suggestOpen || tt.HasText("Yorushika songs") || a.search.query != "yor" || !tt.Focused(searchPlaceholder) {
-			t.Fatalf("Escape left the panel open %v, the field %q, focused %v", a.search.suggestOpen, a.search.query, tt.Focused(searchPlaceholder))
+		if a.search.suggestOpen.Peek() || tt.HasText("Yorushika songs") || a.search.query.Peek() != "yor" || !tt.Focused(searchPlaceholder) {
+			t.Fatalf("Escape left the panel open %v, the field %q, focused %v", a.search.suggestOpen.Peek(), a.search.query.Peek(), tt.Focused(searchPlaceholder))
 		}
 		pressKeys(tt, ui.KeyDown, ui.KeyEnter)
 		tt.Frame()
@@ -517,8 +518,8 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 		pressKeys(tt, ui.KeyEnd, ui.KeyLeft)
 		tt.Type("y")
 		tt.Frame()
-		if a.search.query != "xyoyr" {
-			t.Fatalf("the field reads %q, want %q", a.search.query, "xyoyr")
+		if a.search.query.Peek() != "xyoyr" {
+			t.Fatalf("the field reads %q, want %q", a.search.query.Peek(), "xyoyr")
 		}
 		tt.Key(0, ui.KeyEnter)
 		tt.Frame()
@@ -585,8 +586,8 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 		a := stateApp(t, s, false)
 		tt := typeInSearch(t, a, "yor")
 		pressKeys(tt, ui.KeyDown, ui.KeyUp, ui.KeyDown)
-		if a.search.query != "yor" || !tt.Focused(searchPlaceholder) {
-			t.Fatalf("the arrows changed the field to %q", a.search.query)
+		if a.search.query.Peek() != "yor" || !tt.Focused(searchPlaceholder) {
+			t.Fatalf("the arrows changed the field to %q", a.search.query.Peek())
 		}
 		tt.Key(0, ui.KeyEnter)
 		tt.Frame()
@@ -604,7 +605,7 @@ func TestCommandPaletteRunsActionsAndShowsTheBoundKey(t *testing.T) {
 
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
 	tt.Frame()
-	if !a.palette.Open || !tt.HasText("Previous track") {
+	if !a.palette.Open.Peek() || !tt.HasText("Previous track") {
 		t.Fatalf("the palette did not list the actions: %q", tt.Texts())
 	}
 	if tt.HasText("Command palette") {
@@ -617,7 +618,7 @@ func TestCommandPaletteRunsActionsAndShowsTheBoundKey(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if a.palette.Open || a.router.Path() != "/explore" {
-		t.Fatalf("Enter did not run Explore: open=%v path=%s", a.palette.Open, a.router.Path())
+	if a.palette.Open.Peek() || a.router.Path() != "/explore" {
+		t.Fatalf("Enter did not run Explore: open=%v path=%s", a.palette.Open.Peek(), a.router.Path())
 	}
 }

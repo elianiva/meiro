@@ -8,7 +8,7 @@ require (
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/duxlabs-dev/dux-go v1.6.3-0.20261120085103-baef60180756
 	github.com/ebitengine/oto/v3 v3.5.1
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.4
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/getsentry/sentry-go v0.50.0
 	github.com/go-macos/objc v0.11.2

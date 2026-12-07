@@ -40,6 +40,10 @@ type pageState struct {
 	shaped       bool
 }
 
+// pageData is what one visited page keeps while the page cache holds it:
+// the feed, the rows built from it and where it was scrolled. The scroll
+// state outlives the page's elements: bound to the next elements of the
+// page, it scrolls them to where the last ones were.
 type pageData struct {
 	feed         pageState
 	detail       detail
@@ -54,9 +58,10 @@ type pageData struct {
 	downloads    int
 	historyRev   int
 	historyDay   int
-	list         *ui.ListState
 	scroll       *ui.ScrollState
 }
+
+func newPageData() *pageData { return &pageData{rowsDirty: true, scroll: ui.NewScrollState()} }
 
 func (p *pageData) fresh(now time.Time) bool {
 	return !p.loadedAt.IsZero() && now.Sub(p.loadedAt) < pageCacheTTL && !p.feed.loading && !p.feed.partial && p.feed.err == ""
@@ -69,9 +74,12 @@ type routed struct {
 	id       string
 }
 
+// route is the route of the page the router shows. It reads the router
+// untracked, so it is safe in a view's body and in a handler: a region that
+// follows the page keys on a.loc.
 func (a *app) route() (*route, string) {
-	if location := a.router.Location(); a.routed.route == nil || a.routed.location != location {
-		path := a.router.Path()
+	if location := ui.Untrack(a.router.Location); a.routed.route == nil || a.routed.location != location {
+		path := ui.Untrack(a.router.Path)
 		r, id := matchRoute(path)
 		a.routed = routed{location: location, path: path, route: r, id: id}
 	}
@@ -83,11 +91,16 @@ func (a *app) path() string {
 	return a.routed.path
 }
 
-func (a *app) syncLocation() {
-	if location := a.router.Location(); location != a.location {
+// syncLocation runs a.onNavigate for the location the router is at, and
+// then tells the page region (a.loc). It is the apply of a Watch of the
+// router's location, so a.router.Push from anywhere ends up here.
+func (a *app) syncLocation(location string) {
+	if location != a.location {
 		a.onNavigate()
 		a.location = location
 	}
+	a.touch(a.t.search)
+	a.loc.Set(location)
 }
 
 func (a *app) onNavigate() {
@@ -95,14 +108,14 @@ func (a *app) onNavigate() {
 		a.pages.Put(a.location, a.page)
 	}
 	a.detailFilter, a.detailSearchOpen, a.detailSearchHadFocus, a.detailSort, a.detailSortOpen = "", false, false, playlistSort{}, false
-	a.detailCompact = false
+	a.detailCompact.Set(false)
 	a.closeSettingsSearch()
 	a.pageLoad.stop()
 	a.pageMore.stop()
 	a.nowPlaying.open, a.nowPlaying.closing = false, false
 	a.nowPlaying.navigateToSet = false
 	a.pull = pullState{}
-	location := a.router.Location()
+	location := ui.Untrack(a.router.Location)
 	r, id := a.route()
 	if r.open != nil {
 		r.open(a)
@@ -114,12 +127,10 @@ func (a *app) onNavigate() {
 		}
 	}
 	if page, ok := a.pages.Get(location); ok && (r.id == routeSearch || r.load == nil || page.fresh(time.Now())) {
-		a.page, a.list = page, page.list
+		a.page = page
 		return
 	}
-	a.list = &ui.ListState{}
-	a.list.ScrollTo(0, ui.Start)
-	a.page = &pageData{rowsDirty: true, list: a.list, scroll: &ui.ScrollState{}}
+	a.page = newPageData()
 	a.pages.Delete(location)
 	if r.isDetail() {
 		a.page.detail, _ = a.details.Get(a.path())
@@ -442,7 +453,7 @@ func (a *app) retry() {
 }
 
 func (a *app) reloadPage() {
-	location := a.router.Location()
+	location := ui.Untrack(a.router.Location)
 	a.pages.Delete(location)
 	a.location = ""
 	a.onNavigate()

@@ -6,6 +6,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/sentry"
@@ -119,92 +120,99 @@ func (a *app) reportCrash(crash sentry.Crash) bool {
 	return true
 }
 
-func (a *app) privacyDialog(c *ui.Context) {
-	if !a.privacy.ask {
-		return
-	}
-	sc := m3.Of(c).Scheme
-	open := a.privacy.ask
-	m3.Dialog(c, &open, 520, func() {
-		m3.EmphasizedText(c, m3.HeadlineSmall, "Send one anonymous ping?")
-		m3.Text(c, m3.BodyMedium, "One message, so I know how many people use Meiro. Nothing is sent unless you choose.").TextColor(sc.OnSurfaceVariant)
-		m3.Text(c, m3.BodyMedium, "Send details adds your OS, architecture and the Meiro version. Just ping sends only a random ID.").TextColor(sc.OnSurfaceVariant)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			if m3.Button(c, m3.ButtonSpec{Label: "No thanks", Kind: m3.TextOnly, Key: "decline-usage-ping"}).Clicked() {
+// privacyDialog asks about the install ping while a.privacy.ask is set.
+// The dialog is made once per theme: its signal follows the plain field,
+// and answers it when the dialog is closed any other way.
+func (a *app) privacyDialog() {
+	sc := m3.Of().Scheme
+	open := ui.NewSignal(false)
+	ui.Watch(func() bool { a.t.dialogs.Get(); return a.privacy.ask }, func(ask, _ bool) { open.Set(ask) })
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v && a.privacy.ask {
+			a.on(func() {
 				a.privacy.ask = false
 				a.declineUsagePing()
-			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if m3.Button(c, m3.ButtonSpec{Label: "Just ping", Kind: m3.TextOnly, Key: "ping-without-details"}).Clicked() {
-					a.privacy.ask = false
-					a.answerUsagePing(false)
-				}
-				if m3.Button(c, m3.ButtonSpec{Label: "Send details", Key: "ping-with-details"}).Clicked() {
-					a.privacy.ask = false
-					a.answerUsagePing(true)
-				}
+			})()
+		}
+	})
+	answer := func(fn func()) func() {
+		return func() {
+			a.on(func() {
+				a.privacy.ask = false
+				fn()
+			})()
+			open.Set(false)
+		}
+	}
+	m3.Dialog(open, 520, func() {
+		m3.EmphasizedText(m3.HeadlineSmall, "Send one anonymous ping?")
+		m3.Text(m3.BodyMedium, "One message, so I know how many people use Meiro. Nothing is sent unless you choose.").Style(s.TextColor(sc.OnSurfaceVariant))
+		m3.Text(m3.BodyMedium, "Send details adds your OS, architecture and the Meiro version. Just ping sends only a random ID.").Style(s.TextColor(sc.OnSurfaceVariant))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			m3.Button(m3.ButtonSpec{Label: "No thanks", Kind: m3.TextOnly, Key: "decline-usage-ping", OnClick: answer(a.declineUsagePing)})
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				m3.Button(m3.ButtonSpec{Label: "Just ping", Kind: m3.TextOnly, Key: "ping-without-details", OnClick: answer(func() { a.answerUsagePing(false) })})
+				m3.Button(m3.ButtonSpec{Label: "Send details", Key: "ping-with-details", OnClick: answer(func() { a.answerUsagePing(true) })})
 			})
 		})
 	})
-	if !open && a.privacy.ask {
-		a.privacy.ask = false
-		a.declineUsagePing()
-	}
 }
 
-func (a *app) privacyCard(c *ui.Context) {
+type pingKey struct{ sent, details bool }
+
+func (a *app) privacyCard() {
 	if a.capture == nil && a.sendCrash == nil {
 		return
 	}
-	sc := m3.Of(c).Scheme
-	a.settingsCard(c, "Privacy", m3.IconShield, func() {
+	sc := m3.Of().Scheme
+	ping := settingSignal(a, a.usagePingOn, a.setUsagePing)
+	details := settingSignal(a, func() bool { return a.settings.UsagePingDetails }, func(on bool) {
+		a.settings.UsagePingDetails = on
+		a.saveSettings()
+	})
+	crashes := settingSignal(a, func() bool { return a.settings.CrashReports }, func(on bool) {
+		a.settings.CrashReports = on
+		a.saveSettings()
+	})
+	a.settingsCard("Privacy", m3.IconShield, func() {
 		if a.capture != nil {
-			ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-				body := "One message on first run, so I know how many people use Meiro. It carries a random ID and nothing about you."
-				if a.settings.UsagePingSent {
-					body = "Sent, ping only. It carried a random ID and nothing about you."
-					if a.settings.UsagePingDetails {
-						body = "Sent with the OS, architecture and Meiro version. It carried nothing else."
+			region(a, "the anonymous ping", func() pingKey {
+				a.t.settings.Get()
+				return pingKey{a.settings.UsagePingSent, a.settings.UsagePingSent && a.settings.UsagePingDetails}
+			}, func(k pingKey) {
+				ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+					body := "One message on first run, so I know how many people use Meiro. It carries a random ID and nothing about you."
+					if k.sent {
+						body = "Sent, ping only. It carried a random ID and nothing about you."
+						if k.details {
+							body = "Sent with the OS, architecture and Meiro version. It carried nothing else."
+						}
 					}
-				}
-				settingLabel(c, "Anonymous ping", body).Grow(1)
-				if a.settings.UsagePingSent {
-					ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Icon(c, m3.IconCheck).FontSize(20).TextColor(sc.Primary)
-						m3.Text(c, m3.LabelLarge, "Sent").TextColor(sc.Primary)
-					})
-					return
-				}
-				on := a.usagePingOn()
-				if m3.Switch(c, &on, "Anonymous install ping").Changed() {
-					a.setUsagePing(on)
+					settingLabel("Anonymous ping", body).Style(s.Grow(1))
+					if k.sent {
+						ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+							ui.Icon(m3.IconCheck).Style(s.FontSize(20), s.TextColor(sc.Primary))
+							m3.Text(m3.LabelLarge, "Sent").Style(s.TextColor(sc.Primary))
+						})
+						return
+					}
+					m3.Switch(ping, "Anonymous install ping")
+				})
+			})
+			region(a, "the system details", func() bool {
+				a.t.settings.Get()
+				return a.usagePingOn() && !a.settings.UsagePingSent
+			}, func(show bool) {
+				if show {
+					settingSwitchRow("System details", "Include the OS, architecture and Meiro version with the ping, so I can see which builds people run.", "Include system details", details)
 				}
 			})
-			if a.usagePingOn() && !a.settings.UsagePingSent {
-				ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-					settingLabel(c, "System details", "Include the OS, architecture and Meiro version with the ping, so I can see which builds people run.").Grow(1)
-					on := a.settings.UsagePingDetails
-					if m3.Switch(c, &on, "Include system details").Changed() {
-						a.settings.UsagePingDetails = on
-						a.saveSettings()
-					}
-				})
-			}
 		}
 		if a.sendCrash != nil {
-			ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-				settingLabel(c, "Crash reports", "When Meiro crashes, send the details to Sentry. Passwords, cookies and web addresses are removed first. Off unless you turn it on.").Grow(1)
-				on := a.settings.CrashReports
-				if m3.Switch(c, &on, "Send crash reports").Changed() {
-					a.settings.CrashReports = on
-					a.saveSettings()
-				}
-			})
+			settingSwitchRow("Crash reports", "When Meiro crashes, send the details to Sentry. Passwords, cookies and web addresses are removed first. Off unless you turn it on.", "Send crash reports", crashes)
 		}
-		ui.Row(c).Gap(16).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			if m3.Button(c, m3.ButtonSpec{Label: "What is sent", Kind: m3.TextOnly, Key: "privacy-learn-card"}).Clicked() {
-				a.openPrivacy()
-			}
+		ui.Row().Style(s.Gap(16), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			m3.Button(m3.ButtonSpec{Label: "What is sent", Kind: m3.TextOnly, Key: "privacy-learn-card", OnClick: a.on(a.openPrivacy)})
 		})
 	})
 }
@@ -212,7 +220,7 @@ func (a *app) privacyCard(c *ui.Context) {
 func (a *app) openPrivacy() {
 	spawn(a, func() error { return a.openURL(privacyURL) }, func(err error) {
 		if err != nil {
-			a.notice = "Could not open the privacy page: " + err.Error()
+			a.say("Could not open the privacy page: " + err.Error())
 		}
 	})
 }

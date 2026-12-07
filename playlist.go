@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/m3"
@@ -20,8 +21,8 @@ var newPlaylistItem = youtube.MusicItem{ID: newPlaylistID, Title: "New playlist"
 func isNewPlaylist(item youtube.MusicItem) bool { return item.ID == newPlaylistID }
 
 type newPlaylistState struct {
-	open bool
-	name string
+	open *ui.Signal[bool]
+	name *ui.Signal[string]
 	song youtube.MusicItem
 	busy bool
 	err  string
@@ -30,7 +31,7 @@ type newPlaylistState struct {
 const writeTimeout = time.Minute
 
 func (a *app) openNewPlaylist(song youtube.MusicItem) {
-	a.newPlaylist = &newPlaylistState{open: true, song: song}
+	a.newPlaylist = &newPlaylistState{open: ui.NewSignal(true), name: ui.NewSignal(""), song: song}
 }
 
 func (a *app) createNewPlaylist() {
@@ -38,12 +39,13 @@ func (a *app) createNewPlaylist() {
 	if d == nil {
 		return
 	}
-	name := strings.TrimSpace(d.name)
+	name := strings.TrimSpace(d.name.Peek())
 	if d.busy || name == "" {
 		return
 	}
 	client, song := a.client(), d.song
 	d.busy, d.err = true, ""
+	a.touch(a.t.dialogs)
 	type created struct {
 		id  string
 		err error
@@ -55,63 +57,66 @@ func (a *app) createNewPlaylist() {
 		return created{id, err}
 	}, func(r created) {
 		d.busy = false
+		a.touch(a.t.dialogs)
 		open := a.newPlaylist == d
 		switch {
 		case r.err != nil && open:
 			d.err = r.err.Error()
 		case r.err != nil:
-			a.notice = "Could not create “" + name + "”: " + firstLine(r.err.Error())
+			a.say("Could not create “" + name + "”: " + firstLine(r.err.Error()))
 		default:
 			a.showPlaylist(r.id, name)
 			if open {
 				a.newPlaylist = nil
 			}
-			a.notice = "Created “" + name + "”"
+			msg := "Created “" + name + "”"
 			if song.VideoID != "" {
-				a.notice = "Added “" + song.Title + "” to “" + name + "”"
+				msg = "Added “" + song.Title + "” to “" + name + "”"
 			}
+			a.say(msg)
 		}
 	})
 }
 
-func (a *app) newPlaylistDialog(c *ui.Context) {
+func (a *app) newPlaylistDialog() {
 	d := a.newPlaylist
 	if d == nil {
 		return
 	}
-	if !d.open {
-		a.newPlaylist = nil
-		return
-	}
-	sc := m3.Of(c).Scheme
-	m3.Dialog(c, &d.open, 480, func() {
-		m3.EmphasizedText(c, m3.HeadlineSmall, "New playlist")
+	ui.Watch(d.open.Get, func(v, _ bool) {
+		if !v && a.newPlaylist == d {
+			a.newPlaylist = nil
+			a.sync()
+		}
+	})
+	sc := m3.Of().Scheme
+	m3.Dialog(d.open, 480, func() {
+		m3.EmphasizedText(m3.HeadlineSmall, "New playlist")
 		if song := d.song; song.VideoID != "" {
-			m3.Text(c, m3.BodyMedium, "It will hold “"+song.Title+"”.").TextColor(sc.OnSurfaceVariant).SingleLine()
+			m3.Text(m3.BodyMedium, "It will hold “"+song.Title+"”.").Style(s.TextColor(sc.OnSurfaceVariant), s.SingleLine(true))
 		}
-		m3.Text(c, m3.BodyMedium, "Meiro makes it private to your account.").TextColor(sc.OnSurfaceVariant)
-		box := ui.Column(c.Key("playlist-name")).Padding(12, 16).Radius(m3.Large).Background(sc.SurfaceContainerHighest)
-		if box.FocusWithin() {
-			box.Border(2, sc.Primary)
-		}
-		box.Children(func() {
-			ui.TextInputBase(c.Key("playlist-name-field"), &d.name).
-				Placeholder("Playlist name").Label("Name").TextColor(sc.OnSurface).FontSize(16).AutoFocus().
-				OnSubmit(a.createNewPlaylist)
+		m3.Text(m3.BodyMedium, "Meiro makes it private to your account.").Style(s.TextColor(sc.OnSurfaceVariant))
+		ui.Column().Key("playlist-name").Style(s.Padding(12, 16), s.Radius(m3.Large), s.Background(sc.SurfaceContainerHighest),
+			s.FocusWithin(s.BorderWidth(2), s.BorderColor(sc.Primary))).Children(func() {
+			ui.TextInputBase(d.name).
+				Placeholder("Playlist name").
+				OnSubmit(a.on(a.createNewPlaylist)).Key("playlist-name-field").
+				Label("Name").Style(s.TextColor(sc.OnSurface), s.FontSize(16)).AutoFocus()
 		})
-		if d.err != "" {
-			m3.Text(c, m3.BodyMedium, d.err).TextColor(sc.Error).MaxLines(4)
-		}
-		ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			if d.busy {
-				m3.LoadingIndicator(c, 40, false)
+		region(a, "the new playlist dialog's state", func() dialogKey {
+			a.t.dialogs.Get()
+			return dialogKey{busy: d.busy, err: d.err, disabled: strings.TrimSpace(d.name.Get()) == ""}
+		}, func(k dialogKey) {
+			if k.err != "" {
+				m3.Text(m3.BodyMedium, k.err).Style(s.TextColor(sc.Error), s.MaxLines(4))
 			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-new-playlist"}).Clicked() {
-				a.newPlaylist = nil
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Create", Disabled: d.busy || strings.TrimSpace(d.name) == "", Key: "create-playlist"}).Clicked() {
-				a.createNewPlaylist()
-			}
+			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+				if k.busy {
+					m3.LoadingIndicator(40, false)
+				}
+				m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-new-playlist", OnClick: a.on(func() { a.newPlaylist = nil })})
+				m3.Button(m3.ButtonSpec{Label: "Create", Disabled: k.busy || k.disabled, Key: "create-playlist", OnClick: a.on(a.createNewPlaylist)})
+			})
 		})
 	})
 }
@@ -131,7 +136,7 @@ func (a *app) showPlaylist(id, name string) {
 }
 
 type deletePlaylistState struct {
-	open  bool
+	open  *ui.Signal[bool]
 	id    string
 	title string
 	busy  bool
@@ -142,35 +147,38 @@ func (a *app) askDeletePlaylist(id, title string) {
 	if id == "" {
 		return
 	}
-	a.deletePlaylist = &deletePlaylistState{open: true, id: id, title: title}
+	a.deletePlaylist = &deletePlaylistState{open: ui.NewSignal(true), id: id, title: title}
 }
 
-func (a *app) deletePlaylistDialog(c *ui.Context) {
+func (a *app) deletePlaylistDialog() {
 	d := a.deletePlaylist
 	if d == nil {
 		return
 	}
-	if !d.open {
-		a.deletePlaylist = nil
-		return
-	}
-	sc := m3.Of(c).Scheme
-	m3.Dialog(c, &d.open, 480, func() {
-		m3.EmphasizedText(c, m3.HeadlineSmall, "Delete playlist")
-		m3.Text(c, m3.BodyMedium, playlistName(d.title)+" is deleted from your account, and this cannot be undone.").TextColor(sc.OnSurfaceVariant)
-		if d.err != "" {
-			m3.Text(c, m3.BodyMedium, d.err).TextColor(sc.Error).MaxLines(4)
+	ui.Watch(d.open.Get, func(v, _ bool) {
+		if !v && a.deletePlaylist == d {
+			a.deletePlaylist = nil
+			a.sync()
 		}
-		ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			if d.busy {
-				m3.LoadingIndicator(c, 40, false)
+	})
+	sc := m3.Of().Scheme
+	m3.Dialog(d.open, 480, func() {
+		m3.EmphasizedText(m3.HeadlineSmall, "Delete playlist")
+		m3.Text(m3.BodyMedium, playlistName(d.title)+" is deleted from your account, and this cannot be undone.").Style(s.TextColor(sc.OnSurfaceVariant))
+		region(a, "the delete playlist dialog's state", func() dialogKey {
+			a.t.dialogs.Get()
+			return dialogKey{busy: d.busy, err: d.err}
+		}, func(k dialogKey) {
+			if k.err != "" {
+				m3.Text(m3.BodyMedium, k.err).Style(s.TextColor(sc.Error), s.MaxLines(4))
 			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-delete-playlist"}).Clicked() {
-				a.deletePlaylist = nil
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Delete", Kind: m3.Filled, Disabled: d.busy, Key: "confirm-delete-playlist"}).Clicked() {
-				a.confirmDeletePlaylist()
-			}
+			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+				if k.busy {
+					m3.LoadingIndicator(40, false)
+				}
+				m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-delete-playlist", OnClick: a.on(func() { a.deletePlaylist = nil })})
+				m3.Button(m3.ButtonSpec{Label: "Delete", Kind: m3.Filled, Disabled: k.busy, Key: "confirm-delete-playlist", OnClick: a.on(a.confirmDeletePlaylist)})
+			})
 		})
 	})
 }
@@ -182,6 +190,7 @@ func (a *app) confirmDeletePlaylist() {
 	}
 	client, id, title := a.client(), d.id, d.title
 	d.busy, d.err = true, ""
+	a.touch(a.t.dialogs)
 	spawn(a, func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 		defer cancel()
@@ -189,11 +198,12 @@ func (a *app) confirmDeletePlaylist() {
 	}, func(err error) {
 		open := a.deletePlaylist == d
 		d.busy = false
+		a.touch(a.t.dialogs)
 		switch {
 		case err != nil && open:
 			d.err = writeFailure(err)
 		case err != nil:
-			a.notice = "Could not delete " + playlistName(title) + ": " + writeFailure(err)
+			a.say("Could not delete " + playlistName(title) + ": " + writeFailure(err))
 		default:
 			if open {
 				a.deletePlaylist = nil
@@ -201,9 +211,9 @@ func (a *app) confirmDeletePlaylist() {
 			a.forgetPlaylist(id)
 			switch strings.TrimSpace(title) {
 			case "":
-				a.notice = "Playlist deleted"
+				a.say("Playlist deleted")
 			default:
-				a.notice = "Deleted “" + title + "”"
+				a.say("Deleted “" + title + "”")
 			}
 		}
 	})
@@ -241,19 +251,19 @@ func (a *app) forgetPlaylist(id string) {
 }
 
 type addToPlaylistState struct {
-	open      bool
+	open      *ui.Signal[bool]
 	item      youtube.MusicItem
 	playlists []youtube.MusicItem
+	rev       int
 	load      task
 	busy      bool
 	err       string
-	list      ui.ListState
 }
 
 const likedMusicID = "LM"
 
 func (a *app) openAddToPlaylist(item youtube.MusicItem) {
-	d := &addToPlaylistState{open: true, item: item}
+	d := &addToPlaylistState{open: ui.NewSignal(true), item: item}
 	a.addToPlaylist = d
 	client := a.client()
 	if known := a.knownPlaylists; known.client == client {
@@ -262,6 +272,7 @@ func (a *app) openAddToPlaylist(item youtube.MusicItem) {
 	startTask(a, &d.load, writeTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
 		return client.StreamLibrary(ctx, nil)
 	}, func(library *youtube.BrowseResult, err error) {
+		defer a.touch(a.t.dialogs)
 		if err != nil {
 			if len(d.playlists) == 0 {
 				d.err = err.Error()
@@ -269,6 +280,7 @@ func (a *app) openAddToPlaylist(item youtube.MusicItem) {
 			return
 		}
 		d.playlists = libraryPlaylists(library)
+		d.rev++
 		a.knownPlaylists = knownPlaylists{client: client, items: d.playlists}
 	})
 }
@@ -319,10 +331,10 @@ func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
 		return client.RemoveFromPlaylist(ctx, playlistID, item.PlaylistSetID)
 	}, func(err error) {
 		if err != nil {
-			a.notice = "Could not remove “" + item.Title + "” from playlist: " + firstLine(err.Error())
+			a.say("Could not remove “" + item.Title + "” from playlist: " + firstLine(err.Error()))
 			return
 		}
-		a.notice = "Removed “" + item.Title + "” from playlist"
+		a.say("Removed “" + item.Title + "” from playlist")
 		if route, currentID := a.route(); route.id == routePlaylist && currentID == playlistID {
 			a.loadPage(route, playlistID)
 		}
@@ -352,11 +364,11 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 			if open {
 				a.dismissAddToPlaylist()
 			}
-			a.notice = "“" + item.Title + "” is already in “" + playlist.Title + "”"
+			a.say("“" + item.Title + "” is already in “" + playlist.Title + "”")
 		case err != nil && open:
 			d.err = err.Error()
 		case err != nil:
-			a.notice = "Could not add “" + item.Title + "” to “" + playlist.Title + "”: " + firstLine(err.Error())
+			a.say("Could not add “" + item.Title + "” to “" + playlist.Title + "”: " + firstLine(err.Error()))
 		default:
 			if open {
 				a.dismissAddToPlaylist()
@@ -365,133 +377,159 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 			if r, id := a.route(); r.id == routePlaylist && strings.TrimPrefix(id, "VL") == strings.TrimPrefix(target.ID, "VL") {
 				a.loadPage(r, id)
 			}
-			a.notice = "Added “" + item.Title + "” to “" + playlist.Title + "”"
+			a.say("Added “" + item.Title + "” to “" + playlist.Title + "”")
 		}
 	})
 }
 
-func (a *app) addToPlaylistDialog(c *ui.Context) {
+func (a *app) addToPlaylistDialog() {
 	d := a.addToPlaylist
 	if d == nil {
 		return
 	}
-	if !d.open {
-		a.dismissAddToPlaylist()
-		return
-	}
-	sc := m3.Of(c).Scheme
-	m3.Dialog(c, &d.open, 480, func() {
-		m3.EmphasizedText(c, m3.HeadlineSmall, "Add to playlist")
+	ui.Watch(d.open.Get, func(v, _ bool) {
+		if !v && a.addToPlaylist == d {
+			a.dismissAddToPlaylist()
+			a.sync()
+		}
+	})
+	sc := m3.Of().Scheme
+	m3.Dialog(d.open, 480, func() {
+		m3.EmphasizedText(m3.HeadlineSmall, "Add to playlist")
 		if title := d.item.Title; title != "" {
-			m3.Text(c, m3.BodyMedium, title).TextColor(sc.OnSurfaceVariant).SingleLine()
+			m3.Text(m3.BodyMedium, title).Style(s.TextColor(sc.OnSurfaceVariant), s.SingleLine(true))
 		}
-		switch {
-		case len(d.playlists) == 0 && d.load.busy():
-			ui.Row(c).Height(72).Center().Children(func() { m3.LoadingIndicator(c, 40, true) })
-		case d.err != "":
-			m3.Text(c, m3.BodyMedium, d.err).TextColor(sc.Error).MaxLines(4)
-		case len(d.playlists) == 0:
-			m3.Text(c, m3.BodyMedium, "You have no playlists yet.").TextColor(sc.OnSurfaceVariant)
-		default:
-			playlists := d.playlists
-			list := &d.list
-			list.Key = func(i int) any {
-				if i >= len(playlists) {
-					return nil
+		region(a, "the add to playlist dialog's state", func() dialogKey {
+			a.t.dialogs.Get()
+			return dialogKey{busy: d.busy, err: d.err, playlists: len(d.playlists), rev: d.rev, loading: d.load.busy()}
+		}, func(k dialogKey) {
+			switch {
+			case k.playlists == 0 && k.loading:
+				ui.Row().Style(s.Height(72), s.Align(s.Center), s.Justify(s.Center)).Children(func() { m3.LoadingIndicator(40, true) })
+			case k.err != "":
+				m3.Text(m3.BodyMedium, k.err).Style(s.TextColor(sc.Error), s.MaxLines(4))
+			case k.playlists == 0:
+				m3.Text(m3.BodyMedium, "You have no playlists yet.").Style(s.TextColor(sc.OnSurfaceVariant))
+			default:
+				playlists := d.playlists
+				ui.List(playlists, func(p youtube.MusicItem) string { return itemKey("add-to", p) }, func(p youtube.MusicItem, _ ui.ListRow) {
+					a.playlistChoice(p)
+				}).Style(s.Height(min(float32(len(playlists))*playlistChoiceHeight, 280)))
+			}
+			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+				if k.busy {
+					m3.LoadingIndicator(40, false)
 				}
-				return itemKey("add-to", playlists[i])
-			}
-			ui.List(c, list, len(playlists), func(i int) {
-				a.playlistChoice(c, playlists[i])
-			}).Height(min(float32(len(playlists))*playlistChoiceHeight, 280))
-		}
-		ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			if d.busy {
-				m3.LoadingIndicator(c, 40, false)
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "New playlist", Kind: m3.TextOnly, Key: "new-playlist-from-picker"}).Clicked() {
-				song := d.item
-				a.dismissAddToPlaylist()
-				a.openNewPlaylist(song)
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-add-to-playlist"}).Clicked() {
-				a.dismissAddToPlaylist()
-			}
+				m3.Button(m3.ButtonSpec{Label: "New playlist", Kind: m3.TextOnly, Key: "new-playlist-from-picker", OnClick: a.on(func() {
+					song := d.item
+					a.dismissAddToPlaylist()
+					a.openNewPlaylist(song)
+				})})
+				m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-add-to-playlist", OnClick: a.on(a.dismissAddToPlaylist)})
+			})
 		})
 	})
 }
 
 const playlistChoiceHeight = 58
 
-func (a *app) playlistChoice(c *ui.Context, playlist youtube.MusicItem) {
-	sc := m3.Of(c).Scheme
-	row := ui.ButtonBase(c.Key(itemKey("add-to", playlist)))
-	row.Height(56).Margin(0, 0, 2).PaddingX(8).Gap(12).AlignItems(ui.Center).Radius(m3.Large).Cursor(ui.CursorPointer).
-		Label("Add to " + playlist.Title).
-		Background(m3.StateFill(ui.Transparent, sc.OnSurface, row.Hovered(), row.Pressed(), row.FocusVisible()))
+func (a *app) playlistChoice(playlist youtube.MusicItem) {
+	sc := m3.Of().Scheme
+	row := ui.ButtonBase().Key(itemKey("add-to", playlist))
+	row.Style(s.Height(56), s.Margin(0, 0, 2), s.PaddingX(8), s.Gap(12), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer),
+		s.Background(func() s.Color { return m3.StateFill(s.Transparent, sc.OnSurface, false, false, row.FocusVisible()) }),
+		s.Hover(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, true, false, false))),
+		s.Pressed(s.Background(m3.StateFill(s.Transparent, sc.OnSurface, false, true, false)))).
+		Label("Add to " + playlist.Title)
 	row.Children(func() {
-		a.art(c, playlist.Thumbnail, 96, 40, m3.Small)
-		m3.Text(c, m3.BodyLarge, playlist.Title).Grow(1).SingleLine().TextColor(sc.OnSurface)
+		a.art(playlist.Thumbnail, 96, 40, m3.Small)
+		m3.Text(m3.BodyLarge, playlist.Title).Style(s.Grow(1), s.SingleLine(true), s.TextColor(sc.OnSurface))
 	})
-	if row.Clicked() {
-		a.choosePlaylist(playlist)
-	}
+	row.OnClick(a.on(func() { a.choosePlaylist(playlist) }))
 }
 
 const detailSearchWidth = 520
 
 const detailSearchButton = 40
 
-func (a *app) playlistSearch(c *ui.Context) {
-	control := ui.Row(c.Key("playlist-search")).MinWidth(0).Grow(1).Shrink(1)
-	target := float32(0)
-	if a.detailSearchOpen {
-		target = 1
+func (a *app) playlistSearch() {
+	open := ui.NewSignal(a.detailSearchOpen)
+	filter := ui.NewSignal(a.detailFilter)
+	ui.Watch(open.Get, func(v, _ bool) { a.detailSearchOpen = v })
+	ui.Watch(filter.Get, func(v, _ string) {
+		if a.detailFilter != v {
+			a.detailFilter = v
+			a.touch(a.t.page)
+			a.sync()
+		}
+	})
+	closeSearch := func() {
+		a.detailSearchHadFocus = false
+		open.Set(false)
+		filter.Set("")
 	}
-	grown := m3.Animate(control, "open", target, m3.SpatialFast)
-	if !a.detailSearchOpen && grown < 0.02 {
-		control.MaxWidth(detailSearchButton)
-		control.Children(func() {
-			button := m3.IconButton(c, m3.IconButtonSpec{
+	grown := m3.Animate(func() float32 {
+		if open.Get() {
+			return 1
+		}
+		return 0
+	}, m3.SpatialFast)
+	maxWidth := func() float32 {
+		width := float32(detailSearchWidth)
+		if w := a.listWidth.Get(); w > 0 {
+			width = min(width, w-48)
+		}
+		return width
+	}
+	control := ui.Row().Key("playlist-search").Style(s.MinWidth(0), s.Grow(1), s.Shrink(1),
+		s.MaxWidth(func() float32 {
+			if !open.Get() && grown.Get() < 0.02 {
+				return detailSearchButton
+			}
+			return detailSearchButton + (maxWidth()-detailSearchButton)*min(max(grown.Get(), 0), 1)
+		}))
+	control.Children(func() {
+		ui.Show(func() bool { return open.Get() || grown.Get() >= 0.02 }, func() {
+			// The bar is as wide as the room it grows into, which follows the
+			// list's width in place.
+			bar, _ := m3.SearchBar(m3.SearchSpec{
+				Value:       filter,
+				Placeholder: "Search in this playlist",
+				Key:         "playlist-search-bar",
+				Focus:       &a.detailSearchField,
+				Dismiss:     true,
+				Underline:   true,
+				NoClear:     true,
+				OnDismiss:   closeSearch,
+				OnFocus: func(focused bool) {
+					if a.detailSearchHadFocus && !focused && filter.Peek() == "" {
+						closeSearch()
+						return
+					}
+					a.detailSearchHadFocus = focused
+				},
+			})
+			bar.Style(s.MaxWidth(maxWidth))
+		}, func() {
+			m3.IconButton(m3.IconButtonSpec{
 				Icon: m3.IconSearch, Label: "Search in this playlist",
 				Kind: m3.StandardIcon, Size: m3.Small40, Key: "playlist-search-open",
+				OnClick: func() {
+					a.detailSearchHadFocus = false
+					open.Set(true)
+					ui.Flush()
+					a.detailSearchField.Focus()
+				},
 			})
-			if button.Clicked() {
-				a.detailSearchOpen = true
-				a.detailSearchField.Focus()
-				a.detailSearchHadFocus = false
-			}
 		})
-		return
-	}
-	maxWidth := float32(detailSearchWidth)
-	if a.listWidthLastFrame > 0 {
-		maxWidth = min(maxWidth, a.listWidthLastFrame-48)
-	}
-	control.MaxWidth(detailSearchButton + (maxWidth-detailSearchButton)*min(max(grown, 0), 1))
-	control.Children(func() {
-		result, _, _ := m3.SearchBar(c, m3.SearchSpec{
-			Value:       &a.detailFilter,
-			Placeholder: "Search in this playlist",
-			Key:         "playlist-search-bar",
-			Focus:       &a.detailSearchField,
-			MaxWidth:    maxWidth,
-			Dismiss:     true,
-			Underline:   true,
-			NoClear:     true,
-		})
-		if result.Dismissed {
-			a.closePlaylistSearch()
-		} else {
-			if a.detailSearchHadFocus && !result.Focused && a.detailFilter == "" {
-				a.closePlaylistSearch()
-			}
-			a.detailSearchHadFocus = result.Focused
-		}
 	})
 }
 
-func (a *app) closePlaylistSearch() {
-	a.detailSearchOpen, a.detailSearchHadFocus = false, false
-	a.detailFilter = ""
+type dialogKey struct {
+	busy      bool
+	err       string
+	disabled  bool
+	playlists int
+	rev       int
+	loading   bool
 }

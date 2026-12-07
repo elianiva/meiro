@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/ytdlp"
@@ -154,41 +155,61 @@ func streamRows(stream string) []detailRow {
 	return rows
 }
 
-func (a *app) nerdDialog(c *ui.Context) {
-	d := a.nerd
-	if d == nil {
-		return
+// nerdDialog shows the playback details while a.nerd is open. It is made
+// once per theme: its signal follows the plain field, and clears it when the
+// dialog is closed. The rows are made as the dialog opens and follow what
+// plays and the settings while it shows.
+func (a *app) nerdDialog() {
+	c := ui.Current()
+	sc := m3.Of().Scheme
+	open := ui.NewSignal(false)
+	ui.Watch(func() bool { a.t.dialogs.Get(); return a.nerd != nil && a.nerd.open }, func(v, _ bool) { open.Set(v) })
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v && a.nerd != nil {
+			a.on(func() { a.nerd = nil })()
+		}
+	})
+	details := func() string {
+		var out strings.Builder
+		for _, row := range a.playbackDetails() {
+			fmt.Fprintf(&out, "%s\x00%s\x00", row.label, row.value)
+		}
+		return out.String()
 	}
-	if !d.open {
-		a.nerd = nil
-		return
-	}
-	sc := m3.Of(c).Scheme
-	rows := a.playbackDetails()
-	m3.Dialog(c, &d.open, 560, func() {
-		m3.EmphasizedText(c, m3.HeadlineSmall, "Playback details")
-		ui.Column(c).Padding(12, 16).Gap(8).Radius(m3.Large).Background(sc.SurfaceContainerHighest).Children(func() {
-			for i, row := range rows {
-				ui.Column(c).Gap(0).Key(c.Key("nerd-" + strconv.Itoa(i))).Children(func() {
-					m3.Text(c, m3.LabelSmall, row.label).TextColor(sc.OnSurfaceVariant)
-					m3.Text(c, m3.BodyMedium, row.value).TextColor(sc.OnSurface)
-				})
-			}
+	m3.Dialog(open, 560, func() {
+		// The body is made as the dialog opens. The rows follow the player
+		// (volume, speed, loudness) and what plays, frame by frame, as long
+		// as it shows.
+		shown := ui.NewSignal(details())
+		ui.OnFrame(func(ui.Frame) bool {
+			shown.Set(details())
+			return true
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			if stream := a.streamAddress(); stream != "" && m3.Button(c, m3.ButtonSpec{Label: "Copy URL", Kind: m3.TextOnly, Key: "copy-nerd-url"}).Clicked() {
-				c.WriteClipboard(stream)
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Copy", Kind: m3.TextOnly, Key: "copy-nerd"}).Clicked() {
+		m3.EmphasizedText(m3.HeadlineSmall, "Playback details")
+		region(a, "the playback details", shown.Get, func(string) {
+			ui.Column().Style(s.Padding(12, 16), s.Gap(8), s.Radius(m3.Large), s.Background(sc.SurfaceContainerHighest)).Children(func() {
+				for i, row := range a.playbackDetails() {
+					ui.Column().Style(s.Gap(0)).Key("nerd-" + strconv.Itoa(i)).Children(func() {
+						m3.Text(m3.LabelSmall, row.label).Style(s.TextColor(sc.OnSurfaceVariant))
+						m3.Text(m3.BodyMedium, row.value).Style(s.TextColor(sc.OnSurface))
+					})
+				}
+			})
+		})
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			region(a, "the copy URL button", func() string { shown.Get(); return a.streamAddress() }, func(stream string) {
+				if stream != "" {
+					m3.Button(m3.ButtonSpec{Label: "Copy URL", Kind: m3.TextOnly, Key: "copy-nerd-url", OnClick: func() { c.Clipboard().SetText(stream) }})
+				}
+			})
+			m3.Button(m3.ButtonSpec{Label: "Copy", Kind: m3.TextOnly, Key: "copy-nerd", OnClick: func() {
 				var out strings.Builder
-				for _, row := range rows {
+				for _, row := range a.playbackDetails() {
 					fmt.Fprintf(&out, "%s: %s\n", row.label, row.value)
 				}
-				c.WriteClipboard(out.String())
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Close", Key: "close-nerd"}).Clicked() {
-				a.nerd = nil
-			}
+				c.Clipboard().SetText(out.String())
+			}})
+			m3.Button(m3.ButtonSpec{Label: "Close", Key: "close-nerd", OnClick: func() { open.Set(false) }})
 		})
 	})
 }

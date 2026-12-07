@@ -7,71 +7,77 @@ import (
 	"log"
 	"os"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/lastfm"
 	"github.com/elianiva/meiro/m3"
 )
 
-func (a *app) lastFMCard(c *ui.Context) {
+type lastFMKey struct {
+	configured, connecting bool
+	user                   string
+	reconnect              bool
+	queued                 int
+	err                    string
+}
+
+func (a *app) lastFMCard() {
 	s := &a.scrobble
-	sc := m3.Of(c).Scheme
-	a.settingsCard(c, "Last.fm", m3.IconMusicNote, func() {
-		switch {
-		case !s.client.Configured():
-			settingLabel(c, "Scrobbling", "This build of Meiro has no Last.fm application key, so it cannot connect to Last.fm.")
-		case s.connect.busy():
-			ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-				settingLabel(c, "Waiting for approval", "Approve Meiro on the Last.fm page that opened in your browser. Meiro connects as soon as you do, and never sees your Last.fm password.").Grow(1)
-				m3.LoadingIndicator(c, 40, false)
-				if m3.Button(c, m3.ButtonSpec{Label: "Cancel", Kind: m3.Outlined, Size: m3.Medium56, Key: "lastfm-cancel"}).Clicked() {
-					a.cancelLastFMConnect()
+	sc := m3.Of().Scheme
+	a.settingsCard("Last.fm", m3.IconMusicNote, func() {
+		region(a, "the Last.fm settings", func() lastFMKey {
+			a.t.lastfm.Get()
+			a.t.settings.Get()
+			return lastFMKey{s.client.Configured(), s.connect.busy(), a.settings.LastFMUser, s.reconnect, s.outbox.Len(), s.connectErr}
+		}, func(k lastFMKey) {
+			ui.Column().Style(style.Gap(22)).Children(func() {
+				switch {
+				case !k.configured:
+					settingLabel("Scrobbling", "This build of Meiro has no Last.fm application key, so it cannot connect to Last.fm.")
+				case k.connecting:
+					ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
+						settingLabel("Waiting for approval", "Approve Meiro on the Last.fm page that opened in your browser. Meiro connects as soon as you do, and never sees your Last.fm password.").Style(style.Grow(1))
+						m3.LoadingIndicator(40, false)
+						m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.Outlined, Size: m3.Medium56, Key: "lastfm-cancel", OnClick: a.on(a.cancelLastFMConnect)})
+					})
+				case k.user == "":
+					ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
+						settingLabel("Scrobbling", "Send the tracks you listen to, and what is playing now, to your Last.fm profile.").Style(style.Grow(1))
+						m3.Button(m3.ButtonSpec{Label: "Connect Last.fm", Kind: m3.Filled, Size: m3.Medium56, Key: "lastfm-connect", OnClick: a.on(a.connectLastFM)})
+					})
+				default:
+					a.lastFMConnected(k)
+				}
+				if k.err != "" {
+					m3.Text(m3.BodyMedium, k.err).Style(style.TextColor(sc.Error), style.MaxLines(3))
 				}
 			})
-		case a.settings.LastFMUser == "":
-			ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-				settingLabel(c, "Scrobbling", "Send the tracks you listen to, and what is playing now, to your Last.fm profile.").Grow(1)
-				if m3.Button(c, m3.ButtonSpec{Label: "Connect Last.fm", Kind: m3.Filled, Size: m3.Medium56, Key: "lastfm-connect"}).Clicked() {
-					a.connectLastFM()
-				}
-			})
-		default:
-			a.lastFMConnected(c)
-		}
-		if s.connectErr != "" {
-			m3.Text(c, m3.BodyMedium, s.connectErr).TextColor(sc.Error).MaxLines(3)
-		}
+		})
 	})
 }
 
-func (a *app) lastFMConnected(c *ui.Context) {
-	s := &a.scrobble
-	sc := m3.Of(c).Scheme
-	ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
+func (a *app) lastFMConnected(k lastFMKey) {
+	sc := m3.Of().Scheme
+	scrobbling := settingSignal(a, func() bool { return !a.settings.LastFMPaused }, func(on bool) { a.setLastFMPaused(!on) })
+	ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
 		body := "Plays are sent to Last.fm after you have listened to them for long enough."
-		if n := s.outbox.Len(); n > 0 {
-			body += fmt.Sprintf(" %d waiting to be sent.", n)
+		if k.queued > 0 {
+			body += fmt.Sprintf(" %d waiting to be sent.", k.queued)
 		}
-		settingLabel(c, "Connected as "+a.settings.LastFMUser, body).Grow(1)
-		if m3.Button(c, m3.ButtonSpec{Label: "Disconnect", Kind: m3.Tonal, Size: m3.Medium56, Key: "lastfm-disconnect"}).Clicked() {
-			a.disconnectLastFM()
-		}
+		settingLabel("Connected as "+k.user, body).Style(style.Grow(1))
+		m3.Button(m3.ButtonSpec{Label: "Disconnect", Kind: m3.Tonal, Size: m3.Medium56, Key: "lastfm-disconnect", OnClick: a.on(a.disconnectLastFM)})
 	})
-	if s.reconnect {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, m3.IconError).FontSize(24).TextColor(sc.Error)
-			settingLabel(c, "Connect again", "Last.fm no longer accepts this connection. Plays wait on this device until you reconnect.").Grow(1)
-			if m3.Button(c, m3.ButtonSpec{Label: "Reconnect", Kind: m3.Filled, Size: m3.Medium56, Key: "lastfm-reconnect"}).Clicked() {
-				a.connectLastFM()
-			}
+	if k.reconnect {
+		ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
+			ui.Icon(m3.IconError).Style(style.FontSize(24), style.TextColor(sc.Error))
+			settingLabel("Connect again", "Last.fm no longer accepts this connection. Plays wait on this device until you reconnect.").Style(style.Grow(1))
+			m3.Button(m3.ButtonSpec{Label: "Reconnect", Kind: m3.Filled, Size: m3.Medium56, Key: "lastfm-reconnect", OnClick: a.on(a.connectLastFM)})
 		})
 	}
-	ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-		settingLabel(c, "Scrobble plays", "Turn off to pause scrobbling without disconnecting.").Grow(1)
-		on := !a.settings.LastFMPaused
-		if m3.Switch(c, &on, "Scrobble to Last.fm").Changed() {
-			a.setLastFMPaused(!on)
-		}
+	ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
+		settingLabel("Scrobble plays", "Turn off to pause scrobbling without disconnecting.").Style(style.Grow(1))
+		m3.Switch(scrobbling, "Scrobble to Last.fm")
 	})
 }
 
@@ -82,9 +88,11 @@ func (a *app) connectLastFM() {
 	}
 	s.connectErr = ""
 	client := s.client
+	defer a.touch(a.t.lastfm)
 	startTask(a, &s.connect, scrobbleCallTimeout, func(ctx context.Context) (string, error) {
 		return client.Token(ctx)
 	}, func(token string, err error) {
+		defer a.touch(a.t.lastfm)
 		if err != nil {
 			s.connectErr = "Could not reach Last.fm: " + firstLine(err.Error())
 			return
@@ -100,6 +108,7 @@ func (a *app) connectLastFM() {
 func (a *app) awaitApproval(client *lastfm.Client, token string) {
 	s := &a.scrobble
 	sleep := a.sleep
+	defer a.touch(a.t.lastfm)
 	startTask(a, &s.connect, connectTimeout, func(ctx context.Context) (lastfm.Session, error) {
 		for {
 			session, err := client.Session(ctx, token)
@@ -111,6 +120,7 @@ func (a *app) awaitApproval(client *lastfm.Client, token string) {
 			}
 		}
 	}, func(session lastfm.Session, err error) {
+		defer a.touch(a.t.lastfm)
 		switch {
 		case errors.Is(err, context.DeadlineExceeded):
 			s.connectErr = "Last.fm was not approved in time. Try connecting again."
@@ -131,6 +141,7 @@ func (a *app) finishConnect(session lastfm.Session) {
 		}
 		return store.Save(context.Background(), session.Key)
 	}, func(err error) {
+		defer a.touch(a.t.lastfm)
 		if err != nil {
 			log.Printf("last.fm: saving the session: %v", err)
 			s.connectErr = "Meiro could not keep the Last.fm session safely, so it did not connect."
@@ -143,7 +154,7 @@ func (a *app) finishConnect(session lastfm.Session) {
 		s.session, s.reconnect, s.connectErr = session.Key, false, ""
 		a.settings.LastFMUser, a.settings.LastFMPaused = session.Name, false
 		a.saveSettings()
-		a.notice = "Connected to Last.fm as " + session.Name
+		a.say("Connected to Last.fm as " + session.Name)
 		a.followCurrent()
 		a.flushScrobbles()
 	})
@@ -152,6 +163,7 @@ func (a *app) finishConnect(session lastfm.Session) {
 func (a *app) cancelLastFMConnect() {
 	a.scrobble.connect.stop()
 	a.scrobble.connectErr = ""
+	a.touch(a.t.lastfm)
 }
 
 func (a *app) disconnectLastFM() {
@@ -164,6 +176,7 @@ func (a *app) disconnectLastFM() {
 	a.settings.LastFMUser, a.settings.LastFMPaused = "", false
 	s.outbox.Clear()
 	a.saveSettings()
+	a.touch(a.t.lastfm)
 	store := s.store
 	spawn(a, func() error {
 		if store.Path == "" {
@@ -173,7 +186,7 @@ func (a *app) disconnectLastFM() {
 	}, func(err error) {
 		if err != nil {
 			log.Printf("last.fm: removing the saved session: %v", err)
-			a.notice = "Disconnected, but Meiro could not delete the saved Last.fm session"
+			a.say("Disconnected, but Meiro could not delete the saved Last.fm session")
 		}
 	})
 }

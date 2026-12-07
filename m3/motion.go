@@ -3,6 +3,7 @@ package m3
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,49 +29,34 @@ func (s Spring) animation() ui.Animation {
 	}}
 }
 
-var (
-	spatialFastAnimation    = SpatialFast.animation()
-	spatialDefaultAnimation = SpatialDefault.animation()
-	spatialSlowAnimation    = SpatialSlow.animation()
-	effectsFastAnimation    = EffectsFast.animation()
-	effectsDefaultAnimation = EffectsDefault.animation()
-	effectsSlowAnimation    = EffectsSlow.animation()
-)
+// Motion is the style attribute that animates a change of position, size,
+// colour and shadow along the spring.
+func (s Spring) Motion() style.Attr {
+	return ui.Animate(&ui.Transition{Animation: s.animation(), Position: true, Size: true, Colors: true, Shadow: true})
+}
 
-func (s Spring) animationPointer() *ui.Animation {
-	switch s {
-	case SpatialFast:
-		return &spatialFastAnimation
-	case SpatialDefault:
-		return &spatialDefaultAnimation
-	case SpatialSlow:
-		return &spatialSlowAnimation
-	case EffectsFast:
-		return &effectsFastAnimation
-	case EffectsDefault:
-		return &effectsDefaultAnimation
-	case EffectsSlow:
-		return &effectsSlowAnimation
+// Shared is Motion for an element that flies in from the element of another
+// place that has the same match, fading over it.
+func (s Spring) Shared(match any) style.Attr {
+	return ui.Animate(&ui.Transition{Animation: s.animation(), Position: true, Size: true, Colors: true, Shadow: true, Match: match, Fly: true})
+}
+
+// Animate returns a value that follows target along the spring.
+func Animate(target func() float32, s Spring) *ui.Animated {
+	return ui.AnimateTo(target, s.animation())
+}
+
+// Fade is the style attribute that animates colour changes along the spring.
+func Fade(s Spring) style.Attr {
+	return ui.Animate(&ui.Transition{Colors: true, Animation: s.animation()})
+}
+
+// Rise returns a value heading to `to`, starting from `from` when entering.
+func Rise(from, to float32, entering bool, s Spring) *ui.Animated {
+	if !entering {
+		from = to
 	}
-	a := s.animation()
-	return &a
-}
-
-func (s Spring) Motion() ui.ElementTransition {
-	return ui.ElementTransition{Animation: s.animationPointer()}
-}
-
-func Animate(e ui.Element, key any, target float32, s Spring) float32 {
-	return e.AnimateTo(key, target, s.animation())
-}
-
-func Fade(s Spring) ui.ElementTransition {
-	return ui.ElementTransition{Colors: true, Animation: s.animationPointer()}
-}
-
-func Rise(e ui.Element, key any, from, to float32, entering bool, s Spring) float32 {
-	if entering {
-		e.Jump(key, from)
-	}
-	return Animate(e, key, to, s)
+	a := ui.NewAnimated(from, s.animation())
+	a.Set(to)
+	return a
 }

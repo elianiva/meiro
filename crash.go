@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/applog"
@@ -15,7 +16,7 @@ import (
 )
 
 type crashState struct {
-	open           bool
+	open           *ui.Signal[bool]
 	where, message string
 	details        string
 	reported       bool
@@ -40,22 +41,25 @@ func (a *app) guarded(where string, fn func()) {
 	fn()
 }
 
-func (a *app) frame(c *ui.Context) { a.guard(c, a.view) }
+// frame is the window's content: the view, guarded. A panic while the
+// view is made shows the crash dialog in its place; a panic in a region
+// built later is caught by a.built, and shows it over the window.
+func (a *app) frame() { a.guard(a.view) }
 
-func (a *app) guard(c *ui.Context, build func(*ui.Context)) {
-	if d := a.crash; d != nil && d.inView {
-		defer a.recoverMain("drawing the crash dialog")
-		m3.Provide(c, a.resolveTheme(c))
-		a.crashDialog(c)
-		return
-	}
+func (a *app) guard(build func()) {
 	defer func() {
 		if v := recover(); v != nil {
 			a.crashed("drawing the window", v, debug.Stack(), true)
-			a.refresh()
+			if !a.crashShown {
+				a.crashShown = true
+				if a.th == nil {
+					a.openTheme(ui.Current(), false)
+				}
+				a.crashRegion()
+			}
 		}
 	}()
-	build(c)
+	build()
 }
 
 func (a *app) crashed(where string, v any, stack []byte, inView bool) {
@@ -67,10 +71,11 @@ func (a *app) crashed(where string, v any, stack []byte, inView bool) {
 		return
 	}
 	a.crash = &crashState{
-		open: true, where: where, inView: inView,
+		open: ui.NewSignal(true), where: where, inView: inView,
 		message: applog.Redact(message), details: details,
 		reported: a.reportCrash(sentry.Crash{Where: where, Message: message, Details: details, Stack: string(stack)}),
 	}
+	a.touch(a.t.crash)
 }
 
 func crashDetails(where, message string, stack []byte) string {
@@ -82,45 +87,59 @@ func crashDetails(where, message string, stack []byte) string {
 		version, runtime.GOOS, runtime.GOARCH, runtime.Version(), where, message, stack)
 }
 
-func (a *app) crashDialog(c *ui.Context) {
+// crashRegion shows the crash dialog while a.crash is set. The dialog is
+// made for each crash, so its signal is the crash's own.
+func (a *app) crashRegion() {
+	region(a, "the crash dialog", func() *crashState { a.t.crash.Get(); return a.crash }, func(*crashState) { a.crashDialog() })
+}
+
+func (a *app) crashDialog() {
+	c := ui.Current()
 	d := a.crash
 	if d == nil {
 		return
 	}
-	closedByScrimOrEscape := !d.open
-	if closedByScrimOrEscape {
-		a.dismissCrash()
-		return
-	}
-	sc := m3.Of(c).Scheme
-	m3.Dialog(c, &d.open, 520, func() {
-		m3.EmphasizedText(c, m3.HeadlineSmall, "Meiro hit a problem")
-		m3.Text(c, m3.BodyMedium, "Something went wrong while "+d.where+". The details are in the log. Copying them helps when you report the problem.").
-			TextColor(sc.OnSurfaceVariant)
-		if d.reported {
-			m3.Text(c, m3.BodyMedium, "Crash reports are on, so Meiro sent this report to Sentry.").TextColor(sc.OnSurfaceVariant)
+	sc := m3.Of().Scheme
+	// Escape or the scrim closes the dialog through its signal.
+	ui.Watch(d.open.Get, func(open, _ bool) {
+		if !open {
+			a.dismissCrash()
+			a.sync()
 		}
-		ui.Column(c).Padding(12, 16).Radius(m3.Large).Background(sc.SurfaceContainerHighest).Children(func() {
-			m3.Text(c, m3.BodyMedium, d.message).TextColor(sc.OnSurface).MaxLines(4)
+	})
+	m3.Dialog(d.open, 520, func() {
+		m3.EmphasizedText(m3.HeadlineSmall, "Meiro hit a problem")
+		m3.Text(m3.BodyMedium, "Something went wrong while "+d.where+". The details are in the log. Copying them helps when you report the problem.").
+			Style(s.TextColor(sc.OnSurfaceVariant))
+		if d.reported {
+			m3.Text(m3.BodyMedium, "Crash reports are on, so Meiro sent this report to Sentry.").Style(s.TextColor(sc.OnSurfaceVariant))
+		}
+		ui.Column().Style(s.Padding(12, 16), s.Radius(m3.Large), s.Background(sc.SurfaceContainerHighest)).Children(func() {
+			m3.Text(m3.BodyMedium, d.message).Style(s.TextColor(sc.OnSurface), s.MaxLines(4))
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			if m3.Button(c, m3.ButtonSpec{Label: "Copy details", Kind: m3.TextOnly, Key: "copy-crash"}).Clicked() {
-				c.WriteClipboard(d.details)
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			m3.Button(m3.ButtonSpec{Label: "Copy details", Kind: m3.TextOnly, Key: "copy-crash", OnClick: func() {
+				c.Clipboard().SetText(d.details)
 				c.Toast("Details copied")
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Open logs", Kind: m3.TextOnly, Disabled: a.logsDir == "", Key: "open-crash-logs"}).Clicked() {
-				a.openLogs()
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Continue", Key: "dismiss-crash"}).Clicked() {
+			}})
+			m3.Button(m3.ButtonSpec{Label: "Open logs", Kind: m3.TextOnly, Disabled: a.logsDir == "", Key: "open-crash-logs", OnClick: a.openLogs})
+			m3.Button(m3.ButtonSpec{Label: "Continue", Key: "dismiss-crash", OnClick: func() {
 				a.dismissCrash()
-			}
+				a.sync()
+			}})
 		})
 	})
 }
 
 func (a *app) dismissCrash() {
-	if a.crash != nil && a.crash.inView {
-		a.navigate(routeHome)
+	d := a.crash
+	if d == nil {
+		return
 	}
 	a.crash = nil
+	a.touch(a.t.crash)
+	d.open.Set(false)
+	if d.inView {
+		a.navigate(routeHome)
+	}
 }

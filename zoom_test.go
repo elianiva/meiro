@@ -12,14 +12,17 @@ import (
 
 type contentSize struct{ w, h float32 }
 
-func sizedWindow(t *testing.T, a *app, w, h int) (*ui.Tester, func() contentSize) {
+func sizedWindow(t *testing.T, a *app, w, h float32) (*ui.Tester, func() contentSize) {
 	t.Helper()
-	var last contentSize
-	tt := ui.NewTester(func(c *ui.Context) {
-		last.w, last.h = c.Size()
-		a.view(c)
+	var size ui.Reader[ui.Size]
+	tt := ui.NewTester(func() {
+		size = ui.Current().Size()
+		a.view()
 	}, w, h)
-	return tt, func() contentSize { return last }
+	return tt, func() contentSize {
+		sz := size.Peek()
+		return contentSize{sz.Width, sz.Height}
+	}
 }
 
 func TestZoomShortcutsScaleTheWindow(t *testing.T) {

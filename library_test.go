@@ -127,7 +127,7 @@ func TestTakingAPlaylistOutOfTheLibraryFromItsCard(t *testing.T) {
 	if !ok {
 		t.Fatalf("the library has no Hype: %q", tt.Texts())
 	}
-	tt.Move(card.X+card.W/2, card.Y+card.H/2)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tt.Frame()
 	if err := tt.Click("More options for Hype"); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestTakingAPlaylistOutOfTheLibraryFromItsCard(t *testing.T) {
 		t.Fatalf("the removal was not announced: %q", tt.Texts())
 	}
 	card, _ = tt.Find("car radio")
-	tt.Move(card.X+card.W/2, card.Y+card.H/2)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tt.Frame()
 	if err := tt.Click("More options for car radio"); err != nil {
 		t.Fatal(err)
@@ -184,7 +184,7 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 			if !ok {
 				t.Fatalf("no suggested song: %q", tt.Texts())
 			}
-			tt.Move(card.X+card.W/2, card.Y+card.H/2)
+			tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 			tt.Frame()
 			for _, label := range []string{"More options for Suggestion One", "Add to playlist", "Add to Hype"} {
 				if err := tt.Click(label); err != nil {

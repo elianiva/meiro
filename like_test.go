@@ -24,7 +24,7 @@ func openTrackMenu(t *testing.T, tt *ui.Tester, title string) {
 	if !ok {
 		t.Fatalf("no row %q: %q", title, tt.Texts())
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	if err := tt.Click("More options for " + title); err != nil {
 		t.Fatal(err)
@@ -166,6 +166,8 @@ func TestSignedOutHasNoLike(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.openPlayer(tabQueue, false)
+	a.update(a.poll)
+	a.sync()
 	afterAnimations(tt)
 	for _, text := range tt.Texts() {
 		if strings.HasPrefix(text, "Like ") || strings.HasPrefix(text, "Unlike ") {
@@ -192,6 +194,8 @@ func TestThePlayerHeartShowsWhatYouTubeSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.openPlayer(tabQueue, false)
+	a.update(a.poll)
+	a.sync()
 	afterAnimations(tt)
 	if !tt.HasText("Unlike Album Track One") {
 		t.Fatalf("the player did not show the like /next reported: %q", tt.Texts())
@@ -222,6 +226,8 @@ func TestARejectedLikeIsTakenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.openPlayer(tabQueue, false)
+	a.update(a.poll)
+	a.sync()
 	afterAnimations(tt)
 
 	var held []func()

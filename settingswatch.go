@@ -211,6 +211,7 @@ func (a *app) applyReloadedSettings(previous settings.Settings) {
 	}
 	if s.CacheSongs != previous.CacheSongs {
 		a.cacheSongsText = strconv.Itoa(s.CacheSongs)
+		a.touch(a.t.cache)
 		if cache := a.currentAudioCache(); cache != nil {
 			a.run(func() { cache.SetLimit(s.CacheSongs) })
 		}

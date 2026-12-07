@@ -1,33 +1,44 @@
 package m3
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type SearchSpec struct {
-	Value           *string
+	Value           *ui.Signal[string]
 	Placeholder     string
 	Key             any
-	Focus           *ui.Handle
+	Focus           *ui.Element
 	Height          float32
 	MaxWidth        float32
-	Container       ui.Color
+	Container       s.Color
 	TrailingPadding float32
 	Dismiss         bool
 	Underline       bool
 	NoClear         bool
+	// AutoComplete says what the field suggests, for assistive technology:
+	// ui.AutoCompleteList where a popup of suggestions follows the text.
+	AutoComplete ui.AutoComplete
+
+	// OnSubmit runs on Enter, OnChange as the user edits the text, OnClear
+	// after the clear button emptied it, OnDismiss from the back button, and
+	// OnFocus as the focus enters or leaves the bar.
+	OnSubmit  func()
+	OnChange  func()
+	OnClear   func()
+	OnDismiss func()
+	OnFocus   func(focused bool)
 }
 
-type SearchResult struct {
-	Focused   bool
-	Submitted bool
-	Changed   bool
-	Cleared   bool
-	Dismissed bool
+func call(fn func()) {
+	if fn != nil {
+		fn()
+	}
 }
 
-func SearchBar(c *ui.Context, spec SearchSpec) (result SearchResult, bar, field ui.Element) {
-	sc := Of(c).Scheme
+func SearchBar(spec SearchSpec) (bar, field ui.Element) {
+	sc := palette()
 	height := spec.Height
 	if height == 0 {
 		height = 56
@@ -35,67 +46,83 @@ func SearchBar(c *ui.Context, spec SearchSpec) (result SearchResult, bar, field 
 	if spec.Key == nil {
 		spec.Key = "search-bar"
 	}
-	bar = ui.Row(c.Key(spec.Key)).Height(height).Gap(12).AlignItems(ui.Center).Grow(1)
+	bar = ui.Row().Key(spec.Key).Style(s.Height(height), s.Gap(12), s.Align(s.Center), s.Grow(1))
 	if spec.MaxWidth > 0 {
-		bar.MaxWidth(spec.MaxWidth)
+		bar.Style(s.MaxWidth(spec.MaxWidth))
 	}
-	lineColor, lineHeight := sc.Outline, float32(1)
-	switch {
-	case spec.Underline && bar.FocusWithin():
-		lineColor, lineHeight = sc.Primary, 2
-	case spec.Underline:
-		if bar.Hovered() {
-			lineColor = sc.OnSurfaceVariant
+	hovered := ui.NewSignal(false)
+	bar.OnHover(func(in bool) { hovered.Set(in) })
+	lineColor := func() s.Color {
+		switch {
+		case bar.FocusWithin():
+			return sc().Primary
+		case hovered.Get():
+			return sc().OnSurfaceVariant
 		}
-		bar.PaddingX(8).Cursor(ui.CursorText)
-	default:
-		container := sc.SurfaceContainerHigh
-		if spec.Container.A != 0 {
-			container = spec.Container
-		}
-		border := ui.Color{}
-		if bar.FocusWithin() {
+		return sc().Outline
+	}
+	if spec.Underline {
+		bar.Style(s.PaddingX(8), s.Cursor(s.CursorText))
+	} else {
+		containerOf := func() s.Color {
 			if spec.Container.A != 0 {
-				container = Layer(container, sc.OnSurface, 0.08)
-			} else {
-				container = sc.SurfaceContainerHighest
+				return spec.Container
 			}
-			border = sc.Primary
-		} else if bar.Hovered() {
-			container = Layer(container, sc.OnSurface, StateHover)
+			return sc().SurfaceContainerHigh
 		}
-		bar.PaddingX(16).Radius(Full).Border(2, border).Background(container).Transition(Fade(EffectsFast)).Cursor(ui.CursorText)
+		bar.Style(s.PaddingX(16), s.Radius(Full), s.BorderWidth(2), s.Cursor(s.CursorText), Fade(EffectsFast),
+			s.BorderColor(func() s.Color {
+				if bar.FocusWithin() {
+					return sc().Primary
+				}
+				return s.Color{}
+			}),
+			s.Background(func() s.Color {
+				container := containerOf()
+				switch {
+				case bar.FocusWithin() && spec.Container.A != 0:
+					return Layer(container, sc().OnSurface, 0.08)
+				case bar.FocusWithin():
+					return sc().SurfaceContainerHighest
+				case hovered.Get():
+					return Layer(container, sc().OnSurface, StateHover)
+				}
+				return container
+			}))
+	}
+	if spec.OnFocus != nil {
+		ui.Watch(bar.FocusWithin, func(v, _ bool) { spec.OnFocus(v) })
 	}
 	bar.Children(func() {
 		if spec.Dismiss {
-			if IconButton(c, IconButtonSpec{Icon: IconArrowBack, Label: "Close the search", Size: ExtraSmall32, Key: "dismiss"}).Clicked() {
-				result.Dismissed = true
-			}
+			IconButton(IconButtonSpec{Icon: IconArrowBack, Label: "Close the search", Size: ExtraSmall32, Key: "dismiss", OnClick: func() { call(spec.OnDismiss) }})
 		} else {
-			ui.Icon(c, IconSearch).FontSize(24).TextColor(sc.OnSurfaceVariant)
+			ui.Icon(IconSearch).Style(s.FontSize(24), s.TextColor(func() s.Color { return sc().OnSurfaceVariant }))
 		}
-		input := ui.TextInputBase(c.Key("input"), spec.Value).Placeholder(spec.Placeholder).Label(spec.Placeholder).
-			Grow(1).MinWidth(0).FontSize(16).TextColor(sc.OnSurface).Padding(0, spec.TrailingPadding, 0, 0).FocusRing(false)
-		field = input
+		input := ui.TextInputBase(spec.Value).Placeholder(spec.Placeholder)
+		input.OnSubmit(func() { call(spec.OnSubmit) })
+		if spec.AutoComplete != ui.AutoCompleteNone {
+			input.AutoComplete(spec.AutoComplete)
+		}
+		field = input.Key("input").Label(spec.Placeholder).
+			Style(s.Grow(1), s.MinWidth(0), s.FontSize(16), s.TextColor(func() s.Color { return sc().OnSurface }), s.Padding(0, spec.TrailingPadding, 0, 0)).FocusRing(false).
+			OnChange(func() { call(spec.OnChange) })
 		if spec.Focus != nil {
-			input.Bind(spec.Focus)
+			field.Ref(spec.Focus)
 		}
-		if input.Submitted() {
-			result.Submitted = true
-		}
-		if input.Changed() {
-			result.Changed = true
-		}
-		if *spec.Value != "" && !spec.NoClear {
-			if IconButton(c, IconButtonSpec{Icon: IconClose, Label: "Clear search", Size: ExtraSmall32, Key: "clear"}).Clicked() {
-				*spec.Value = ""
-				result.Cleared = true
-			}
+		if !spec.NoClear {
+			ui.Show(func() bool { return spec.Value.Get() != "" }, func() {
+				IconButton(IconButtonSpec{Icon: IconClose, Label: "Clear search", Size: ExtraSmall32, Key: "clear", OnClick: func() {
+					spec.Value.Set("")
+					call(spec.OnClear)
+				}})
+			})
 		}
 		if spec.Underline {
-			ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(lineHeight).Background(lineColor).PassThrough()
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
+				s.Height(func() float32 { return pick(bar.FocusWithin(), float32(2), 1) }),
+				s.Background(lineColor)).PassThrough(true)
 		}
 	})
-	result.Focused = bar.FocusWithin()
-	return result, bar, field
+	return bar, field
 }

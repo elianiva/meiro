@@ -823,7 +823,7 @@ func TestPlayingATrackThroughToTheEnd(t *testing.T) {
 	deadline := time.Now().Add(15 * time.Second)
 	heard := map[string]bool{}
 	for time.Now().Before(deadline) {
-		a.poll()
+		a.update(a.poll)
 		if a.player.Position() > 0 {
 			heard[a.current.VideoID] = true
 		}
@@ -845,7 +845,7 @@ func TestPlayingATrackThroughToTheEnd(t *testing.T) {
 	a.togglePlay()
 	waitPlaying := time.Now().Add(5 * time.Second)
 	for !a.player.Playing() && time.Now().Before(waitPlaying) {
-		a.poll()
+		a.update(a.poll)
 		time.Sleep(10 * time.Millisecond)
 	}
 	if !a.player.Playing() {
@@ -979,7 +979,7 @@ func TestABrokenStreamResumesFromItsPosition(t *testing.T) {
 	waitFor(t, func() bool { return a.player.Failure() != "" })
 
 	waitFor(t, func() bool {
-		a.poll()
+		a.update(a.poll)
 		return a.player.Playing() && a.player.Failure() == ""
 	})
 	if got := r.count("a"); got != 2 {
@@ -1013,7 +1013,7 @@ func TestAPodcastEpisodeComesBackWhereItStopped(t *testing.T) {
 		t.Fatalf("the show page reads %q", tt.Texts())
 	}
 	playing := func(id string) func() bool {
-		return func() bool { a.poll(); return a.current.VideoID == id && a.player.Playing() }
+		return func() bool { a.update(a.poll); return a.current.VideoID == id && a.player.Playing() }
 	}
 
 	if err := tt.Click("Episode One"); err != nil {
@@ -1056,7 +1056,7 @@ func TestEpisodesAndMusicPlayAtTheirOwnChosenSpeeds(t *testing.T) {
 	tt := ui.NewTester(a.view, 1000, 700)
 	tt.Frame()
 	playing := func(id string) func() bool {
-		return func() bool { a.poll(); return a.current.VideoID == id && a.player.Playing() }
+		return func() bool { a.update(a.poll); return a.current.VideoID == id && a.player.Playing() }
 	}
 
 	if err := tt.Click("Episode One"); err != nil {
@@ -1077,7 +1077,7 @@ func TestEpisodesAndMusicPlayAtTheirOwnChosenSpeeds(t *testing.T) {
 	if err := tt.Click("2×"); err != nil {
 		t.Fatalf("no 2× in the playback speed menu: %v in %q", err, tt.Texts())
 	}
-	waitFor(t, func() bool { a.poll(); return a.player.Speed() == 2 && a.player.Playing() })
+	waitFor(t, func() bool { a.update(a.poll); return a.player.Speed() == 2 && a.player.Playing() })
 	if a.current.VideoID != "ep-1" || a.player.Position() < 70*time.Second {
 		t.Errorf("after the change %s plays at %v, want ep-1 from 70s or past it", a.current.VideoID, a.player.Position())
 	}
@@ -1103,7 +1103,7 @@ func TestEpisodesAndMusicPlayAtTheirOwnChosenSpeeds(t *testing.T) {
 	if err := tt.Click("1.5×"); err != nil {
 		t.Fatalf("no 1.5× in the playback speed menu: %v in %q", err, tt.Texts())
 	}
-	waitFor(t, func() bool { a.poll(); return a.player.Speed() == 1.5 && a.player.Playing() })
+	waitFor(t, func() bool { a.update(a.poll); return a.player.Speed() == 1.5 && a.player.Playing() })
 	if a.settings.MusicSpeed != 1.5 || a.settings.PodcastSpeed != 2 {
 		t.Errorf("music speed %v and podcast speed %v, want 1.5 and the 2 kept", a.settings.MusicSpeed, a.settings.PodcastSpeed)
 	}
@@ -1196,7 +1196,7 @@ func TestAStreamThatStaysBrokenGivesUpAfterTheRetries(t *testing.T) {
 	q := tracks("a")
 	a.play(q[0], q)
 	waitFor(t, func() bool {
-		a.poll()
+		a.update(a.poll)
 		return a.playErr != "" && !a.stream.busy()
 	})
 	if got, want := r.count("a"), 1+maxRecoveries; got != want {
@@ -1233,7 +1233,7 @@ func TestAStreamThatBreaksOffAtTheEndPlaysTheNextTrack(t *testing.T) {
 	waitFor(t, func() bool { return a.player.Failure() != "" })
 	waitFor(t, func() bool { return a.total-a.player.Position() <= endOfTrackLead })
 
-	a.poll()
+	a.update(a.poll)
 	if got := r.count("a"); got != 1 {
 		t.Errorf("the track was resolved %d times, want the break to end it rather than find it again", got)
 	}
@@ -1261,13 +1261,13 @@ func TestEditingTheQueueFromItsPanel(t *testing.T) {
 	q := tracks("a", "b", "c", "d")
 	a.play(q[0], q)
 	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
-	tt := ui.NewTester(a.nowPlayingView, 1000, 700)
+	tt := ui.NewTester(panelView(a), 1000, 700)
 
 	rowB, ok := tt.Find("Track b")
 	if !ok {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	tt.RightClickAt(rowB.X+rowB.W/2, rowB.Y+rowB.H/2)
+	tt.RightClickAt(ui.Point{X: rowB.X + rowB.W/2, Y: rowB.Y + rowB.H/2})
 	tt.Frame()
 	var heights []float32
 	for _, label := range []string{"Play next", "Move up", "Move down", "Remove from queue", "Start radio", "Add to playlist", "Copy"} {
@@ -1296,12 +1296,12 @@ func TestEditingTheQueueFromItsPanel(t *testing.T) {
 		t.Fatalf("rows missing: %q", tt.Texts())
 	}
 	fx, fy := from.X+from.W/2, from.Y+from.H/2
-	tt.Press(fx, fy)
+	tt.Press(ui.Point{X: fx, Y: fy}, 0)
 	for y := fy; y > to.Y; y -= 4 {
-		tt.Move(fx, y)
+		tt.MoveTo(ui.Point{X: fx, Y: y})
 	}
-	tt.Move(fx, to.Y+2)
-	tt.Release(fx, to.Y+2)
+	tt.MoveTo(ui.Point{X: fx, Y: to.Y + 2})
+	tt.Release(ui.Point{X: fx, Y: to.Y + 2})
 	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "d", "c"}) {
 		t.Fatalf("after drag: %v", got)
 	}
@@ -1310,12 +1310,13 @@ func TestEditingTheQueueFromItsPanel(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	tt.RightClickAt(rowA.X+rowA.W/2, rowA.Y+rowA.H/2)
+	tt.RightClickAt(ui.Point{X: rowA.X + rowA.W/2, Y: rowA.Y + rowA.H/2})
 	tt.Frame()
 	if tt.HasText("Remove from queue") {
 		t.Errorf("the track playing offers a remove: %q", tt.Texts())
 	}
 	a.menu.close()
+	a.sync()
 	tt.Frame()
 
 	if err := tt.Click("Clear queue"); err != nil {
@@ -1331,13 +1332,13 @@ func TestPlayingAQueuedTrackNext(t *testing.T) {
 	q := tracks("a", "b", "c", "d")
 	a.play(q[0], q)
 	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
-	tt := ui.NewTester(a.nowPlayingView, 1000, 700)
+	tt := ui.NewTester(panelView(a), 1000, 700)
 
 	rowD, ok := tt.Find("Track d")
 	if !ok {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	tt.RightClickAt(rowD.X+rowD.W/2, rowD.Y+rowD.H/2)
+	tt.RightClickAt(ui.Point{X: rowD.X + rowD.W/2, Y: rowD.Y + rowD.H/2})
 	tt.Frame()
 	if err := tt.Click("Play next"); err != nil {
 		t.Fatal(err)
@@ -1357,12 +1358,13 @@ func TestPlayingAQueuedTrackNext(t *testing.T) {
 	if !ok {
 		t.Fatalf("the copied row is missing: %q", tt.Texts())
 	}
-	tt.RightClickAt(rowD.X+rowD.W/2, rowD.Y+rowD.H/2)
+	tt.RightClickAt(ui.Point{X: rowD.X + rowD.W/2, Y: rowD.Y + rowD.H/2})
 	tt.Frame()
 	if !tt.HasText("Play next") {
 		t.Errorf("the song that plays next offers no Play next: %q", tt.Texts())
 	}
 	a.menu.close()
+	a.sync()
 	tt.Frame()
 	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "d", "b", "c", "d"}) {
 		t.Errorf("opening the menu changed the queue: %v", got)
@@ -1378,14 +1380,14 @@ func TestAQueueRowShowsItsActionsUnderThePointer(t *testing.T) {
 	a.downloads.lib.Add(offline.Song{Item: youtube.MusicItem{VideoID: "b", Title: "Track b"}})
 	a.play(q[0], q)
 	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
-	tt := ui.NewTester(a.nowPlayingView, 1000, 700)
+	tt := ui.NewTester(panelView(a), 1000, 700)
 	tt.Frame()
 
 	row, ok := tt.Find("Track b")
 	if !ok {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	if tt.HasText("Downloaded") {
 		t.Errorf("a queue row carries the download mark: %q", tt.Texts())
@@ -1425,6 +1427,7 @@ func TestAQueueRowShowsItsActionsUnderThePointer(t *testing.T) {
 		t.Errorf("the menu button did not open the row's menu: open %v, %q", a.menu.open, tt.Texts())
 	}
 	a.menu.close()
+	a.sync()
 }
 
 func TestAMusicListRowPlaysASongNext(t *testing.T) {
@@ -1439,7 +1442,7 @@ func TestAMusicListRowPlaysASongNext(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	if !tt.HasText("Add Linked Track to queue") || !tt.HasText("Play Linked Track next") {
 		t.Fatalf("the row's hover buttons are missing: %q", tt.Texts())
@@ -1465,7 +1468,7 @@ func TestAMenuButtonShowsOnHoverInEveryList(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	if err := tt.Click("More options for Linked Track"); err != nil {
 		t.Fatalf("the music list's menu button is not under the pointer: %v", err)
@@ -1475,19 +1478,20 @@ func TestAMenuButtonShowsOnHoverInEveryList(t *testing.T) {
 		t.Error("the music list's menu button did not open the menu")
 	}
 	a.menu.close()
+	a.sync()
 	tt.Frame()
 
 	b, _ := playbackApp(t)
 	q := tracks("a", "b", "c")
 	b.play(q[0], q)
 	b.nowPlaying.open, b.nowPlaying.queueOnly, b.nowPlaying.playerShown = true, true, true
-	qt := ui.NewTester(b.nowPlayingView, 1000, 700)
+	qt := ui.NewTester(panelView(b), 1000, 700)
 	qt.Frame()
 	row, ok = qt.Find("Track b")
 	if !ok {
 		t.Fatalf("no queue row: %q", qt.Texts())
 	}
-	qt.Move(row.X+row.W/2, row.Y+row.H/2)
+	qt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	qt.Frame()
 	if err := qt.Click("More options for Track b"); err != nil {
 		t.Fatalf("the queue's menu button is not under the pointer: %v", err)
@@ -1497,6 +1501,7 @@ func TestAMenuButtonShowsOnHoverInEveryList(t *testing.T) {
 		t.Error("the queue's menu button did not open the menu")
 	}
 	b.menu.close()
+	b.sync()
 }
 
 func TestADownloadedSongKeepsItsMarkOnAPage(t *testing.T) {
@@ -1516,9 +1521,9 @@ func TestQueueSelectionCursorUsesRenderedRowWithRecommendations(t *testing.T) {
 	a.play(q[0], q)
 	a.queue.appendGenerated(tracks("recommended"))
 	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
-	tt := ui.NewTester(a.nowPlayingView, 1000, 700)
+	tt := ui.NewTester(panelView(a), 1000, 700)
 
-	if err := tt.ClickWith(ui.Cmd, "Track recommended"); err != nil {
+	if err := clickWith(tt, ui.Cmd, "Track recommended"); err != nil {
 		t.Fatal(err)
 	}
 	row := a.queue.rowOf(3)
@@ -1526,7 +1531,7 @@ func TestQueueSelectionCursorUsesRenderedRowWithRecommendations(t *testing.T) {
 		t.Fatalf("selected generated row %d with cursor %d and current %q", row, a.nowPlaying.queueSelectionCursor, a.current.VideoID)
 	}
 
-	if err := tt.ClickWith(ui.Shift, "Track b"); err != nil {
+	if err := clickWith(tt, ui.Shift, "Track b"); err != nil {
 		t.Fatal(err)
 	}
 	if a.nowPlaying.queueSelection.Len() != 3 || a.nowPlaying.queueSelectionCursor != a.queue.rowOf(1) {
@@ -1539,13 +1544,13 @@ func TestQueueSelectionMovesAndRemovesTogether(t *testing.T) {
 	q := tracks("a", "b", "c", "d")
 	a.play(q[0], q)
 	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
-	tt := ui.NewTester(a.nowPlayingView, 1000, 700)
+	tt := ui.NewTester(panelView(a), 1000, 700)
 	tt.Frame()
 
-	if err := tt.ClickWith(ui.Cmd, "Track b"); err != nil {
+	if err := clickWith(tt, ui.Cmd, "Track b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ClickWith(ui.Cmd, "Track c"); err != nil {
+	if err := clickWith(tt, ui.Cmd, "Track c"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -1560,12 +1565,12 @@ func TestQueueSelectionMovesAndRemovesTogether(t *testing.T) {
 	}
 	fx, fy := from.X+from.W/2, from.Y+from.H/2
 	endY := to.Y + to.H - 1
-	tt.Press(fx, fy)
+	tt.Press(ui.Point{X: fx, Y: fy}, 0)
 	for y := fy; y < endY; y += 4 {
-		tt.Move(fx, y)
+		tt.MoveTo(ui.Point{X: fx, Y: y})
 	}
-	tt.Move(fx, endY)
-	tt.Release(fx, endY)
+	tt.MoveTo(ui.Point{X: fx, Y: endY})
+	tt.Release(ui.Point{X: fx, Y: endY})
 	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "d", "b", "c"}) {
 		t.Fatalf("dragging a selected row did not move the group: %v", got)
 	}
@@ -1573,17 +1578,17 @@ func TestQueueSelectionMovesAndRemovesTogether(t *testing.T) {
 		t.Fatalf("queue edit kept a stale selection: %d", a.nowPlaying.queueSelection.Len())
 	}
 
-	if err := tt.ClickWith(ui.Cmd, "Track b"); err != nil {
+	if err := clickWith(tt, ui.Cmd, "Track b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ClickWith(ui.Cmd, "Track c"); err != nil {
+	if err := clickWith(tt, ui.Cmd, "Track c"); err != nil {
 		t.Fatal(err)
 	}
 	rowD, ok := tt.Find("Track d")
 	if !ok {
 		t.Fatalf("no row d: %q", tt.Texts())
 	}
-	tt.RightClickAt(rowD.X+rowD.W/2, rowD.Y+rowD.H/2)
+	tt.RightClickAt(ui.Point{X: rowD.X + rowD.W/2, Y: rowD.Y + rowD.H/2})
 	tt.Frame()
 	if a.nowPlaying.queueSelection.Len() != 2 || !tt.HasText("Remove 2 tracks") {
 		t.Fatalf("context menu dropped the selection: %d, %q", a.nowPlaying.queueSelection.Len(), tt.Texts())
@@ -1667,9 +1672,10 @@ func pollUntil(t *testing.T, a *app, what string, cond func() bool) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s (current %s, index %d)", what, a.current.VideoID, a.queue.index)
 		}
-		a.poll()
+		a.update(a.poll)
 		time.Sleep(5 * time.Millisecond)
 	}
+	a.sync()
 }
 
 func followsWithoutPause(t *testing.T, a *app, want string) {
@@ -1707,7 +1713,7 @@ func TestTheLastTrackIsNotFollowedByAnything(t *testing.T) {
 	a.play(q[0], q)
 	pollUntil(t, a, "the track to play", a.player.Playing)
 	time.Sleep(50 * time.Millisecond)
-	a.poll()
+	a.update(a.poll)
 	if got := a.player.Preloaded(); got != "" {
 		t.Fatalf("preloaded %q after the last track", got)
 	}
@@ -1756,8 +1762,8 @@ func TestATrackThatCannotBeResolvedIsLeftToTheSkip(t *testing.T) {
 		t.Error("something is preloaded for a track that did not resolve")
 	}
 	n := r.count("b")
-	a.poll()
-	a.poll()
+	a.update(a.poll)
+	a.update(a.poll)
 	if r.count("b") != n {
 		t.Error("a failed preload was tried again on every poll")
 	}
@@ -1861,7 +1867,7 @@ func TestPlayerMetadataLinksStayInMainAppAndDisappearWithTheTrack(t *testing.T) 
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if !tt.HasText("Go to album: Deep Focus") || !tt.HasText("Go to artist: Aurora Vale") {
+	if !hasLink(tt, "Go to album: Deep Focus") || !hasLink(tt, "Go to artist: Aurora Vale") {
 		t.Fatal("main player has no metadata links")
 	}
 	a.notch.cutout.Width, a.notch.cutout.Height = 180, 32
@@ -1870,11 +1876,11 @@ func TestPlayerMetadataLinksStayInMainAppAndDisappearWithTheTrack(t *testing.T) 
 	if err := notch.Click("Open notch lyrics"); err != nil {
 		t.Fatal(err)
 	}
-	notch.SetSize(480, 190)
+	notch.Resize(480, 190)
 	notch.Advance(time.Second)
 	mini := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
 	for _, panel := range []*ui.Tester{mini, notch} {
-		if panel.HasText("Go to album: Deep Focus") || panel.HasText("Go to artist: Aurora Vale") {
+		if hasLink(panel, "Go to album: Deep Focus") || hasLink(panel, "Go to artist: Aurora Vale") {
 			t.Fatal("main-app metadata links leaked into a secondary player")
 		}
 	}
@@ -1882,7 +1888,7 @@ func TestPlayerMetadataLinksStayInMainAppAndDisappearWithTheTrack(t *testing.T) 
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if a.current.VideoID != "unlinked-track" || tt.HasText("Go to album: Deep Focus") || tt.HasText("Go to artist: Aurora Vale") || !tt.HasText("Unknown artist • Unknown album") {
+	if a.current.VideoID != "unlinked-track" || hasLink(tt, "Go to album: Deep Focus") || hasLink(tt, "Go to artist: Aurora Vale") || !tt.HasText("Unknown artist • Unknown album") {
 		t.Fatal("unlinked track inherited old destinations or lost its plain metadata")
 	}
 	a.player.Pause()
@@ -1892,12 +1898,13 @@ func TestPlayerMetadataLinksStayInMainAppAndDisappearWithTheTrack(t *testing.T) 
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if !tt.HasText("Go to artist: Aurora Vale") {
+	if !hasLink(tt, "Go to artist: Aurora Vale") {
 		t.Fatal("links did not return with the track")
 	}
 	a.playErr = "This track is unavailable."
+	a.sync()
 	tt.Frame()
-	if !tt.HasText(a.playErr) || tt.HasText("Go to artist: Aurora Vale") {
+	if !tt.HasText(a.playErr) || hasLink(tt, "Go to artist: Aurora Vale") {
 		t.Fatal("metadata links hid the playback error")
 	}
 }
@@ -1915,6 +1922,7 @@ func TestFormatUnavailableOffersHelpForTheBuild(t *testing.T) {
 		tt := ui.NewTester(a.view, 1000, 700)
 		q := tracks("a", "b", "c")
 		a.play(q[1], q)
+		a.sync()
 		tt.Frame()
 		if err := tt.Click("Learn more"); err != nil {
 			t.Fatalf("full=%v: %v", tc.full, err)
@@ -1939,7 +1947,7 @@ func TestNarrowPlayerBarRevealsVerticalVolumeSliderOnHover(t *testing.T) {
 	}
 
 	mute, _ := tt.Find("Mute")
-	tt.Move(mute.X+mute.W/2, mute.Y+mute.H/2)
+	tt.MoveTo(ui.Point{X: mute.X + mute.W/2, Y: mute.Y + mute.H/2})
 	volume, ok := tt.Find("Volume")
 	if !ok {
 		t.Fatalf("hovering Mute does not reveal the volume slider: %q", tt.Texts())
@@ -1948,16 +1956,17 @@ func TestNarrowPlayerBarRevealsVerticalVolumeSliderOnHover(t *testing.T) {
 		t.Fatalf("the narrow volume slider is not vertical: %+v", volume)
 	}
 
-	tt.Move(volume.X+volume.W/2, volume.Y+volume.H/2)
+	tt.MoveTo(ui.Point{X: volume.X + volume.W/2, Y: volume.Y + volume.H/2})
 	if _, ok := tt.Find("Volume"); !ok {
 		t.Fatal("moving onto the slider closes its hover panel")
 	}
-	tt.ClickAt(volume.X+volume.W/2, volume.Y+8)
+	tt.ClickAt(ui.Point{X: volume.X + volume.W/2, Y: volume.Y + 8})
 	if a.volume < 95 {
 		t.Fatalf("dragging the vertical slider up did not raise volume: %v", a.volume)
 	}
 
-	tt.Move(24, 24)
+	tt.MoveTo(ui.Point{X: 24, Y: 24})
+	tt.Advance(200 * time.Millisecond) // the panel waits a moment for the pointer to come back
 	if _, ok := tt.Find("Volume"); ok {
 		t.Fatal("moving away from the volume control leaves its slider open")
 	}
@@ -2045,7 +2054,7 @@ func TestClickingThePlayingQueueRowTogglesPlayback(t *testing.T) {
 	if !ok {
 		t.Fatalf("the queue shows no Track b: %q", tt.Texts())
 	}
-	rowA := func() { tt.ClickAt(next.X+next.W/2, next.Y+next.H/2-rowHeight) }
+	rowA := func() { tt.ClickAt(ui.Point{X: next.X + next.W/2, Y: next.Y + next.H/2 - rowHeight}) }
 	rowA()
 	if !a.player.Paused() {
 		t.Fatal("clicking the playing row did not pause")
@@ -2086,7 +2095,8 @@ func (twoCovers) RoundTrip(request *http.Request) (*http.Response, error) {
 func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 	a := newTestApp(t)
 	a.thumbs.Close()
-	a.thumbs = artwork.New(&http.Client{Transport: twoCovers{}}, func() {})
+	var art artFlag
+	a.thumbs = artwork.New(&http.Client{Transport: twoCovers{}}, art.loaded)
 	t.Cleanup(a.thumbs.Close)
 	red, blue := "https://img.test/red", "https://img.test/blue"
 	a.queue.restore(playstate.State{Items: []youtube.MusicItem{
@@ -2097,9 +2107,10 @@ func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 	a.router.Push("/home")
 	tt := ui.NewTester(a.view, 1000, 700)
 	for range 20 {
+		art.pump(a)
 		tt.Frame()
 	}
-	info, ok := tt.Access("Open the player")
+	info, ok := tt.AccessNamed("Open the player")
 	if !ok {
 		t.Fatalf("no player bar: %q", tt.Texts())
 	}
@@ -2111,7 +2122,9 @@ func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 	}
 	for range 20 {
 		a.thumbs.Bitmap(blue, 160)
+		art.pump(a)
 		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
 	}
 	if a.thumbs.Bitmap(blue, 160) == nil {
 		t.Fatal("the next cover did not load")
@@ -2144,7 +2157,7 @@ func TestRemovingAQueuedTrackGlidesTheRowsBelowIntoPlace(t *testing.T) {
 	q := tracks("a", "b", "c", "d")
 	a.play(q[0], q)
 	a.nowPlaying.open, a.nowPlaying.queueOnly, a.nowPlaying.playerShown = true, true, true
-	tt := ui.NewTester(a.nowPlayingView, 1000, 700)
+	tt := ui.NewTester(panelView(a), 1000, 700)
 	top := func() float32 {
 		r, ok := tt.Find("Track d")
 		if !ok {

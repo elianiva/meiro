@@ -251,7 +251,7 @@ func (a *app) endSession(reason string) {
 	a.account.expired = ""
 	a.account.signIn.err = reason
 	if reason != "" {
-		a.notice = reason
+		a.say(reason)
 	}
 	if had {
 		a.accountChanged(true)
@@ -351,7 +351,7 @@ func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
 	}
 	if channel.ChannelID == current.channel && channel.AccountIndex == current.accountIndex {
 		if marked {
-			a.notice = "Could not switch to “" + channelName(channel) + "”: YouTube did not name that channel."
+			a.say("Could not switch to “" + channelName(channel) + "”: YouTube did not name that channel.")
 		}
 		return
 	}
@@ -372,7 +372,7 @@ func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
 		return &session{client: client, cookie: current.cookie, details: *details, channel: channel.ChannelID, accountIndex: channel.AccountIndex}, nil
 	}, func(s *session, err error) {
 		if err != nil {
-			a.notice = "Could not switch channel: " + err.Error()
+			a.say("Could not switch channel: " + err.Error())
 			return
 		}
 		a.useSession(s, from)
@@ -396,7 +396,7 @@ func (a *app) signOut() {
 	}, func(err error) {
 		acc.creds.deletePending = false
 		if err != nil {
-			a.notice = "Signed out, but the saved session could not be removed: " + err.Error()
+			a.say("Signed out, but the saved session could not be removed: " + err.Error())
 		}
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/credits"
@@ -160,9 +161,11 @@ func TestTheSungLineSitsInTheMiddleOfTheLyrics(t *testing.T) {
 	a.nowPlaying.tab = tabLyrics
 	tt := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
+	a.sync()
 	for range 4 {
 		tt.Frame()
 	}
+	tt.Advance(time.Second)
 	sung, ok := tt.Find(lines[4].Text)
 	if !ok {
 		t.Fatalf("the line being sung is not shown: %q", tt.Texts())
@@ -223,10 +226,10 @@ func TestLyricWordsLightAsTheyAreSung(t *testing.T) {
 	if len(spans) != 3 || spans[0].Text != "one " || spans[1].Text != "two " || spans[2].Text != "three" {
 		t.Fatalf("the words are %#v", spans)
 	}
-	if spans[0].Color != sc.OnSurface || spans[1].Color != sc.OnSurface {
+	if spans[0].Style != s.TextColor(sc.OnSurface) || spans[1].Style != s.TextColor(sc.OnSurface) {
 		t.Fatalf("the words sung are not lit: %#v", spans)
 	}
-	if spans[2].Color == sc.OnSurface {
+	if spans[2].Style == s.TextColor(sc.OnSurface) {
 		t.Fatalf("the word still to come is lit: %#v", spans)
 	}
 }

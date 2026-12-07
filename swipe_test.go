@@ -13,7 +13,7 @@ func hoverRow(t *testing.T, tt *ui.Tester, title string) ui.Rect {
 	if !ok {
 		t.Fatalf("no row %q: %q", title, tt.Texts())
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	return row
 }
@@ -22,24 +22,24 @@ func swipeRowGesture(t *testing.T, a *app, tt *ui.Tester, row ui.Rect, dx float3
 	t.Helper()
 	a.swipeMods = 0
 	x, y := row.X+row.W/2, row.Y+row.H/2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	for _, step := range []float32{dx / 4, dx / 2, dx} {
-		tt.Move(x+step, y)
+		tt.MoveTo(ui.Point{X: x + step, Y: y})
 		tt.Frame()
 	}
-	tt.Release(x+dx, y)
+	tt.Release(ui.Point{X: x + dx, Y: y})
 	tt.Frame()
 }
 
 func dragRow(t *testing.T, tt *ui.Tester, row ui.Rect, dx float32) {
 	t.Helper()
 	x, y := row.X+row.W/2, row.Y+row.H/2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
-	tt.Move(x+dx, y)
+	tt.MoveTo(ui.Point{X: x + dx, Y: y})
 	tt.Frame()
-	tt.Release(x+dx, y)
+	tt.Release(ui.Point{X: x + dx, Y: y})
 	tt.Frame()
 }
 
@@ -70,6 +70,7 @@ func TestAQueueRowRemovesItsTrackFromTheButton(t *testing.T) {
 	a.play(queue[0], queue)
 	tt := ui.NewTester(a.view, 1180, 850)
 	a.openPlayer(tabQueue, false)
+	a.sync()
 	afterAnimations(tt)
 
 	if _, ok := tt.Find("Remove Track a from queue"); ok {
@@ -110,6 +111,7 @@ func TestSwipingAQueueRowRemovesItFromTheQueue(t *testing.T) {
 		a.play(queue[0], queue)
 		tt := ui.NewTester(a.view, 1180, 850)
 		a.openPlayer(tabQueue, false)
+		a.sync()
 		afterAnimations(tt)
 		row := hoverRow(t, tt, "Track b")
 		swipeRowGesture(t, a, tt, row, dx)
@@ -140,10 +142,49 @@ func TestADragWithoutTheModifierLeavesTheQueueAlone(t *testing.T) {
 	a.play(queue[0], queue)
 	tt := ui.NewTester(a.view, 1180, 850)
 	a.openPlayer(tabQueue, false)
+	a.sync()
 	afterAnimations(tt)
 	row := hoverRow(t, tt, "Track b")
 	dragRow(t, tt, row, 140)
 	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "b", "c"}) {
 		t.Fatalf("a plain drag left the queue holding %v", got)
+	}
+}
+
+func TestARowStaysHoveredWhileItsMenuIsOpen(t *testing.T) {
+	a, _ := playbackApp(t)
+	tt := open(a, "/playlist/VLPL_metadata")
+	hoverRow(t, tt, "Linked Track")
+	if err := tt.Click("More options for Linked Track"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Play next") {
+		t.Fatalf("the menu is not open: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("Add Linked Track to queue"); !ok {
+		t.Errorf("the row lost its buttons while its menu is open: %q", tt.Texts())
+	}
+}
+
+func TestAMenuNearTheEdgeEndsWhereItsButtonEnds(t *testing.T) {
+	a, _ := playbackApp(t)
+	tt := open(a, "/playlist/VLPL_metadata")
+	hoverRow(t, tt, "Linked Track")
+	button, ok := tt.Find("More options for Linked Track")
+	if !ok {
+		t.Fatalf("no menu button: %q", tt.Texts())
+	}
+	if err := tt.Click("More options for Linked Track"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	item, ok := tt.Find("Play next")
+	if !ok {
+		t.Fatalf("the menu is not open: %q", tt.Texts())
+	}
+	// The items are 8 inside the panel, 232 wide.
+	if got, want := item.X+item.W+8, button.X+button.W; got != want {
+		t.Errorf("the menu ends at %v, its button at %v", got, want)
 	}
 }

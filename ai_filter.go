@@ -187,7 +187,7 @@ func (a *app) skipExcluded(item youtube.MusicItem) {
 		title = "This song"
 	}
 	reason, why := a.excludedReason(item)
-	a.notice = "Skipped " + title + ": " + why
+	a.say("Skipped " + title + ": " + why)
 	for range a.queue.len() {
 		next, ok := a.queue.next(a.settings.AutoPlay, a.repeat)
 		if !ok {

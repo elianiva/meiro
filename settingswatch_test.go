@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/settings"
@@ -133,10 +134,9 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 	a.keyMap()
 
 	var shown m3.Scheme
-	tt := ui.NewTester(func(c *ui.Context) {
-		m3.Provide(c, a.resolveTheme(c))
-		shown = m3.Of(c).Scheme
-		ui.Box(c).Size(10, 10).Background(shown.Primary)
+	tt := ui.NewTester(func() {
+		a.openTheme(ui.Current(), true)
+		ui.Box().Style(style.Width(10), style.Height(10), style.Background(func() style.Color { shown = a.scheme(); return shown.Primary }))
 	}, 100, 100)
 	tt.Frame()
 	before := shown.Primary
@@ -181,7 +181,7 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 	}
 
 	tt.Frame()
-	tt.Advance(themeGlide + 20*time.Millisecond)
+	tt.Advance(time.Second)
 	want := m3.New(a.settings.Theme(uiFont), true).Scheme.Primary
 	if shown.Primary != want {
 		t.Errorf("primary = %v, want %v", shown.Primary, want)
@@ -383,9 +383,12 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 	shown := func(mode string) m3.Scheme {
 		a.settings.Mode = mode
 		var s m3.Scheme
-		tt := ui.NewTester(func(c *ui.Context) { s = a.resolveTheme(c).Scheme; ui.Box(c).Size(10, 10) }, 100, 100)
+		tt := ui.NewTester(func() {
+			a.openTheme(ui.Current(), true)
+			ui.Box().Style(style.Width(10), style.Height(10), style.Background(func() style.Color { s = a.scheme(); return s.Primary }))
+		}, 100, 100)
 		tt.Frame()
-		tt.Advance(themeGlide + 20*time.Millisecond)
+		tt.Advance(time.Second)
 		return s
 	}
 	if got := shown("dark"); got.Primary != derived.Primary {
@@ -393,7 +396,7 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 	}
 	a.settings.Matugen = true
 	got := shown("dark")
-	if got.Primary != ui.Hex("#00e63a") || got.Surface != ui.Hex("#101510") {
+	if got.Primary != style.Hex("#00e63a") || got.Surface != style.Hex("#101510") {
 		t.Errorf("colours did not apply: primary %v, surface %v", got.Primary, got.Surface)
 	}
 	if got.Secondary != derived.Secondary {
@@ -407,7 +410,7 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.checkColors()
-	if got := shown("dark"); got.Primary != ui.Hex("#00e63a") {
+	if got := shown("dark"); got.Primary != style.Hex("#00e63a") {
 		t.Errorf("a half-written file changed the colours: %v", got.Primary)
 	}
 

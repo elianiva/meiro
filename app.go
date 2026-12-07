@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -71,15 +72,41 @@ type app struct {
 	account       accountState
 	scrobble      scrobbler
 	keyboard      keyboardState
-	palette       command.State
+	palette       *command.State
 	openPath      func(path string) error
 	hasPremium    func(ctx context.Context, cookie string) (bool, error)
 	logsDir       string
-	notice        string
-	noticeHelp    bool
-	noticePremium bool
+	notice        string // the last message shown as a toast; set it with a.say
+	noticeSeq     uint64
+	noticeShown   uint64
+	noticeHelp    bool // set before a.say: the toast offers "Learn more"
+	noticePremium bool // set before a.say: the toast offers "Turn on"
 
 	theme themeState
+
+	// t holds the topics: counters that wake the regions of the window
+	// reading them (see topic.go). hints is true while the shortcut keys
+	// are held long enough to show their badges.
+	t     topics
+	hints *ui.Signal[bool]
+	// pos is the playback position in seconds and vol the volume (0-100):
+	// the values that change every tick, bound straight to the elements
+	// showing them. a.scrub and a.volume stay the plain truth; write them
+	// with a.setPos and a.setVol, which keep the signals in step.
+	pos, vol   *ui.Signal[float64]
+	artPending atomic.Bool
+	// loc is the location the page region shows. It follows the router
+	// once a.onNavigate has run for it. th is the m3 theme, a memo of the
+	// settings, the dynamic colour and the system appearance. seen is what
+	// a.sync last saw of the plain fields. crashShown: a crash dialog
+	// region exists in the view.
+	loc        *ui.Signal[string]
+	pageShown  string // the location of the page made last, to tell how the next one comes
+	th         *ui.Memo[*m3.Theme]
+	seen       watched
+	crashShown bool
+	ctx        *ui.Context // the main window's, for timers and the clock outside handlers
+	pullTimer  func()
 
 	page                           *pageData
 	location                       string
@@ -90,18 +117,14 @@ type app struct {
 	pages                          *lru.Cache[string, *pageData]
 	details                        *lru.Cache[string, detail]
 	carousels                      *lru.Cache[string, *m3.CarouselState]
-	list                           *ui.ListState
-	listWidthLastFrame             float32
-	detailCompact                  bool
+	detailCompact                  *ui.Signal[bool]
+	listWidth                      *ui.Signal[float32] // the page list's width, for the grid and the hero
 	pull                           pullState
-	swipe                          swipeState
 	swipeMods                      ui.Modifiers
-	railItems, railFooter          []m3.NavItem
 	search                         searchState
-	searchField, detailSearchField ui.Handle
+	searchField, detailSearchField ui.Element
 	settingsSearch                 settingsSearchState
 	writing                        map[string]bool
-	accountMenuOpen                bool
 	detailFilter                   string
 	detailSearchOpen               bool
 	detailSearchHadFocus           bool
@@ -113,7 +136,6 @@ type app struct {
 	miniCover                      coverState
 	bylineFor                      bylineKey
 	bylineParts                    []youtube.BylinePart
-	artMemo                        map[artKey]*ui.Bitmap
 
 	crash          *crashState
 	toolHelp       *toolHelpState
@@ -181,9 +203,7 @@ func newApp() *app {
 		openURL:        mygo.Shell.OpenExternal,
 		keepRunning:    mygo.Power.KeepRunning,
 		bundled:        proc.Bundled,
-		nowPlaying:     nowPlayingState{queueSelectionAnchor: -1, queueSelectionCursor: -1},
-		page:           &pageData{scroll: &ui.ScrollState{}},
-		list:           &ui.ListState{},
+		nowPlaying:     nowPlayingState{queueSelectionAnchor: -1, queueSelectionCursor: -1, queueSelection: ui.NewSet[string](), lyricsScroll: ui.NewScrollState(), lyrics: lyricsState{explain: ui.NewSignal(false)}},
 		pages:          lru.New[string, *pageData](pageCacheLimit),
 		details:        lru.New[string, detail](pageCacheLimit),
 		carousels:      lru.New[string, *m3.CarouselState](pageCacheLimit * 4),
@@ -193,6 +213,17 @@ func newApp() *app {
 		swipeMods:      ui.Shift,
 		keyboard:       keyboardState{hintDelay: hintDelay},
 	}
+	a.page = newPageData()
+	a.search = newSearchState()
+	a.detailCompact = ui.NewSignal(false)
+	a.listWidth = ui.NewSignal(float32(0))
+	a.hints = ui.NewSignal(false)
+	a.settingsSearch = newSettingsSearch()
+	a.loc = ui.NewSignal("")
+	a.pos = ui.NewSignal(0.0)
+	a.vol = ui.NewSignal(a.settings.Volume)
+	a.t = newTopics()
+	a.palette = command.NewState()
 	a.notifications = mygo.NotificationsSupported
 	a.scrobble = newScrobbler()
 	a.playback = newPlayback(audio.NewURLs(resolveAudio(youtube.NewClient(youtube.Options{}), &a.audioAuth, &a.traces)), a.settings.Volume)
@@ -222,25 +253,45 @@ func newApp() *app {
 	a.account = newAccountState(func(auth *youtube.CookieAuth) *youtube.Client {
 		return youtube.NewClient(youtube.Options{CookieAuth: auth})
 	}, cookies.Sources)
-	a.thumbs = artwork.New(&http.Client{Timeout: 30 * time.Second}, a.refresh)
+	a.thumbs = artwork.New(&http.Client{Timeout: 30 * time.Second}, a.artLoaded)
 	a.collectInfo = report.Collect
 	return a
 }
 
+// update runs fn on the main thread, where signals are written, the way
+// win.Update does for goroutines. Without a window (tests) it runs fn at
+// once. A signal fn writes wakes the regions and bindings of every window
+// of the app, the mini player and the notch included.
 func (a *app) update(fn func()) {
-	if a.desktop != nil {
-		inner := fn
-		fn = func() {
+	inner := fn
+	fn = func() {
+		if a.desktop != nil {
 			defer a.recoverMain("updating the window")
-			inner()
 		}
+		inner()
+		a.sync()
 	}
 	a.desktop.update(fn)
 }
 
-func (a *app) refresh() { a.desktop.invalidate() }
+// on wraps an event handler that changes plain fields of the app: it runs
+// fn, then a.sync wakes the regions whose fields changed.
+func (a *app) on(fn func()) func() {
+	return func() {
+		fn()
+		a.sync()
+	}
+}
 
-func (a *app) saveSettings() { a.saver.Save(&a.settings) }
+// refresh is the coarse "something changed outside the signals": it wakes
+// every region (see touchAll). Prefer a.touch of the topics that changed.
+func (a *app) refresh() { a.update(a.touchAll) }
+
+// saveSettings persists a.settings and wakes what shows a setting.
+func (a *app) saveSettings() {
+	a.saver.Save(&a.settings)
+	a.touch(a.t.settings)
+}
 
 func (a *app) client() *youtube.Client {
 	if s := a.account.session; s != nil {

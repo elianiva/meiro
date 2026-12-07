@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -99,6 +100,7 @@ func TestMiniPlayerShowsAndControlsWhatPlays(t *testing.T) {
 
 	a.queue.restore(playstate.State{Items: tracks("a", "b"), Index: 0, RecStart: -1})
 	a.current = a.queue.current()
+	a.sync()
 	tt.Frame()
 	if !tt.HasText("Track a") || tt.HasText("Nothing playing") {
 		t.Fatalf("the playing track is not shown: %q", tt.Texts())
@@ -141,7 +143,7 @@ func TestMiniPlayerKeepsQueueLengthsAtTheRightEdge(t *testing.T) {
 	if gap := row.X + row.W - (length.X + length.W); gap > 10 {
 		t.Fatalf("the length ends %.0f DIPs before the row's edge, want it against the edge", gap)
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	menu, ok := tt.Find("More options for Track b")
 	if !ok {
@@ -202,7 +204,7 @@ func TestGoToArtistFromMiniPlayerOpensTheArtistPage(t *testing.T) {
 	if !ok {
 		t.Fatalf("the queue row has no menu: %q", mini.Texts())
 	}
-	mini.Move(more.X+more.W/2, more.Y+more.H/2)
+	mini.MoveTo(ui.Point{X: more.X + more.W/2, Y: more.Y + more.H/2})
 	mini.Frame()
 	if err := mini.Click("More options for Album Track One"); err != nil {
 		t.Fatal(err)
@@ -419,15 +421,29 @@ func (redArt) RoundTrip(request *http.Request) (*http.Response, error) {
 	}, nil
 }
 
+// artFlag stands for the thumbnail cache's callback, which runs on a
+// worker: a test wakes the art topic from its own goroutine with pump.
+type artFlag struct{ ready atomic.Bool }
+
+func (f *artFlag) loaded() { f.ready.Store(true) }
+
+func (f *artFlag) pump(a *app) {
+	if f.ready.Swap(false) {
+		a.update(func() { a.touch(a.t.art) })
+	}
+}
+
 func TestMiniPlayerAloneTakesTheArtworkColour(t *testing.T) {
 	a := newTestApp(t)
-	a.thumbs = artwork.New(&http.Client{Transport: redArt{}}, func() {})
+	var art artFlag
+	a.thumbs = artwork.New(&http.Client{Transport: redArt{}}, art.loaded)
 	a.settings.Dynamic = true
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
 	a.current = a.queue.current()
 	a.current.Thumbnail = "https://lh3.googleusercontent.com/cover=w544-h544"
 	tt := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
 	for range 200 {
+		art.pump(a)
 		tt.Frame()
 		if a.theme.dynamicOK {
 			return
@@ -440,17 +456,16 @@ func TestMiniPlayerAloneTakesTheArtworkColour(t *testing.T) {
 func TestWindowTakesTheArtworkColourAtTheDisplayScale(t *testing.T) {
 	a := newTestApp(t)
 	a.displayScale = 1
-	a.thumbs = artwork.New(&http.Client{Transport: redArt{}}, func() {})
+	var art artFlag
+	a.thumbs = artwork.New(&http.Client{Transport: redArt{}}, art.loaded)
 	a.settings.Dynamic = true
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
 	a.current = a.queue.current()
 	a.current.Thumbnail = "https://lh3.googleusercontent.com/cover=w544-h544"
-	var shown *m3.Theme
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.view(c)
-		shown = m3.Of(c)
-	}, 1000, 700)
+	shown := func() *m3.Theme { return a.th.Peek() }
+	tt := ui.NewTester(a.view, 1000, 700)
 	for range 200 {
+		art.pump(a)
 		tt.Frame()
 		if a.theme.dynamicOK {
 			break
@@ -461,13 +476,13 @@ func TestWindowTakesTheArtworkColourAtTheDisplayScale(t *testing.T) {
 	if !a.theme.dynamicOK || colour.R < 150 || colour.G > 40 || colour.B > 40 {
 		t.Fatalf("the player's red cover gave %v (taken = %v)", colour, a.theme.dynamicOK)
 	}
-	if shown.Seed != colour {
-		t.Fatalf("the frame that took the cover's colour resolved its theme from %v, want %v", shown.Seed, colour)
+	if shown().Seed != colour {
+		t.Fatalf("the frame that took the cover's colour resolved its theme from %v, want %v", shown().Seed, colour)
 	}
-	tt.Advance(themeGlide + 20*time.Millisecond)
+	tt.Advance(20 * time.Millisecond)
 	tt.Frame()
-	if want := m3.New(m3.Config{Seed: colour}, false).Scheme.Primary; shown.Scheme.Primary != want {
-		t.Fatalf("primary = %v, want the cover's %v", shown.Scheme.Primary, want)
+	if want := m3.New(m3.Config{Seed: colour}, false).Scheme.Primary; shown().Scheme.Primary != want {
+		t.Fatalf("primary = %v, want the cover's %v", shown().Scheme.Primary, want)
 	}
 }
 
@@ -581,6 +596,7 @@ func TestNotchArtworkIgnoresLatePreviousCover(t *testing.T) {
 			released = true
 		}
 	}
+	var art artFlag
 	a.thumbs.Close()
 	a.thumbs = artwork.New(&http.Client{Transport: artworkTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path == "/old.png" {
@@ -604,7 +620,7 @@ func TestNotchArtworkIgnoresLatePreviousCover(t *testing.T) {
 			return nil, err
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"image/png"}}, Body: io.NopCloser(&body), Request: r}, nil
-	})}, func() {})
+	})}, art.loaded)
 	t.Cleanup(a.thumbs.Close)
 	t.Cleanup(release)
 	q := tracks("a", "b", "no-cover")
@@ -621,15 +637,17 @@ func TestNotchArtworkIgnoresLatePreviousCover(t *testing.T) {
 		t.Fatal(err)
 	}
 	bounds := a.notch.bounds()
-	tt.SetSize(bounds.Width, bounds.Height)
+	tt.Resize(float32(bounds.Width), float32(bounds.Height))
 	tt.Advance(time.Second)
 	if err := tt.Click("Next"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)
 	for a.thumbs.Bitmap(q[1].Thumbnail, 192) == nil && time.Now().Before(deadline) {
+		art.pump(a)
 		time.Sleep(10 * time.Millisecond)
 	}
+	art.pump(a)
 	tt.Advance(time.Second)
 	cover, found := tt.Find("Album cover")
 	if !found {
@@ -643,11 +661,13 @@ func TestNotchArtworkIgnoresLatePreviousCover(t *testing.T) {
 	release()
 	deadline = time.Now().Add(time.Second)
 	for a.thumbs.Bitmap(q[0].Thumbnail, 192) == nil && time.Now().Before(deadline) {
+		art.pump(a)
 		time.Sleep(10 * time.Millisecond)
 	}
 	if a.thumbs.Bitmap(q[0].Thumbnail, 192) == nil {
 		t.Fatal("old cover did not finish loading")
 	}
+	art.pump(a)
 	tt.Frame()
 	if got := tt.Image().RGBAAt(x, y); got != blue {
 		t.Fatalf("late old artwork replaced the active cover: %v", got)
@@ -675,7 +695,7 @@ func TestNotchLyricsFollowSeekingAndTrackChanges(t *testing.T) {
 		}}, nil
 	}
 	compact := a.notch.bounds()
-	tt := ui.NewTester(a.notchView, compact.Width, compact.Height)
+	tt := ui.NewTester(a.notchView, float32(compact.Width), float32(compact.Height))
 	if calls != 0 {
 		t.Fatal("collapsed notch fetched lyrics")
 	}
@@ -683,7 +703,7 @@ func TestNotchLyricsFollowSeekingAndTrackChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	expanded := a.notch.bounds()
-	tt.SetSize(expanded.Width, expanded.Height)
+	tt.Resize(float32(expanded.Width), float32(expanded.Height))
 	tt.Advance(time.Second)
 	if expanded.Width != 480 || expanded.Height != 190 {
 		t.Fatalf("expanded notch is not compact: %+v", expanded)
@@ -741,14 +761,14 @@ func TestNotchLyricsFollowSeekingAndTrackChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	tt.SetSize(compact.Width, compact.Height)
+	tt.Resize(float32(compact.Width), float32(compact.Height))
 	if a.notch.expanded || tt.HasText("Track b first") {
 		t.Fatal("indicator did not collapse lyrics")
 	}
 	if err := tt.Click("Open notch lyrics from playback indicator"); err != nil {
 		t.Fatal(err)
 	}
-	tt.SetSize(expanded.Width, expanded.Height)
+	tt.Resize(float32(expanded.Width), float32(expanded.Height))
 	tt.Key(0, ui.KeyEscape)
 	if a.notch.expanded || calls != callsBeforeClose {
 		t.Fatal("Escape or cached reopen failed")
@@ -779,7 +799,7 @@ func TestNotchLyricsHaveStaticEmptyAndRetryStates(t *testing.T) {
 				t.Fatal(err)
 			}
 			bounds := a.notch.bounds()
-			tt.SetSize(bounds.Width, bounds.Height)
+			tt.Resize(float32(bounds.Width), float32(bounds.Height))
 			tt.Advance(time.Second)
 			if !tt.HasText("Previous") || !tt.HasText("Play") || !tt.HasText("Next") {
 				t.Fatal("lyric fallback hid the transport")
@@ -819,7 +839,7 @@ func TestNotchWaitsForCurrentLyricsWhenTrackChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	bounds := a.notch.bounds()
-	tt.SetSize(bounds.Width, bounds.Height)
+	tt.Resize(float32(bounds.Width), float32(bounds.Height))
 	if !tt.HasText("Loading lyrics") {
 		t.Fatal(tt.Texts())
 	}
@@ -920,7 +940,7 @@ func TestNotchDisplayChangesRestoreTheMenuBarWithoutSaving(t *testing.T) {
 		t.Fatal("the fallback mini player lost the current song or controls")
 	}
 	a.setNotchCutout(mygo.Rectangle{X: -1200, Y: -800, Width: 220, Height: 32})
-	panel.SetSize(324, 38)
+	panel.Resize(324, 38)
 	main.Frame()
 	if a.trayEnabled() || !panel.HasText("Open notch lyrics") || a.notch.expanded {
 		t.Fatal("reconnecting the display did not restore a compact notch")
@@ -1003,7 +1023,7 @@ func TestNotchProgressSeeksWithoutInterferenceFromTheMainPlayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	bounds := a.notch.bounds()
-	tt.SetSize(bounds.Width, bounds.Height)
+	tt.Resize(float32(bounds.Width), float32(bounds.Height))
 	tt.Advance(time.Second)
 	mini := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
 	slider, found := tt.Find("Notch position")
@@ -1011,12 +1031,12 @@ func TestNotchProgressSeeksWithoutInterferenceFromTheMainPlayer(t *testing.T) {
 		t.Fatal("notch seek control is missing")
 	}
 	x, y := slider.X+slider.W/2, slider.Y+slider.H/2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	mini.Frame()
 	if !a.notch.scrubbing || a.seekVersion != 0 {
 		t.Fatal("main player ended a notch drag or sought before release")
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	tt.Advance(time.Second)
 	if a.notch.scrubbing || a.seekVersion == 0 || a.playbackPosition() != 25*time.Second || !tt.HasText("0:25") {
 		t.Fatalf("notch did not seek on release: position %v, texts %q", a.playbackPosition(), tt.Texts())
@@ -1042,6 +1062,7 @@ func TestNotchProgressSeeksWithoutInterferenceFromTheMainPlayer(t *testing.T) {
 		t.Fatal("reduced motion did not place the active lyric in its column")
 	}
 	a.total = 0
+	a.sync()
 	tt.Frame()
 	version := a.seekVersion
 	tt.Key(0, ui.KeyEnd)
@@ -1056,24 +1077,24 @@ func TestNotchCollapsesTwoSecondsAfterPointerLeaves(t *testing.T) {
 	if err := nt.Click("Open notch lyrics"); err != nil {
 		t.Fatal(err)
 	}
-	nt.SetSize(480, 190)
+	nt.Resize(480, 190)
 	nt.Advance(300 * time.Millisecond)
-	nt.Move(240, 60)
+	nt.MoveTo(ui.Point{X: 240, Y: 60})
 	nt.Advance(5 * time.Second)
 	if !a.notch.expanded {
 		t.Fatal("hovering inside the notch collapsed it")
 	}
-	nt.Move(500, 230)
+	nt.MoveTo(ui.Point{X: 500, Y: 230})
 	nt.Advance(1900 * time.Millisecond)
 	if !a.notch.expanded {
 		t.Fatal("notch collapsed before two seconds")
 	}
-	nt.Move(300, 100)
+	nt.MoveTo(ui.Point{X: 300, Y: 100})
 	nt.Advance(3 * time.Second)
 	if !a.notch.expanded {
 		t.Fatal("returning to the notch did not cancel the deadline")
 	}
-	nt.Move(500, 230)
+	nt.MoveTo(ui.Point{X: 500, Y: 230})
 	nt.Advance(1900 * time.Millisecond)
 	if !a.notch.expanded {
 		t.Fatal("second departure reused an expired deadline")
@@ -1089,7 +1110,7 @@ func TestNotchCollapsesTwoSecondsAfterPointerLeaves(t *testing.T) {
 	}
 	nt.Advance(240 * time.Millisecond)
 	bounds := a.notch.bounds()
-	nt.SetSize(bounds.Width, bounds.Height)
+	nt.Resize(float32(bounds.Width), float32(bounds.Height))
 	if bounds.Width != 284 || bounds.Height != 38 || a.notch.transitioning || nt.HasText("Next") {
 		t.Fatal("auto-collapse left an expanded panel")
 	}
@@ -1106,17 +1127,17 @@ func TestNotchAutoCollapseWaitsForDragAndKeyboard(t *testing.T) {
 			if err := nt.Click("Open notch lyrics"); err != nil {
 				t.Fatal(err)
 			}
-			nt.SetSize(480, 190)
+			nt.Resize(480, 190)
 			nt.Advance(300 * time.Millisecond)
 			if keyboard {
-				nt.Move(500, 230)
+				nt.MoveTo(ui.Point{X: 500, Y: 230})
 				nt.Advance(time.Second)
 				tabTo(t, nt, "Notch position")
 				nt.Key(0, ui.KeyRight)
 			} else {
 				slider, _ := nt.Find("Notch position")
-				nt.Press(slider.X+slider.W/2, slider.Y+slider.H/2)
-				nt.Move(500, 230)
+				nt.Press(ui.Point{X: slider.X + slider.W/2, Y: slider.Y + slider.H/2}, 0)
+				nt.MoveTo(ui.Point{X: 500, Y: 230})
 			}
 			nt.Advance(3 * time.Second)
 			if !a.notch.expanded {
@@ -1131,7 +1152,7 @@ func TestNotchAutoCollapseWaitsForDragAndKeyboard(t *testing.T) {
 				if !a.notch.scrubbing || a.seekVersion != 0 {
 					t.Fatal("drag ended or sought before pointer release")
 				}
-				nt.Release(500, 230)
+				nt.Release(ui.Point{X: 500, Y: 230})
 				if a.notch.scrubbing || a.seekVersion == 0 {
 					t.Fatal("pointer release did not commit the seek")
 				}
@@ -1154,12 +1175,12 @@ func TestNotchAutoCollapseWaitsAfterKeyboardSeeking(t *testing.T) {
 	if err := nt.Click("Open notch lyrics"); err != nil {
 		t.Fatal(err)
 	}
-	nt.SetSize(480, 190)
+	nt.Resize(480, 190)
 	nt.Advance(300 * time.Millisecond)
 	if err := nt.Click("Notch position"); err != nil {
 		t.Fatal(err)
 	}
-	nt.Move(500, 230)
+	nt.MoveTo(ui.Point{X: 500, Y: 230})
 	nt.Advance(1500 * time.Millisecond)
 	seekVersion := a.seekVersion
 	nt.Key(0, ui.KeyRight)
@@ -1184,29 +1205,29 @@ func TestNotchCompactWingsCompleteHeldClicks(t *testing.T) {
 			t.Fatal("compact wing disappeared after collapsing")
 		}
 		x, y := r.X+r.W/2, r.Y+r.H/2
-		nt.Press(x, y)
+		nt.Press(ui.Point{X: x, Y: y}, 0)
 		nt.SetFocused(true)
 		nt.Advance(500 * time.Millisecond)
 		if a.notch.expanded {
 			t.Fatal("press opened the notch before release")
 		}
-		nt.Release(142, 19)
+		nt.Release(ui.Point{X: 142, Y: 19})
 		if a.notch.expanded {
 			t.Fatal("cancelled press opened the notch")
 		}
 		nt.SetFocused(false)
-		nt.Press(x, y)
+		nt.Press(ui.Point{X: x, Y: y}, 0)
 		nt.SetFocused(true)
 		nt.Advance(500 * time.Millisecond)
-		nt.Release(x+1, y)
+		nt.Release(ui.Point{X: x + 1, Y: y})
 		if !a.notch.expanded {
 			t.Fatal("held click did not expand the notch on release")
 		}
-		nt.SetSize(480, 190)
+		nt.Resize(480, 190)
 		nt.Advance(300 * time.Millisecond)
 		nt.Key(0, ui.KeyEscape)
 		nt.Advance(300 * time.Millisecond)
-		nt.SetSize(284, 38)
+		nt.Resize(284, 38)
 		if a.notch.expanded || a.notch.transitioning || a.current.VideoID != "a" || a.player.Playing() {
 			t.Fatal("collapse changed playback or left an active transition")
 		}
@@ -1219,19 +1240,19 @@ func TestNotchReopeningDiscardsAutoCollapseDeadline(t *testing.T) {
 	if err := nt.Click("Open notch lyrics"); err != nil {
 		t.Fatal(err)
 	}
-	nt.SetSize(480, 190)
+	nt.Resize(480, 190)
 	nt.Advance(300 * time.Millisecond)
-	nt.Move(500, 230)
+	nt.MoveTo(ui.Point{X: 500, Y: 230})
 	nt.Advance(1500 * time.Millisecond)
 	nt.Key(0, ui.KeyEscape)
 	nt.Advance(300 * time.Millisecond)
-	nt.SetSize(284, 38)
+	nt.Resize(284, 38)
 	if err := nt.Click("Open notch lyrics"); err != nil {
 		t.Fatal(err)
 	}
-	nt.SetSize(480, 190)
+	nt.Resize(480, 190)
 	nt.Advance(300 * time.Millisecond)
-	nt.Move(500, 230)
+	nt.MoveTo(ui.Point{X: 500, Y: 230})
 	nt.Advance(1900 * time.Millisecond)
 	if !a.notch.expanded {
 		t.Fatal("old deadline closed the reopened notch")
@@ -1262,14 +1283,14 @@ func TestNotchCoverOpensNowPlaying(t *testing.T) {
 			if err := nt.Click("Open notch lyrics"); err != nil {
 				t.Fatal(err)
 			}
-			nt.SetSize(480, 190)
+			nt.Resize(480, 190)
 			nt.Advance(140 * time.Millisecond)
 			cover, found := nt.Find("Open Now Playing")
 			if !found || cover.W != 76 || cover.H != 76 {
 				t.Fatalf("large cover is not an accessible button of the original size: found %v, rect %+v", found, cover)
 			}
-			nt.Press(cover.X+cover.W/2, cover.Y+cover.H/2)
-			nt.Release(cover.X+cover.W/2, cover.Y+cover.H/2)
+			nt.Press(ui.Point{X: cover.X + cover.W/2, Y: cover.Y + cover.H/2}, 0)
+			nt.Release(ui.Point{X: cover.X + cover.W/2, Y: cover.Y + cover.H/2})
 			if !a.notch.expanded || a.nowPlaying.open != wasOpen || a.nowPlaying.queueOnly != wasQueue {
 				t.Fatal("compact cover or fading artwork changed the main player")
 			}
@@ -1290,7 +1311,7 @@ func TestNotchCoverOpensNowPlaying(t *testing.T) {
 			main.Advance(time.Second)
 			nt.Advance(300 * time.Millisecond)
 			bounds := a.notch.bounds()
-			nt.SetSize(bounds.Width, bounds.Height)
+			nt.Resize(float32(bounds.Width), float32(bounds.Height))
 			if !main.HasText("Now playing") || !main.HasText("Track a") || !main.HasText("Play") || bounds.Width != 284 || bounds.Height != 38 || nt.HasText("Open Now Playing") {
 				t.Fatalf("main player or compact notch did not finish appearing: bounds %+v, main %q, notch %q", bounds, main.Texts(), nt.Texts())
 			}
@@ -1304,15 +1325,15 @@ func TestNotchCoverOpensNowPlaying(t *testing.T) {
 			if err := nt.Click("Open notch lyrics"); err != nil {
 				t.Fatal(err)
 			}
-			nt.SetSize(480, 190)
+			nt.Resize(480, 190)
 			nt.Advance(300 * time.Millisecond)
 			cover, _ = nt.Find("Open Now Playing")
 			if err := nt.Click("Close notch lyrics"); err != nil {
 				t.Fatal(err)
 			}
 			nt.Advance(40 * time.Millisecond)
-			nt.Press(cover.X+cover.W/2, cover.Y+cover.H/2)
-			nt.Release(cover.X+cover.W/2, cover.Y+cover.H/2)
+			nt.Press(ui.Point{X: cover.X + cover.W/2, Y: cover.Y + cover.H/2}, 0)
+			nt.Release(ui.Point{X: cover.X + cover.W/2, Y: cover.Y + cover.H/2})
 			if a.nowPlaying.open || a.notch.expanded {
 				t.Fatal("closing artwork accepted a click")
 			}
@@ -1334,7 +1355,7 @@ func TestNotchCoverKeepsPlayingAudio(t *testing.T) {
 	if err := nt.Click("Open notch lyrics"); err != nil {
 		t.Fatal(err)
 	}
-	nt.SetSize(480, 190)
+	nt.Resize(480, 190)
 	nt.Advance(300 * time.Millisecond)
 	position, seek, resolves := a.player.Position(), a.seekVersion, r.count("vid-3")
 	if err := nt.Click("Open Now Playing"); err != nil {
@@ -1359,7 +1380,7 @@ func TestNotchOpenMeiroCollapsesWithoutChangingPlayback(t *testing.T) {
 		return lyrics.Result{Synced: []lyrics.Line{{At: 0, Text: "Keep these lyrics"}}}, nil
 	}
 	bounds := a.notch.bounds()
-	tt := ui.NewTester(a.notchView, bounds.Width, bounds.Height)
+	tt := ui.NewTester(a.notchView, float32(bounds.Width), float32(bounds.Height))
 	if tt.HasText("Open Meiro") {
 		t.Fatal("main-window button appeared in the compact notch")
 	}
@@ -1367,7 +1388,7 @@ func TestNotchOpenMeiroCollapsesWithoutChangingPlayback(t *testing.T) {
 		t.Fatal(err)
 	}
 	bounds = a.notch.bounds()
-	tt.SetSize(bounds.Width, bounds.Height)
+	tt.Resize(float32(bounds.Width), float32(bounds.Height))
 	tt.Advance(300 * time.Millisecond)
 	launch, found := tt.Find("Open Meiro")
 	collapse, _ := tt.Find("Close notch lyrics")
@@ -1397,7 +1418,7 @@ func TestNotchOpenMeiroCollapsesWithoutChangingPlayback(t *testing.T) {
 		}
 		tt.Advance(240 * time.Millisecond)
 		bounds = a.notch.bounds()
-		tt.SetSize(bounds.Width, bounds.Height)
+		tt.Resize(float32(bounds.Width), float32(bounds.Height))
 		if bounds.Width != cutoutWidth+2*notchWing || bounds.Height != 38 || a.notch.transitioning || tt.HasText("Open Meiro") || tt.HasText("Keep these lyrics") || tt.HasText("Next") {
 			t.Fatalf("%s: opening Meiro left an expanded notch", input)
 		}
@@ -1408,7 +1429,7 @@ func TestNotchOpenMeiroCollapsesWithoutChangingPlayback(t *testing.T) {
 			t.Fatal(err)
 		}
 		bounds = a.notch.bounds()
-		tt.SetSize(bounds.Width, bounds.Height)
+		tt.Resize(float32(bounds.Width), float32(bounds.Height))
 		tt.Advance(300 * time.Millisecond)
 		if !tt.HasText("Open Meiro") || !tt.HasText("Keep these lyrics") || calls != 1 {
 			t.Fatal("reopening did not restore the panel and cached lyrics")
@@ -1445,6 +1466,7 @@ func TestNotchIndicatorFollowsBufferingPlaybackAndPause(t *testing.T) {
 	for a.player.Position() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
+	a.sync()
 	nt.Frame()
 	if a.player.Position() == 0 || !nt.HasText("Playing") || len(a.history) != 1 {
 		t.Fatalf("real audio did not start: position %v, history %d, %q", a.player.Position(), len(a.history), nt.Texts())
@@ -1466,7 +1488,7 @@ func TestNotchIndicatorFollowsBufferingPlaybackAndPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	bounds := a.notch.bounds()
-	nt.SetSize(bounds.Width, bounds.Height)
+	nt.Resize(float32(bounds.Width), float32(bounds.Height))
 	nt.Advance(time.Second)
 	if err := nt.Click("Pause"); err != nil {
 		t.Fatal(err)
@@ -1489,7 +1511,7 @@ func TestNotchIndicatorFollowsBufferingPlaybackAndPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	nt.Advance(time.Second)
-	nt.SetSize(284, 38)
+	nt.Resize(284, 38)
 	if nt.HasText("Previous") || nt.HasText("Next") {
 		t.Fatal("compact notch showed transport controls")
 	}

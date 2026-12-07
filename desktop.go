@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
@@ -52,14 +51,6 @@ func (d *desktop) openPath(path string) error {
 		return nil
 	}
 	return mygo.Shell.OpenPath(path)
-}
-
-func (d *desktop) invalidate() {
-	if d != nil {
-		d.win.Invalidate()
-		d.invalidateMini()
-		d.invalidateNotch()
-	}
 }
 
 func (d *desktop) invalidateMini() {
@@ -171,7 +162,7 @@ type trayState struct {
 	tip string
 }
 
-func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini func(*ui.Context), shown func(bool)) {
+func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini func(), shown func(bool)) {
 	if d == nil {
 		return
 	}
@@ -517,7 +508,7 @@ func (a *app) openDeepLink(link deepLink) {
 	case linkPlay:
 		a.playVideoID(link.value)
 	case linkSearch:
-		a.search.query = link.value
+		a.search.query.Set(link.value)
 		a.searchField.Focus()
 		a.router.Push(routeByID(routeSearch).path(""))
 	}

@@ -65,7 +65,7 @@ func (a *app) toggleRating(item youtube.MusicItem, rating youtube.LikeStatus) {
 		case [2]youtube.LikeStatus{youtube.Disliked, youtube.Disliked}:
 			verb = "dislike"
 		}
-		a.notice = "Could not " + verb + " “" + item.Title + "”: " + firstLine(err.Error())
+		a.say("Could not " + verb + " “" + item.Title + "”: " + firstLine(err.Error()))
 	})
 	if after == youtube.Disliked && id == a.current.VideoID && a.player.Active() {
 		a.advance()
@@ -101,6 +101,7 @@ func (a *app) eachItem(fn func(*youtube.MusicItem)) {
 	}
 	each(a.nowPlaying.related.items)
 	a.page.rowsDirty = true
+	a.touch(a.t.library, a.t.page)
 }
 
 func (a *app) setLike(videoID string, status youtube.LikeStatus, unknownOnly bool) {
@@ -128,36 +129,58 @@ func (a *app) forgetAccountState() {
 	a.eachItem(func(item *youtube.MusicItem) { item.Like, item.Library = youtube.LikeUnknown, nil })
 }
 
-func (a *app) likeButton(c *ui.Context) {
-	if !a.canLike(a.current) {
-		return
-	}
-	liked := a.current.Like == youtube.Liked
-	label, icon := "Like "+a.current.Title, m3.IconFavoriteBorder
-	if liked {
-		label, icon = "Unlike "+a.current.Title, m3.IconFavorite
-	}
-	if m3.IconButton(c, m3.IconButtonSpec{
-		Icon: icon, Label: label, Key: "like", Kind: m3.TonalIcon, Toggle: true, Selected: liked,
-	}).Clicked() {
-		a.toggleLike(a.current)
-	}
+type likeButtonKey struct {
+	item youtube.MusicItem
+	can  bool
 }
 
-func (a *app) dislikeButton(c *ui.Context) {
-	if !a.canLike(a.current) {
-		return
-	}
-	disliked := a.current.Like == youtube.Disliked
-	label, icon := "Dislike "+a.current.Title, m3.IconThumbDownOutline
-	if disliked {
-		label, icon = "Remove dislike from "+a.current.Title, m3.IconThumbDown
-	}
-	if m3.IconButton(c, m3.IconButtonSpec{
-		Icon: icon, Label: label, Key: "dislike", Toggle: true, Selected: disliked,
-	}).Clicked() {
-		a.toggleRating(a.current, youtube.Disliked)
-	}
+// likeKey is what decides how the like buttons of the playing song look.
+func (a *app) likeKey() likeButtonKey {
+	a.t.playback.Get()
+	a.t.page.Get()
+	a.t.library.Get()
+	a.t.account.Get()
+	return likeButtonKey{a.current, a.canLike(a.current)}
+}
+
+func (a *app) likeButton() {
+	region(a, "the like button", func() likeButtonKey {
+		k := a.likeKey()
+		return likeButtonKey{youtube.MusicItem{VideoID: k.item.VideoID, Title: k.item.Title, Like: k.item.Like}, k.can}
+	}, func(k likeButtonKey) {
+		if !k.can {
+			return
+		}
+		liked := k.item.Like == youtube.Liked
+		label, icon := "Like "+k.item.Title, m3.IconFavoriteBorder
+		if liked {
+			label, icon = "Unlike "+k.item.Title, m3.IconFavorite
+		}
+		m3.IconButton(m3.IconButtonSpec{
+			Icon: icon, Label: label, Key: "like", Kind: m3.TonalIcon, Toggle: true, Selected: liked,
+			OnClick: a.on(func() { a.toggleLike(a.current) }),
+		})
+	})
+}
+
+func (a *app) dislikeButton() {
+	region(a, "the dislike button", func() likeButtonKey {
+		k := a.likeKey()
+		return likeButtonKey{youtube.MusicItem{VideoID: k.item.VideoID, Title: k.item.Title, Like: k.item.Like}, k.can}
+	}, func(k likeButtonKey) {
+		if !k.can {
+			return
+		}
+		disliked := k.item.Like == youtube.Disliked
+		label, icon := "Dislike "+k.item.Title, m3.IconThumbDownOutline
+		if disliked {
+			label, icon = "Remove dislike from "+k.item.Title, m3.IconThumbDown
+		}
+		m3.IconButton(m3.IconButtonSpec{
+			Icon: icon, Label: label, Key: "dislike", Toggle: true, Selected: disliked,
+			OnClick: a.on(func() { a.toggleRating(a.current, youtube.Disliked) }),
+		})
+	})
 }
 
 func (a *app) canSave(library youtube.LibraryState) bool {
@@ -195,14 +218,14 @@ func (a *app) toggleLibrary(library youtube.LibraryState, title string) {
 		switch {
 		case err != nil && save:
 			a.setSaved(id, false)
-			a.notice = "Could not save " + named(title) + ": " + firstLine(err.Error())
+			a.say("Could not save " + named(title) + ": " + firstLine(err.Error()))
 		case err != nil:
 			a.setSaved(id, true)
-			a.notice = "Could not remove " + named(title) + ": " + firstLine(err.Error())
+			a.say("Could not remove " + named(title) + ": " + firstLine(err.Error()))
 		case save:
-			a.notice = "Saved " + named(title) + " to your library"
+			a.say("Saved " + named(title) + " to your library")
 		default:
-			a.notice = "Removed " + named(title) + " from your library"
+			a.say("Removed " + named(title) + " from your library")
 			a.dropFromLibraryPage(id)
 		}
 	})
@@ -219,6 +242,7 @@ func (a *app) setSaved(id string, saved bool) {
 	}
 	a.pages.Clear()
 	a.knownPlaylists = knownPlaylists{}
+	a.touch(a.t.library)
 }
 
 func (a *app) dropFromLibraryPage(id string) {
@@ -234,19 +258,29 @@ func (a *app) dropFromLibraryPage(id string) {
 	a.page.rowsDirty = true
 }
 
-func (a *app) libraryButton(c *ui.Context) {
-	library := a.page.library
-	if !a.canSave(library) {
-		return
-	}
-	label, icon := libraryLabel(library)
-	kind := m3.Tonal
-	if library.Saved {
-		kind = m3.Outlined
-	}
-	if m3.Button(c, m3.ButtonSpec{Label: label, Icon: icon, Kind: kind, Size: a.heroButtonSize(), Key: "hero-library"}).Clicked() {
-		a.toggleLibrary(library, a.page.detail.title)
-	}
+type libraryButtonKey struct {
+	library youtube.LibraryState
+	can     bool
+	size    m3.ButtonSize
+}
+
+func (a *app) libraryButton() {
+	region(a, "the library button", func() libraryButtonKey {
+		a.t.page.Get()
+		a.t.library.Get()
+		a.t.account.Get()
+		return libraryButtonKey{a.page.library, a.canSave(a.page.library), a.heroButtonSize()}
+	}, func(k libraryButtonKey) {
+		if !k.can {
+			return
+		}
+		label, icon := libraryLabel(k.library)
+		kind := m3.Tonal
+		if k.library.Saved {
+			kind = m3.Outlined
+		}
+		m3.Button(m3.ButtonSpec{Label: label, Icon: icon, Kind: kind, Size: k.size, Key: "hero-library", OnClick: a.on(func() { a.toggleLibrary(k.library, a.page.detail.title) })})
+	})
 }
 
 func (a *app) canSubscribe(s youtube.Subscription) bool {
@@ -273,14 +307,14 @@ func (a *app) toggleSubscription() {
 		switch {
 		case err != nil && follow:
 			a.setSubscribed(s.ChannelID, false)
-			a.notice = "Could not subscribe to " + name + ": " + firstLine(err.Error())
+			a.say("Could not subscribe to " + name + ": " + firstLine(err.Error()))
 		case err != nil:
 			a.setSubscribed(s.ChannelID, true)
-			a.notice = "Could not unsubscribe from " + name + ": " + firstLine(err.Error())
+			a.say("Could not unsubscribe from " + name + ": " + firstLine(err.Error()))
 		case follow:
-			a.notice = "Subscribed to " + name
+			a.say("Subscribed to " + name)
 		default:
-			a.notice = "Unsubscribed from " + name
+			a.say("Unsubscribed from " + name)
 		}
 	})
 }
@@ -290,18 +324,29 @@ func (a *app) setSubscribed(channelID string, subscribed bool) {
 		a.page.subscription.Subscribed = subscribed
 	}
 	a.pages.Clear()
+	a.touch(a.t.library)
 }
 
-func (a *app) subscribeButton(c *ui.Context) {
-	s := a.page.subscription
-	if !a.canSubscribe(s) {
-		return
-	}
-	label, icon, kind := "Subscribe", m3.IconNotifications, m3.Tonal
-	if s.Subscribed {
-		label, icon, kind = "Subscribed", m3.IconCheck, m3.Outlined
-	}
-	if m3.Button(c, m3.ButtonSpec{Label: label, Icon: icon, Kind: kind, Size: a.heroButtonSize(), Key: "hero-subscribe"}).Clicked() {
-		a.toggleSubscription()
-	}
+type subscribeButtonKey struct {
+	subscription youtube.Subscription
+	can          bool
+	size         m3.ButtonSize
+}
+
+func (a *app) subscribeButton() {
+	region(a, "the subscribe button", func() subscribeButtonKey {
+		a.t.page.Get()
+		a.t.library.Get()
+		a.t.account.Get()
+		return subscribeButtonKey{a.page.subscription, a.canSubscribe(a.page.subscription), a.heroButtonSize()}
+	}, func(k subscribeButtonKey) {
+		if !k.can {
+			return
+		}
+		label, icon, kind := "Subscribe", m3.IconNotifications, m3.Tonal
+		if k.subscription.Subscribed {
+			label, icon, kind = "Subscribed", m3.IconCheck, m3.Outlined
+		}
+		m3.Button(m3.ButtonSpec{Label: label, Icon: icon, Kind: kind, Size: k.size, Key: "hero-subscribe", OnClick: a.on(a.toggleSubscription)})
+	})
 }

@@ -208,7 +208,7 @@ func (a *app) withCollectionTracksResult(item youtube.MusicItem, key string, all
 			result, err = downloaded, nil
 		}
 		if err != nil {
-			a.notice = "Could not open “" + item.Title + "”: " + firstLine(err.Error())
+			a.say("Could not open “" + item.Title + "”: " + firstLine(err.Error()))
 			then(nil, "", errors.New("could not open the collection; check that it opens in Meiro"))
 			return
 		}
@@ -259,7 +259,7 @@ func (a *app) loadPlayingPlaylistRest() {
 	}, func(more moreItems, err error) {
 		a.queue.playlistMore = ""
 		if err != nil {
-			a.notice = "Could not load the rest of the playlist: " + firstLine(err.Error())
+			a.say("Could not load the rest of the playlist: " + firstLine(err.Error()))
 			a.ensureUpNext()
 			return
 		}

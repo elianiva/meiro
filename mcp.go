@@ -18,6 +18,7 @@ import (
 )
 
 func (a *app) syncMCP() {
+	defer a.touch(a.t.mcp)
 	a.mcpError = ""
 	if !a.settings.MCPControl {
 		a.mcpAdvanced = false
@@ -42,6 +43,7 @@ func (a *app) syncMCP() {
 }
 
 func (a *app) closeMCP() {
+	defer a.touch(a.t.mcp)
 	if a.mcp != nil {
 		server := a.mcp
 		a.mcp = nil
@@ -263,6 +265,7 @@ func (a *app) recordMCPAction(name string, err error) {
 		return
 	}
 	a.mcpLastTool, a.mcpLastAt, a.mcpLastFailed = name, time.Now(), err != nil
+	a.touch(a.t.mcp)
 }
 
 func (a *app) executeMCP(active func() bool, name string, raw json.RawMessage) mcpReply {

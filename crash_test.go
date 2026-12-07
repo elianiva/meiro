@@ -16,12 +16,12 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(t *testing.T) {
 		return nil
 	}
 	boom := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.guard(c, func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		a.guard(func() {
 			if boom {
 				panic("boom Cookie: SAPISID=hunter2")
 			}
-			a.view(c)
+			a.view()
 		})
 	}, 1000, 900)
 	tt.Frame()
