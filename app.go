@@ -214,6 +214,7 @@ func newApp() *app {
 		swipeMods:      ui.Shift,
 		keyboard:       keyboardState{hintDelay: hintDelay},
 	}
+	a.menu = newItemMenu()
 	a.page = newPageData()
 	a.search = newSearchState()
 	a.detailCompact = ui.NewSignal(false)

@@ -1353,7 +1353,7 @@ func TestPlayingAQueuedTrackNext(t *testing.T) {
 	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "d", "b", "c", "d"}) {
 		t.Fatalf("after Play next: %v", got)
 	}
-	if a.menu.open {
+	if a.menu.open.Peek() {
 		t.Error("the menu stayed open after Play next")
 	}
 	if a.current.Peek().VideoID != "a" || a.queue.index() != 0 {
@@ -1431,8 +1431,8 @@ func TestAQueueRowShowsItsActionsUnderThePointer(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.menu.open || !tt.HasText("Remove from queue") {
-		t.Errorf("the menu button did not open the row's menu: open %v, %q", a.menu.open, tt.Texts())
+	if !a.menu.open.Peek() || !tt.HasText("Remove from queue") {
+		t.Errorf("the menu button did not open the row's menu: open %v, %q", a.menu.open.Peek(), tt.Texts())
 	}
 	a.menu.close()
 	a.sync()
@@ -1482,7 +1482,7 @@ func TestAMenuButtonShowsOnHoverInEveryList(t *testing.T) {
 		t.Fatalf("the music list's menu button is not under the pointer: %v", err)
 	}
 	tt.Frame()
-	if !a.menu.open {
+	if !a.menu.open.Peek() {
 		t.Error("the music list's menu button did not open the menu")
 	}
 	a.menu.close()
@@ -1507,7 +1507,7 @@ func TestAMenuButtonShowsOnHoverInEveryList(t *testing.T) {
 		t.Fatalf("the queue's menu button is not under the pointer: %v", err)
 	}
 	qt.Frame()
-	if !b.menu.open {
+	if !b.menu.open.Peek() {
 		t.Error("the queue's menu button did not open the menu")
 	}
 	b.menu.close()

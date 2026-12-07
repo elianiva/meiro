@@ -50,8 +50,6 @@ type topics struct {
 	history *topic
 	// search: a.search except the query, which is a signal of its own.
 	search *topic
-	// menu: a.menu, the open item menu.
-	menu *topic
 	// keyboard: a.keyboard (the key map, recording).
 	keyboard *topic
 	// tools: a.tools, a.toolsLoaded and the report state.
@@ -85,7 +83,7 @@ func newTopics() topics {
 	var t topics
 	for _, p := range []**topic{
 		&t.theme, &t.settings, &t.notch, &t.lyrics, &t.library,
-		&t.downloads, &t.history, &t.search, &t.menu, &t.keyboard, &t.tools, &t.mcp,
+		&t.downloads, &t.history, &t.search, &t.keyboard, &t.tools, &t.mcp,
 		&t.art, &t.stats, &t.crash, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
 	} {
 		*p = newTopic()
@@ -280,8 +278,6 @@ type engineState struct {
 // structure of a region, or that a bound value reads.
 type watched struct {
 	crash                  *crashState
-	menuOpen               bool
-	menuKey                string
 	historyLen, historyRev int
 	historyLoaded          bool
 	blocked                uint64
@@ -292,7 +288,7 @@ type watched struct {
 
 func (a *app) watch() watched {
 	w := watched{
-		crash: a.crash, menuOpen: a.menu.open, menuKey: a.menu.key,
+		crash:      a.crash,
 		historyLen: len(a.history), historyRev: a.historyRev, historyLoaded: a.historyLoaded,
 		blocked: a.blockedVersion,
 		page:    a.page, pageLoading: a.page.feed.loading, pageErr: a.page.feed.err,
@@ -312,9 +308,6 @@ func (a *app) sync() {
 	if now != was {
 		if now.crash != was.crash {
 			a.touch(a.t.crash)
-		}
-		if now.menuOpen != was.menuOpen || now.menuKey != was.menuKey {
-			a.touch(a.t.menu)
 		}
 		if now.historyLen != was.historyLen || now.historyRev != was.historyRev || now.historyLoaded != was.historyLoaded {
 			a.touch(a.t.history)

@@ -399,7 +399,7 @@ func TestRightClickingASuggestionOffersItsMenu(t *testing.T) {
 	if got := tt.Clipboard(); got != "https://music.youtube.com/browse/UCyorushika" {
 		t.Errorf("Copy link copied %q, want the artist's link", got)
 	}
-	if a.menu.open {
+	if a.menu.open.Peek() {
 		t.Error("the menu stayed open after one of its items was chosen")
 	}
 
@@ -441,7 +441,7 @@ func TestASongsMenuCopiesItsTitleAndArtist(t *testing.T) {
 	if got := tt.Clipboard(); got != "Linked Track" {
 		t.Errorf("Copy title copied %q, want the song's title", got)
 	}
-	if a.menu.open {
+	if a.menu.open.Peek() {
 		t.Error("the menu stayed open after Copy title")
 	}
 
@@ -466,7 +466,7 @@ func TestASongsMenuCopiesItsTitleAndArtist(t *testing.T) {
 	if got := tt.Clipboard(); got != "Aurora Vale, Guest Artist" {
 		t.Errorf("Copy artist copied %q, want every credited artist", got)
 	}
-	if a.menu.open {
+	if a.menu.open.Peek() {
 		t.Error("the menu stayed open after Copy artist")
 	}
 
@@ -735,7 +735,7 @@ func TestTheHeroMenuOpensAgainAfterItCloses(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if !a.menu.open || !tt.HasText("Delete playlist") {
+		if !a.menu.open.Peek() || !tt.HasText("Delete playlist") {
 			t.Fatalf("right click %d opened no menu: %v %q", round+1, a.menu.opened("hero"), tt.Texts())
 		}
 		a.menu.close()

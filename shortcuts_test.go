@@ -203,8 +203,8 @@ func TestKeyboardMenusKeepFocusAndRunActions(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if a.menu.open || tt.Clipboard() != item.link || !tt.Focused(menu) {
-				t.Fatalf("copy: %q, open: %v, focus restored: %v", tt.Clipboard(), a.menu.open, tt.Focused(menu))
+			if a.menu.open.Peek() || tt.Clipboard() != item.link || !tt.Focused(menu) {
+				t.Fatalf("copy: %q, open: %v, focus restored: %v", tt.Clipboard(), a.menu.open.Peek(), tt.Focused(menu))
 			}
 			tt.Key(ui.Shift, ui.KeyTab)
 			tt.Key(ui.Shift, ui.KeyF10)
@@ -212,7 +212,7 @@ func TestKeyboardMenusKeepFocusAndRunActions(t *testing.T) {
 				t.Fatal("Shift+F10 did not open the item's menu")
 			}
 			tt.Key(0, ui.KeyEscape)
-			if a.menu.open || !tt.Focused(item.title) {
+			if a.menu.open.Peek() || !tt.Focused(item.title) {
 				t.Fatal("Escape did not return to the item")
 			}
 			if item.path == "/home" {
@@ -242,7 +242,7 @@ func TestKeyboardSuggestionMenuReturnsToTheSearch(t *testing.T) {
 		t.Fatal("the suggestion's menu did not take focus")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.menu.open || !tt.Focused("Suggested Song") || !a.search.suggestOpen.Peek() {
+	if a.menu.open.Peek() || !tt.Focused("Suggested Song") || !a.search.suggestOpen.Peek() {
 		t.Fatal("Escape did not return to the search suggestion")
 	}
 }
@@ -318,7 +318,7 @@ func TestKeyboardOpensTheCoverMenu(t *testing.T) {
 	tt.Frame()
 	tabTo(t, tt, "More options for Deep Focus")
 	tt.Key(0, ui.KeyEnter)
-	if !a.menu.open || !tt.Focused("Start radio") {
+	if !a.menu.open.Peek() || !tt.Focused("Start radio") {
 		t.Fatal("Enter on the cover did not open its menu")
 	}
 }

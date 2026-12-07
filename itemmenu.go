@@ -11,23 +11,35 @@ import (
 )
 
 type itemMenu struct {
-	open      bool
-	key       string
-	atPointer bool
-	x, y      float32
-	copying   bool
+	open      *ui.Signal[bool]
+	key       *ui.Signal[string]
+	atPointer *ui.Signal[bool]
+	x, y      *ui.Signal[float32]
+	copying   *ui.Signal[bool]
 }
 
-func (m *itemMenu) opened(key string) bool { return m.open && m.key == key }
-
-func (m *itemMenu) show(key string, atPointer bool, x, y float32) {
-	m.key, m.open, m.atPointer, m.copying = key, true, atPointer, false
-	if atPointer {
-		m.x, m.y = x, y
+func newItemMenu() itemMenu {
+	return itemMenu{
+		open: ui.NewSignal(false), key: ui.NewSignal(""), atPointer: ui.NewSignal(false),
+		x: ui.NewSignal(float32(0)), y: ui.NewSignal(float32(0)), copying: ui.NewSignal(false),
 	}
 }
 
-func (m *itemMenu) close() { m.open = false }
+// opened follows whether the menu of key is open.
+func (m *itemMenu) opened(key string) bool { return m.open.Get() && m.key.Get() == key }
+
+func (m *itemMenu) show(key string, atPointer bool, x, y float32) {
+	m.key.Set(key)
+	m.atPointer.Set(atPointer)
+	m.copying.Set(false)
+	if atPointer {
+		m.x.Set(x)
+		m.y.Set(y)
+	}
+	m.open.Set(true)
+}
+
+func (m *itemMenu) close() { m.open.Set(false) }
 
 // menuOpen follows whether the menu of key is open. Show the menu in a
 // ui.Show on it, made where the element that anchors it is:
@@ -40,7 +52,7 @@ func (m *itemMenu) close() { m.open = false }
 // The menu is made anew each time it opens, so what its entries say is
 // what is true then.
 func (a *app) menuOpen(key string) *ui.Memo[bool] {
-	return derive(func() bool { return a.menu.opened(key) }, a.t.menu)
+	return ui.NewMemo(func() bool { return a.menu.opened(key) })
 }
 
 // menuPointer opens the menu of key at the pointer when the secondary button
@@ -85,18 +97,18 @@ func (a *app) menuEntry(item ui.Element, fn func()) {
 
 // copying follows whether the menu shows its copy page.
 func (a *app) menuCopying() *ui.Memo[bool] {
-	return derive(func() bool { return a.menu.copying }, a.t.menu)
+	return ui.NewMemo(a.menu.copying.Get)
 }
 
 func (m *itemMenu) pointerAnchor(key string) (ui.Element, bool) {
-	if !m.atPointer || m.key != key {
+	if !m.atPointer.Peek() || m.key.Peek() != key {
 		return ui.Element{}, false
 	}
-	return ui.Box().Style(s.Width(0), s.Height(0), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Left(m.x), s.Top(m.y)), true
+	return ui.Box().Style(s.Width(0), s.Height(0), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Left(m.x.Peek()), s.Top(m.y.Peek())), true
 }
 
 func (m *itemMenu) anchor(button, pointer ui.Element, hasPointer bool) ui.Element {
-	if m.atPointer && hasPointer {
+	if m.atPointer.Peek() && hasPointer {
 		return pointer
 	}
 	return button
@@ -209,10 +221,7 @@ func (a *app) songMenu(anchor ui.Element, key string, item youtube.MusicItem, o 
 			if r, playlistID := a.route(); item.VideoID != "" && item.PlaylistSetID != "" && r.id == routePlaylist {
 				run("Remove from playlist", m3.IconClose, func() { a.removeFromPlaylist(playlistID, item) })
 			}
-			entry("Copy", m3.IconCopy).OnClick(a.on(func() {
-				a.menu.copying = true
-				a.touch(a.t.menu)
-			}))
+			entry("Copy", m3.IconCopy).OnClick(a.on(func() { a.menu.copying.Set(true) }))
 			if item.VideoID != "" && item.VideoID == a.current.Peek().VideoID {
 				run("Playback details", m3.IconSettings, func() { a.nerd.Set(true) })
 			}
@@ -226,10 +235,7 @@ func (a *app) copyMenuPage(entry func(string, *ui.SVG) ui.Element, item youtube.
 	ui.Row().Style(s.Height(48), s.Gap(4), s.Align(s.Center)).Children(func() {
 		m3.IconButton(m3.IconButtonSpec{
 			Icon: m3.IconChevronLeft, Label: "Back to the song menu", Size: m3.Small40, Key: "copy-back",
-			OnClick: a.on(func() {
-				a.menu.copying = false
-				a.touch(a.t.menu)
-			}),
+			OnClick: a.on(func() { a.menu.copying.Set(false) }),
 		})
 		m3.EmphasizedText(m3.LabelLarge, "Copy").Style(s.TextColor(sc.OnSurface))
 	})
