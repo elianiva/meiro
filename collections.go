@@ -249,7 +249,7 @@ func tracksOf(result *youtube.BrowseResult, art string) []youtube.MusicItem {
 }
 
 func (a *app) loadPlayingPlaylistRest() {
-	token := a.queue.playlistMore
+	token := a.queue.playlistMore()
 	if token == "" || a.queueRest.busy() {
 		return
 	}
@@ -257,7 +257,7 @@ func (a *app) loadPlayingPlaylistRest() {
 	startTask(a, &a.queueRest, openTimeout, func(ctx context.Context) (moreItems, error) {
 		return readPlaylistRest(ctx, token, client.ContinueBrowse)
 	}, func(more moreItems, err error) {
-		a.queue.playlistMore = ""
+		a.queue.setPlaylistMore("")
 		if err != nil {
 			a.say("Could not load the rest of the playlist: " + firstLine(err.Error()))
 			a.ensureUpNext()

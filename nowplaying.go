@@ -47,15 +47,18 @@ type nowPlayingState struct {
 	// queueCursorRev counts the moves of queueSelectionCursor, for a row to
 	// follow it.
 	queueCursorRev *ui.Signal[int]
-	queueFollow    string
-	queueDrops     int
-	queueViews     map[queueCallKey]queueRowView
-	cover          coverState
-	volumePopup    bool
-	lyrics         lyricsState
-	lyricsScroll   *ui.ScrollState
-	details        detailsState
-	related        relatedState
+	// queueFollow is the song the queue list last scrolled to, "" to scroll
+	// to the one playing again.
+	queueFollow *ui.Signal[string]
+	// queueDrops counts the drops of dragged rows, which make the rows anew.
+	queueDrops   *ui.Signal[int]
+	queueViews   map[queueCallKey]queueRowView
+	cover        coverState
+	volumePopup  bool
+	lyrics       lyricsState
+	lyricsScroll *ui.ScrollState
+	details      detailsState
+	related      relatedState
 	// lift is how far the panel is below its place: it rises as it opens
 	// and sinks as it closes.
 	lift      *ui.Animated
@@ -446,7 +449,7 @@ func (a *app) queueSourceLine(compact bool) {
 	if compact {
 		role = m3.LabelMedium
 	}
-	source := derive(func() string { return a.queue.source }, a.t.queue)
+	source := a.queue.st.Select(func(d *queueData) string { return d.source })
 	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 		m3.Text(role, "Playing from").Style(s.Shrink(0), s.TextColor(sc.OnSurfaceVariant))
 		role.Style(ui.Text(source), true).Style(s.TextColor(sc.OnSurface), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
@@ -487,9 +490,9 @@ type queueCountKey struct {
 // queueRowKey gives them, made in one pass.
 func (a *app) queueItems() []queueItem {
 	q := &a.queue
-	keys := make([]string, len(q.items))
-	seen := make(map[queueCountKey]int, len(q.items))
-	for i, item := range q.items {
+	keys := make([]string, len(q.items()))
+	seen := make(map[queueCountKey]int, len(q.items()))
+	for i, item := range q.items() {
 		ck := queueCountKey{item.VideoID, item.ID}
 		keys[i] = itemKey("queue", item) + "#" + strconv.Itoa(seen[ck])
 		seen[ck]++
@@ -515,7 +518,7 @@ func queueRowKey(q *queue, row int) string {
 		// its place, so a row keeps its key as others around it move.
 		item := q.at(index)
 		same := 0
-		for _, before := range q.items[:index] {
+		for _, before := range q.items()[:index] {
 			if before.VideoID == item.VideoID && before.ID == item.ID {
 				same++
 			}
@@ -557,7 +560,7 @@ func (a *app) queueView(compact bool) {
 		gap, top, pull, pad, rowGap = 8, 0, 8, 10, 8
 	}
 	ui.Column().Style(s.Padding(top, 16, 0), s.Gap(gap)).Children(func() {
-		ui.Show(derive(func() bool { return q.source != "" }, a.t.queue), func() { a.queueSourceLine(compact) })
+		ui.Show(q.st.Select(func(d *queueData) bool { return d.source != "" }), func() { a.queueSourceLine(compact) })
 		ui.Row().Style(s.Gap(rowGap), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				if compact {
@@ -581,14 +584,14 @@ func (a *app) queueView(compact bool) {
 			}
 			switchControl(on, "Toggle auto-play")
 		})
-		ui.Show(derive(func() bool { return a.upNext.err != "" }, a.t.queue), func() {
+		ui.Show(derive(func() bool { return a.upNext.err.Get() != "" }), func() {
 			m3.Text(m3.BodySmall, "Recommendations aren't available right now.").Style(s.TextColor(sc.Error), s.Shrink(0))
 		})
 		ui.Row().Style(s.Margin(-pull, 0), s.Align(s.Center), s.Padding(0, 0, pad)).Children(func() {
-			m3.BodySmall.Style(ui.Text(derive(func() string { return strconv.Itoa(q.remaining()) + " up next" }, a.t.queue)), false).
+			m3.BodySmall.Style(ui.Text(q.st.Select(func(d *queueData) string { return strconv.Itoa(d.remaining()) + " up next" })), false).
 				Style(s.Grow(1), s.TextColor(sc.OnSurfaceVariant))
 			clear := func() {
-				region(a, "the clear queue button", func() bool { a.t.queue.Get(); return q.remaining() < 1 }, func(none bool) {
+				region(a, "the clear queue button", q.st.Select(func(d *queueData) bool { return d.remaining() < 1 }).Get, func(none bool) {
 					size := m3.ExtraSmall32
 					if compact {
 						size = m3.Compact32
@@ -603,7 +606,7 @@ func (a *app) queueView(compact bool) {
 			clear()
 		})
 	})
-	region(a, "the queue list", func() bool { a.t.queue.Get(); return q.len() == 0 }, func(empty bool) {
+	region(a, "the queue list", q.st.Select(func(d *queueData) bool { return len(d.items) == 0 }).Get, func(empty bool) {
 		if empty {
 			a.message(m3.IconQueue, "The queue is empty", "", "", nil)
 			return
@@ -619,14 +622,16 @@ func (a *app) queueList(compact bool) {
 	// The list's items are the keys alone: a row whose item changes is made
 	// anew, and a removal or a move changes the place of the rows below it,
 	// which they follow as they glide, not by being made again.
-	refs := deriveFunc(func() []queueRef {
+	refs := ui.NewMemoFunc(func() []queueRef {
+		q.st.Get()
+		drops := np.queueDrops.Get()
 		its := a.queueItems()
 		out := make([]queueRef, len(its))
 		for i, it := range its {
-			out[i] = queueRef{it.key, np.queueDrops}
+			out[i] = queueRef{it.key, drops}
 		}
 		return out
-	}, func(x, y []queueRef) bool { return slices.Equal(x, y) }, a.t.queue)
+	}, func(x, y []queueRef) bool { return slices.Equal(x, y) })
 	cursor := ui.NewSignal("")
 	listBottomPadding := float32(16)
 	if compact {
@@ -657,7 +662,7 @@ func (a *app) queueList(compact bool) {
 			})
 			return
 		}
-		o := songOptions{directQueue: true, source: q.source, list: "queue", position: index, row: row, compact: compact}
+		o := songOptions{directQueue: true, source: q.source(), list: "queue", position: index, row: row, compact: compact}
 		o.calls, o.rowKey = a.queueRowCalls(q.at(index), o, row)
 		o.callsSet = true
 		o.place = func() (int, int) {
@@ -665,7 +670,7 @@ func (a *app) queueList(compact bool) {
 			index, _ := q.trackAt(row)
 			return index, row
 		}
-		a.songRow(q.at(index), q.items, o)
+		a.songRow(q.at(index), q.items(), o)
 	}).Select(cursor).SelectMany(np.queueSelection).SelectionColor(s.Transparent).MenuKeepsSelection().
 		RowLabel(func(it queueRef) string {
 			row, _ := rowOf(it.key)
@@ -685,9 +690,8 @@ func (a *app) queueList(compact bool) {
 			// The rows dragged land where the line showed, and the rest show at
 			// their places: the rows are made anew, which shows them there, rather
 			// than glided.
-			np.queueDrops++
+			np.queueDrops.Set(np.queueDrops.Peek() + 1)
 			a.moveQueue(rows, to)
-			a.touch(a.t.queue)
 			a.sync()
 		}).
 		MoveAnimation(queueGlide).
@@ -724,13 +728,22 @@ func (a *app) queueList(compact bool) {
 		}
 	}))
 	follow := func() {
-		if np.queueFollow != a.current.Peek().VideoID {
-			np.queueFollow = a.current.Peek().VideoID
-			list.ScrollTo(q.rowOf(q.index), s.Start)
+		if np.queueFollow.Peek() != a.current.Peek().VideoID {
+			np.queueFollow.Set(a.current.Peek().VideoID)
+			list.ScrollTo(q.rowOf(q.index()), s.Start)
 		}
 	}
-	follow()
-	ui.Watch(func() uint64 { a.current.Get(); return a.t.queue.Get() }, func(_, _ uint64) { follow() })
+	ui.Watch(func() followKey {
+		return followKey{a.current.Get().VideoID, q.playing.Get(), np.queueFollow.Get()}
+	}, func(_, _ followKey) { follow() })
+}
+
+// followKey is what makes the queue list scroll to the song playing: the
+// song, its place, and queueFollow, which an edit of the queue clears.
+type followKey struct {
+	videoID  string
+	index    int
+	followed string
 }
 
 // relatedKey decides what the related tab shows.

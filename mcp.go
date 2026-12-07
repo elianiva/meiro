@@ -293,7 +293,7 @@ func (a *app) executeMCP(active func() bool, name string, raw json.RawMessage) m
 		for index := first; index < min(a.queue.len(), first+args.Limit); index++ {
 			rows = append(rows, mcpTrackFromItem(a.queue.at(index), a.signedIn()))
 		}
-		return mcpReply{value: mcpPage{mcpItems{rows}, a.queue.len(), args.Offset, a.mcpQueueIndex(), a.queue.recStart}}
+		return mcpReply{value: mcpPage{mcpItems{rows}, a.queue.len(), args.Offset, a.mcpQueueIndex(), a.queue.recStart()}}
 	case "search":
 		var args struct {
 			Query string `json:"query"`
@@ -499,7 +499,7 @@ func (a *app) mcpPlayNow(id string) error {
 		return err
 	}
 	index := a.enqueue(item, true)
-	if index != a.queue.index {
+	if index != a.queue.index() {
 		a.start(a.queue.moveTo(index))
 	}
 	return nil
@@ -598,7 +598,7 @@ func (a *app) mutateMCPLocal(name string, decode func(any) error) error {
 		if err := decode(&args); err != nil {
 			return err
 		}
-		if args.Index < 0 || args.Index >= a.queue.len() || args.Index == a.queue.index {
+		if args.Index < 0 || args.Index >= a.queue.len() || args.Index == a.queue.index() {
 			return errors.New("read queue_list and choose an index other than the current track")
 		}
 		apply = func() { a.removeFromQueue(args.Index) }
@@ -722,7 +722,7 @@ func (a *app) mcpQueueIndex() int {
 	if a.queue.len() == 0 {
 		return -1
 	}
-	return a.queue.index
+	return a.queue.index()
 }
 
 func (a *app) mcpSnapshot() mcpState {

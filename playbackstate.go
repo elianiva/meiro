@@ -32,7 +32,7 @@ type queueMark struct {
 	dislikes     uint64
 }
 
-func (q *queue) mark() queueMark {
+func (q *queueData) mark() queueMark {
 	h, d := fnv.New64a(), fnv.New64a()
 	for _, item := range q.items {
 		_, _ = h.Write([]byte(item.VideoID))
@@ -45,7 +45,7 @@ func (q *queue) mark() queueMark {
 	return queueMark{h.Sum64(), q.index, q.recStart, q.playNext, q.source, q.playlistMore, d.Sum64()}
 }
 
-func (q *queue) dislikes() []string {
+func (q *queueData) dislikes() []string {
 	var ids []string
 	for _, item := range q.items {
 		if item.Like == youtube.Disliked && !slices.Contains(ids, item.VideoID) {
@@ -55,7 +55,7 @@ func (q *queue) dislikes() []string {
 	return ids
 }
 
-func (q *queue) state(position time.Duration) playstate.State {
+func (q *queueData) state(position time.Duration) playstate.State {
 	return playstate.State{
 		Items: q.items, Index: q.index, RecStart: q.recStart,
 		PlayNext: q.playNext, Source: q.source, Position: position, PlaylistMore: q.playlistMore,
@@ -63,8 +63,8 @@ func (q *queue) state(position time.Duration) playstate.State {
 	}.Window()
 }
 
-func (q *queue) restore(s playstate.State) {
-	*q = newQueue()
+func (q *queueData) restore(s playstate.State) {
+	*q = newQueueData()
 	q.items = slices.Clone(s.Items)
 	for i := range q.items {
 		if slices.Contains(s.Dislikes, q.items[i].VideoID) {

@@ -259,7 +259,7 @@ func (a *app) queueMenuItems(index int, entry func(string, *ui.SVG) ui.Element) 
 		run("Remove "+strconv.Itoa(len(selected))+" tracks", m3.IconClose, a.removeSelectedFromQueue)
 		return
 	}
-	if index == q.index || index >= q.len() {
+	if index == q.index() || index >= q.len() {
 		return
 	}
 	run("Play next", m3.IconNext, func() { a.playNextInQueue(index) })

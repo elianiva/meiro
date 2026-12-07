@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -13,23 +14,23 @@ type upNextState struct {
 	fetched bool
 	token   string
 	seen    map[string]struct{}
-	err     string
+	err     *ui.Signal[string]
 	waiting bool
 }
 
 func (a *app) resetUpNext(options youtube.UpNextOptions) {
 	u := &a.upNext
 	u.load.stop()
-	u.options, u.fetched, u.token, u.err, u.waiting = options, false, "", "", false
+	u.options, u.fetched, u.token, u.waiting = options, false, "", false
+	u.err.Set("")
 	u.seen = map[string]struct{}{}
-	a.touch(a.t.queue)
 }
 
 const upNextTimeout = 45 * time.Second
 
 func (a *app) ensureUpNext() {
 	u := &a.upNext
-	if a.queue.playlistMore != "" || a.queueRest.busy() || !a.settings.AutoPlay || a.current.Peek().VideoID == "" || u.load.busy() || a.queue.len() == 0 {
+	if a.queue.playlistMore() != "" || a.queueRest.busy() || !a.settings.AutoPlay || a.current.Peek().VideoID == "" || u.load.busy() || a.queue.len() == 0 {
 		return
 	}
 	client := a.client()
@@ -68,16 +69,16 @@ func (a *app) ensureUpNext() {
 		}
 		return client.ContinueUpNext(ctx, options, continuation)
 	}, func(result *youtube.BrowseResult, err error) {
-		defer a.touch(a.t.queue)
 		if err != nil {
-			u.err, u.token = err.Error(), ""
+			u.err.Set(err.Error())
+			u.token = ""
 			if u.waiting {
 				u.waiting = false
 				a.stopAtQueueEnd()
 			}
 			return
 		}
-		u.err = ""
+		u.err.Set("")
 		if result.QueuePlaylistID != "" {
 			if u.options.PlaylistID != "" && u.options.PlaylistID != result.QueuePlaylistID {
 				u.options.PlaylistIndex = nil
@@ -122,8 +123,8 @@ func (a *app) setAutoPlay(enabled bool) {
 	a.settings.AutoPlay = enabled
 	a.saveSettings()
 	a.upNext.load.stop()
-	a.upNext.err, a.upNext.waiting = "", false
-	a.touch(a.t.queue)
+	a.upNext.err.Set("")
+	a.upNext.waiting = false
 	if enabled {
 		a.upNext.fetched, a.upNext.token = false, ""
 		a.upNext.seen = map[string]struct{}{}

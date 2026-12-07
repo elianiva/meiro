@@ -76,7 +76,7 @@ func newPlayback(streams *audio.URLs, volume float64) playback {
 	return playback{
 		current: ui.NewSignal(youtube.MusicItem{}), total: ui.NewSignal(time.Duration(0)), muted: ui.NewSignal(0.0), loudnessOK: ui.NewSignal(false),
 		shuffle: ui.NewSignal(false), repeat: ui.NewSignal(repeatMode(0)), playErr: ui.NewSignal(""),
-		queue: newQueue(), streams: streams, volume: volume, loudnessMap: lru.New[string, youtube.Loudness](256),
+		queue: newQueue(), upNext: upNextState{err: ui.NewSignal("")}, streams: streams, volume: volume, loudnessMap: lru.New[string, youtube.Loudness](256),
 	}
 }
 
@@ -107,7 +107,7 @@ func (a *app) playFromWithContinuation(item youtube.MusicItem, tracks []youtube.
 	a.learnCredits(item)
 	options.VideoID = item.VideoID
 	a.resetUpNext(options)
-	a.queue.playlistMore = token
+	a.queue.setPlaylistMore(token)
 	if a.loading() && a.current.Peek().VideoID == item.VideoID {
 		a.loadPlayingPlaylistRest()
 		a.ensureUpNext()
@@ -266,7 +266,7 @@ func (a *app) enqueue(item youtube.MusicItem, playNext bool) int {
 	if a.current.Peek().VideoID == "" || a.queue.len() == 0 {
 		a.playFrom(item, nil, 0, youtube.UpNextOptions{}, "Queue")
 		a.say("Playing " + item.Title)
-		return a.queue.index
+		return a.queue.index()
 	}
 	index := a.queue.insert(item, playNext, a.settings.AutoPlay)
 	a.clearQueueSelection()
@@ -304,7 +304,7 @@ func (a *app) selectedQueueIndices() []int {
 	var indices []int
 	for row := a.queue.rows() - 1; row >= 0; row-- {
 		index, ok := a.queue.trackAt(row)
-		if !ok || index == a.queue.index {
+		if !ok || index == a.queue.index() {
 			continue
 		}
 		if a.nowPlaying.queueSelection.PeekHas(queueRowKey(&a.queue, row)) {
@@ -349,8 +349,7 @@ func (a *app) clearUpcoming() {
 
 func (a *app) queueChanged() {
 	a.clearQueueSelection()
-	a.nowPlaying.queueFollow = ""
-	a.touch(a.t.queue)
+	a.nowPlaying.queueFollow.Set("")
 	a.warmNext()
 	a.syncPreload()
 	a.ensureUpNext()
@@ -373,7 +372,7 @@ func (a *app) playVideoID(id string) {
 	}
 	for i, item := range a.page.playable {
 		if item.VideoID == id {
-			a.playFrom(item, a.page.playable, i, youtube.UpNextOptions{}, a.queue.source)
+			a.playFrom(item, a.page.playable, i, youtube.UpNextOptions{}, a.queue.source())
 			return
 		}
 	}
@@ -461,7 +460,7 @@ func (a *app) advance() {
 		(!a.settings.AutoPlay || a.upNext.fetched && a.upNext.token == "" && !a.upNext.load.busy()) {
 		a.upNext.waiting = false
 		limit := a.queue.limit(a.settings.AutoPlay)
-		if a.queue.index < limit && (a.queue.index+1 < limit || a.repeat.Peek() == repeatQueue) {
+		if a.queue.index() < limit && (a.queue.index()+1 < limit || a.repeat.Peek() == repeatQueue) {
 			a.say("Playback stopped because every remaining track is disliked")
 		}
 		a.stopAtQueueEnd()
@@ -487,11 +486,11 @@ func (a *app) stopAtQueueEnd() {
 }
 
 func (a *app) previous() {
-	if a.queue.index == 0 || a.player.Position() > 3*time.Second {
+	if a.queue.index() == 0 || a.player.Position() > 3*time.Second {
 		a.seek(0)
 		return
 	}
-	a.start(a.queue.moveTo(a.queue.index - 1))
+	a.start(a.queue.moveTo(a.queue.index() - 1))
 }
 
 func (a *app) seek(position time.Duration) {

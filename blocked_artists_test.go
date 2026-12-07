@@ -24,7 +24,7 @@ func TestBlockedArtistsAreSkippedInTheQueue(t *testing.T) {
 	a.blockArtist("UCbad", "Bad Artist")
 
 	if a.queue.find("b") >= 0 {
-		t.Errorf("a song by a blocked artist stayed in the queue: %v", ids(a.queue.items))
+		t.Errorf("a song by a blocked artist stayed in the queue: %v", ids(a.queue.items()))
 	}
 	a.advance()
 	if a.current.Peek().VideoID != "c" {

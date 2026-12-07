@@ -91,8 +91,8 @@ func TestMCPPlayNowSelectsDislikedTrackExplicitly(t *testing.T) {
 	if _, err := a.mcpCall(context.Background(), "play_now", json.RawMessage(`{"video_id":"9cHbvRUALrc"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if a.current.Peek().VideoID != requested || a.queue.index != 1 || !resolver.asked(requested) {
-		t.Fatalf("wanted explicit playback of %q at index 1, got %q at %d", requested, a.current.Peek().VideoID, a.queue.index)
+	if a.current.Peek().VideoID != requested || a.queue.index() != 1 || !resolver.asked(requested) {
+		t.Fatalf("wanted explicit playback of %q at index 1, got %q at %d", requested, a.current.Peek().VideoID, a.queue.index())
 	}
 }
 
@@ -122,7 +122,8 @@ func TestMCPQueueToolsPreserveCurrentDuplicate(t *testing.T) {
 	a.settings.AutoPlay = false
 	items := tracks("duplicate", "current copy", "tail", "upcoming")
 	items[1].VideoID = items[0].VideoID
-	a.queue.items, a.queue.index = items, 1
+	a.queue.setItems(items)
+	a.queue.setIndex(1)
 	a.current.Set(items[1])
 	call := func(tool, args string) mcpState {
 		t.Helper()
@@ -252,11 +253,11 @@ func TestMCPQueueBoundaryAndPaging(t *testing.T) {
 		t.Fatalf("empty queue: %+v", page)
 	}
 	base := tracks("current", "manual", "recommended", "also recommended")
-	a.queue.items = base
+	a.queue.setItems(base)
 	a.current.Set(base[0])
-	a.queue.recStart = 2
+	a.queue.setRecStart(2)
 	for _, item := range base[2:] {
-		a.queue.generated[item.VideoID] = struct{}{}
+		a.queue.edit(func(d *queueData) { d.generated[item.VideoID] = struct{}{} })
 	}
 	call("queue_add", `{"video_ids":["aaaaaaaaaaa","bbbbbbbbbbb"],"position":"next"}`)
 	call("queue_add", `{"video_ids":["ccccccccccc"],"position":"end"}`)
@@ -287,8 +288,8 @@ func TestMCPCollectionPlayback(t *testing.T) {
 			a, _ := playbackApp(t)
 			a.settings.MCPControl = true
 			a.shuffle.Set(!test.shuffle)
-			a.queue.items = tracks("previous")
-			a.current.Set(a.queue.items[0])
+			a.queue.setItems(tracks("previous"))
+			a.current.Set(a.queue.items()[0])
 			raw := fmt.Appendf(nil, `{"collection_id":%q,"shuffle":%t}`, test.id, test.shuffle)
 			result, err := a.mcpCall(t.Context(), "play_now", raw)
 			if err != nil {
@@ -312,12 +313,12 @@ func TestMCPLikeAndRadio(t *testing.T) {
 		t.Fatalf("signed-out rating: %v", err)
 	}
 	a.current.Set(youtube.MusicItem{VideoID: "9cHbvRUALrc", Title: "Seed"})
-	a.queue.items = append([]youtube.MusicItem{a.current.Peek()}, tracks("old upcoming")...)
+	a.queue.setItems(append([]youtube.MusicItem{a.current.Peek()}, tracks("old upcoming")...))
 	result, err := a.mcpCall(t.Context(), "start_radio", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state := result.(mcpState); state.Track.VideoID != a.current.Peek().VideoID || slices.ContainsFunc(a.queue.items, func(item youtube.MusicItem) bool { return item.Title == "old upcoming" }) {
+	if state := result.(mcpState); state.Track.VideoID != a.current.Peek().VideoID || slices.ContainsFunc(a.queue.items(), func(item youtube.MusicItem) bool { return item.Title == "old upcoming" }) {
 		t.Fatalf("radio: %+v", state)
 	}
 
@@ -325,7 +326,7 @@ func TestMCPLikeAndRadio(t *testing.T) {
 	signed := signedInApp(t)
 	signed.settings.MCPControl = true
 	signed.current.Set(youtube.MusicItem{VideoID: "9cHbvRUALrc", Title: "Seed"})
-	signed.queue.items = []youtube.MusicItem{signed.current.Peek()}
+	signed.queue.setItems([]youtube.MusicItem{signed.current.Peek()})
 	checkRating := func(want string) {
 		t.Helper()
 		state, err := signed.mcpCall(t.Context(), "now_playing", nil)

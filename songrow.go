@@ -95,7 +95,7 @@ func (a *app) playingRow(item youtube.MusicItem, o songOptions) bool {
 		return false
 	}
 	if o.list == queueList {
-		return o.position == a.queue.index
+		return o.position == a.queue.playing.Get()
 	}
 	return item.VideoID == a.current.Get().VideoID
 }
@@ -121,11 +121,11 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		}
 		return cur
 	}
-	playing := derive(func() bool { return a.playingRow(item, now()) }, a.t.queue)
+	playing := ui.NewMemo(func() bool { return a.playingRow(item, now()) })
 	loading := derive(func() bool { return a.engine.Get().loading })
 	blocked := derive(func() bool { return o.list != queueList && a.artistBlocks(item) }, a.t.library)
 	downloaded := derive(func() bool { return isSong && o.list != queueList && a.isDownloaded(item.VideoID) }, a.t.downloads)
-	playingQueueRow := derive(func() bool { return o.list == queueList && now().position == a.queue.index }, a.t.queue)
+	playingQueueRow := ui.NewMemo(func() bool { return o.list == queueList && now().position == a.queue.playing.Get() })
 	selected := func() bool {
 		sel := a.nowPlaying.queueSelection
 		return o.list == queueList && sel != nil && sel.Has(rowKey)

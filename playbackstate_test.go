@@ -16,16 +16,16 @@ func TestRestoredQueueDropsUpcomingGeneratedVideos(t *testing.T) {
 	current := youtube.MusicItem{VideoID: "current", Title: "Current", Kind: youtube.KindTrack}
 	video := youtube.MusicItem{VideoID: "video", Title: "Music video", Kind: youtube.KindVideo}
 	track := youtube.MusicItem{VideoID: "track", Title: "Song", Kind: youtube.KindTrack}
-	var q queue
+	q := newQueue()
 	q.restore(playstate.State{Items: []youtube.MusicItem{current, video, track}, Index: 0, RecStart: 1})
 
-	if got := ids(q.items); fmt.Sprint(got) != "[current track]" {
+	if got := ids(q.items()); fmt.Sprint(got) != "[current track]" {
 		t.Fatalf("restored upcoming queue = %v, want video removed", got)
 	}
-	if q.recStart != 1 {
-		t.Errorf("recommendation boundary = %d, want 1", q.recStart)
+	if q.recStart() != 1 {
+		t.Errorf("recommendation boundary = %d, want 1", q.recStart())
 	}
-	if _, exists := q.generated["video"]; exists {
+	if _, exists := q.generated()["video"]; exists {
 		t.Error("restored music video remains marked as generated")
 	}
 }
@@ -69,10 +69,10 @@ func TestTheQueueComesBackPausedAfterARestart(t *testing.T) {
 		t.Errorf("last playlist track is %q, want v299", got)
 	}
 	if next, ok := second.queue.next(false, repeatOff); !ok || second.queue.at(next).VideoID != "next-up" {
-		t.Errorf("the play-next track did not come first: %v", ids(second.queue.items[second.queue.index:min(second.queue.index+3, second.queue.len())]))
+		t.Errorf("the play-next track did not come first: %v", ids(second.queue.items()[second.queue.index():min(second.queue.index()+3, second.queue.len())]))
 	}
-	if second.queue.source != "My mix" || second.total.Peek() != 3*time.Minute {
-		t.Errorf("source %q, total %v", second.queue.source, second.total.Peek())
+	if second.queue.source() != "My mix" || second.total.Peek() != 3*time.Minute {
+		t.Errorf("source %q, total %v", second.queue.source(), second.total.Peek())
 	}
 	if second.player.Active() || second.stream.busy() || r.asked("v0") {
 		t.Error("restoring started playing")
@@ -152,7 +152,7 @@ func TestARestartContinuesAnUnfinishedPlaylist(t *testing.T) {
 		songs = append(songs, youtube.MusicItem{VideoID: fmt.Sprintf("track-%d", i), Title: fmt.Sprintf("Track %d", i), Duration: "3:00"})
 	}
 	first.queue.replace(songs[0], songs, 0, "Large playlist")
-	first.queue.playlistMore = "playlist-tracks"
+	first.queue.setPlaylistMore("playlist-tracks")
 	path := filepath.Join(t.TempDir(), "playback.json")
 	var writer playstate.Writer
 	writer.Path = path
@@ -172,7 +172,7 @@ func TestARestartContinuesAnUnfinishedPlaylist(t *testing.T) {
 	if second.queue.len() != 146 || second.queue.remaining() != 145 || second.current.Peek().VideoID != "track-0" {
 		t.Fatalf("resumed playlist: current=%q queue=%d remaining=%d", second.current.Peek().VideoID, second.queue.len(), second.queue.remaining())
 	}
-	if second.queue.playlistMore != "" {
+	if second.queue.playlistMore() != "" {
 		t.Fatal("completed playlist still has a pending continuation")
 	}
 }

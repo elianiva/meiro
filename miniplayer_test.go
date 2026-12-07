@@ -332,8 +332,8 @@ func TestPlayingFromRelatedQueuesOnlySongs(t *testing.T) {
 	if err := tt.Click("First Related Song"); err != nil {
 		t.Fatal(err)
 	}
-	if got := ids(a.queue.items[:a.queue.limit(false)]); !slices.Equal(got, []string{"mixed-1", "mixed-2"}) || a.queue.source != "Related" {
-		t.Fatalf("playing from Related queued %v from %q", got, a.queue.source)
+	if got := ids(a.queue.items()[:a.queue.limit(false)]); !slices.Equal(got, []string{"mixed-1", "mixed-2"}) || a.queue.source() != "Related" {
+		t.Fatalf("playing from Related queued %v from %q", got, a.queue.source())
 	}
 }
 
@@ -1317,7 +1317,7 @@ func TestNotchCoverOpensNowPlaying(t *testing.T) {
 			if !main.HasText("Now playing") || !main.HasText("Track a") || !main.HasText("Play") || bounds.Width != 284 || bounds.Height != 38 || nt.HasText("Open Now Playing") {
 				t.Fatalf("main player or compact notch did not finish appearing: bounds %+v, main %q, notch %q", bounds, main.Texts(), nt.Texts())
 			}
-			if a.player.Playing() || a.playbackPosition() != position || a.seekVersion != seek || a.current.Peek().VideoID != "a" || a.queue.index != 0 || len(a.queue.items) != 2 || a.router.Path() != "/home" {
+			if a.player.Playing() || a.playbackPosition() != position || a.seekVersion != seek || a.current.Peek().VideoID != "a" || a.queue.index() != 0 || len(a.queue.items()) != 2 || a.router.Path() != "/home" {
 				t.Fatal("cover navigation changed playback or the underlying page")
 			}
 			if err := main.Click("Close the player"); err != nil {

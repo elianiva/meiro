@@ -53,7 +53,7 @@ func TestASongsRowAddsItsTrackToTheQueueFromItsButton(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "linked-track"}) {
+	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "linked-track"}) {
 		t.Fatalf("the queue holds %v", got)
 	}
 	if a.current.Peek().VideoID != "a" {
@@ -81,7 +81,7 @@ func TestAQueueRowRemovesItsTrackFromTheButton(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "c"}) {
+	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "c"}) {
 		t.Fatalf("the queue holds %v", got)
 	}
 	if !tt.HasText("Removed Track b from the queue") {
@@ -96,7 +96,7 @@ func TestSwipingASongRowAddsItToTheQueue(t *testing.T) {
 	tt := open(t, a, "/playlist/VLPL_metadata")
 	row := hoverRow(t, tt, "Linked Track")
 	swipeRowGesture(t, a, tt, row, 140)
-	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "linked-track"}) {
+	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "linked-track"}) {
 		t.Fatalf("the swipe left the queue holding %v", got)
 	}
 	if a.current.Peek().VideoID != "a" {
@@ -115,7 +115,7 @@ func TestSwipingAQueueRowRemovesItFromTheQueue(t *testing.T) {
 		afterAnimations(tt)
 		row := hoverRow(t, tt, "Track b")
 		swipeRowGesture(t, a, tt, row, dx)
-		if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "c"}) {
+		if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "c"}) {
 			t.Fatalf("a swipe of %v left the queue holding %v", dx, got)
 		}
 		if !tt.HasText("Removed Track b from the queue") {
@@ -131,7 +131,7 @@ func TestAShortSwipeLeavesTheQueueAlone(t *testing.T) {
 	tt := open(t, a, "/playlist/VLPL_metadata")
 	row := hoverRow(t, tt, "Linked Track")
 	swipeRowGesture(t, a, tt, row, swipeCommit/2)
-	if got := ids(a.queue.items); !slices.Equal(got, []string{"a"}) {
+	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a"}) {
 		t.Fatalf("a short swipe left the queue holding %v", got)
 	}
 }
@@ -146,7 +146,7 @@ func TestADragWithoutTheModifierLeavesTheQueueAlone(t *testing.T) {
 	afterAnimations(tt)
 	row := hoverRow(t, tt, "Track b")
 	dragRow(t, tt, row, 140)
-	if got := ids(a.queue.items); !slices.Equal(got, []string{"a", "b", "c"}) {
+	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "b", "c"}) {
 		t.Fatalf("a plain drag left the queue holding %v", got)
 	}
 }

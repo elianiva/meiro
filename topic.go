@@ -40,8 +40,6 @@ type topics struct {
 	// account: a.account (the session, expired, the sign-in dialog's
 	// fields) and a.knownPlaylists.
 	account *topic
-	// queue: a.queue, the queue panel's selection, the up next list.
-	queue *topic
 	// panel: a.nowPlaying (open, closing, tab, miniOpen, the speed menu,
 	// the volume popup) and the mini player's and the notch's own state.
 	panel *topic
@@ -94,7 +92,7 @@ type topics struct {
 func newTopics() topics {
 	var t topics
 	for _, p := range []**topic{
-		&t.theme, &t.settings, &t.account, &t.queue, &t.panel, &t.lyrics, &t.library,
+		&t.theme, &t.settings, &t.account, &t.panel, &t.lyrics, &t.library,
 		&t.downloads, &t.history, &t.search, &t.menu, &t.dialogs, &t.keyboard, &t.tools, &t.mcp,
 		&t.art, &t.stats, &t.crash, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
 	} {
@@ -289,9 +287,6 @@ type engineState struct {
 // watched is what a.sync compares: the plain fields that decide the
 // structure of a region, or that a bound value reads.
 type watched struct {
-	queueLen, queueIndex int
-	queueSource          string
-
 	npOpen, npClosing, miniOpen, volumePopup bool
 	npQueueOnly                              bool
 	npTab                                    panelTab
@@ -315,7 +310,6 @@ type watched struct {
 
 func (a *app) watch() watched {
 	w := watched{
-		queueLen: a.queue.len(), queueIndex: a.queue.index, queueSource: a.queue.source,
 		npOpen: a.nowPlaying.open, npClosing: a.nowPlaying.closing, miniOpen: a.nowPlaying.miniOpen,
 		npQueueOnly: a.nowPlaying.queueOnly, volumePopup: a.nowPlaying.volumePopup, npTab: a.nowPlaying.tab, speedMenu: a.nowPlaying.speedMenu,
 		session: a.account.session, expired: a.account.expired, signInErr: a.account.signIn.err, signInOpen: a.account.signIn.open,
@@ -350,9 +344,6 @@ func (a *app) sync() {
 	now, was := a.watch(), a.seen
 	a.seen = now
 	if now != was {
-		if now.queueLen != was.queueLen || now.queueIndex != was.queueIndex || now.queueSource != was.queueSource {
-			a.touch(a.t.queue)
-		}
 		if now.npOpen != was.npOpen || now.npClosing != was.npClosing || now.miniOpen != was.miniOpen ||
 			now.volumePopup != was.volumePopup || now.npQueueOnly != was.npQueueOnly || now.npTab != was.npTab || now.speedMenu != was.speedMenu {
 			a.touch(a.t.panel)

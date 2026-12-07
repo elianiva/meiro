@@ -64,15 +64,15 @@ func TestAIFilterWaitsForTheNextTrackBeforeHandlingAnotherEnd(t *testing.T) {
 	drain := deferredRunner(a)
 	waitForAudioEnd(t, a)
 	a.update(a.poll)
-	if !a.aiCheck.busy() || a.queue.index != 1 {
-		t.Fatalf("first poll: checking=%v index=%d", a.aiCheck.busy(), a.queue.index)
+	if !a.aiCheck.busy() || a.queue.index() != 1 {
+		t.Fatalf("first poll: checking=%v index=%d", a.aiCheck.busy(), a.queue.index())
 	}
 	for range 3 {
 		a.update(a.poll)
 		tt.Frame()
 	}
-	if a.queue.index != 1 || !a.loading() {
-		t.Errorf("pending lookup: index=%d loading=%v; want index 1 and loading", a.queue.index, a.loading())
+	if a.queue.index() != 1 || !a.loading() {
+		t.Errorf("pending lookup: index=%d loading=%v; want index 1 and loading", a.queue.index(), a.loading())
 	}
 	drain()
 	drain()
