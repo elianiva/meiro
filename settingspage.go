@@ -694,13 +694,12 @@ func (a *app) accountCard() {
 	}
 	a.settingsCard("Account", m3.IconPerson, func() {
 		region(a, "the account settings", func() accountKey {
-			a.t.account.Get()
-			k := accountKey{session: a.account.session}
+			k := accountKey{session: a.account.session.Get()}
 			if k.session != nil {
 				k.thumb = k.session.details.Thumbnail
 			}
-			if s := &a.account.signIn; !s.open {
-				k.err = s.err
+			if s := &a.account.signIn; !s.open.Get() {
+				k.err = s.err.Get()
 			}
 			return k
 		}, func(k accountKey) {

@@ -14,38 +14,47 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
+// signInState is the sign-in dialog's state. What its body shows (the error,
+// the picker, the busy state...) is in signals; the rest is plain.
 type signInState struct {
-	open         bool
-	err          string
+	open         *ui.Signal[bool]
+	err          *ui.Signal[string]
 	attempt      uint64
 	cookie       string
-	sig          *ui.Signal[bool]
 	cookieSig    *ui.Signal[string]
-	importFailed string
+	importFailed *ui.Signal[string]
 	try          task
-	inWindow     bool
-	hostAccess   bool
-	advanced     bool
-	accounts     []youtube.AccountChannel
+	busy         *ui.Signal[bool]
+	inWindow     *ui.Signal[bool]
+	hostAccess   *ui.Signal[bool]
+	advanced     *ui.Signal[bool]
+	accounts     *ui.Signal[[]youtube.AccountChannel]
 	imported     string
-	source       string
+	source       *ui.Signal[string]
+}
+
+func newSignInState() signInState {
+	return signInState{
+		open: ui.NewSignal(false), err: ui.NewSignal(""), importFailed: ui.NewSignal(""), busy: ui.NewSignal(false),
+		inWindow: ui.NewSignal(false), hostAccess: ui.NewSignal(false), advanced: ui.NewSignal(false),
+		accounts: ui.NewSignalFunc[[]youtube.AccountChannel](nil, nil), source: ui.NewSignal(""),
+	}
 }
 
 func (s *signInState) reset() {
-	s.open, s.err, s.attempt, s.cookie, s.importFailed, s.inWindow, s.hostAccess, s.advanced = false, "", 0, "", "", false, false, false
-	s.accounts, s.imported, s.source = nil, "", ""
+	s.open.Set(false)
+	s.err.Set("")
+	s.attempt, s.cookie, s.imported = 0, "", ""
+	s.importFailed.Set("")
+	s.busy.Set(false)
+	s.inWindow.Set(false)
+	s.hostAccess.Set(false)
+	s.advanced.Set(false)
+	s.accounts.Set(nil)
+	s.source.Set("")
 	if s.cookieSig != nil {
 		s.cookieSig.Set("")
 	}
-}
-
-// openSignal is the dialog's open signal, which syncSignInDialog keeps in
-// step with open.
-func (s *signInState) openSignal() *ui.Signal[bool] {
-	if s.sig == nil {
-		s.sig = ui.NewSignal(s.open)
-	}
-	return s.sig
 }
 
 // cookieSignal holds the pasted Cookie header the input edits; cookie
@@ -59,7 +68,7 @@ func (s *signInState) cookieSignal() *ui.Signal[string] {
 
 func (a *app) openSignIn() {
 	acc := &a.account
-	if acc.signIn.open {
+	if acc.signIn.open.Peek() {
 		return
 	}
 	if acc.creds.deletePending {
@@ -67,13 +76,15 @@ func (a *app) openSignIn() {
 		return
 	}
 	acc.signIn.reset()
-	acc.signIn.open, acc.signIn.attempt = true, acc.creds.attempt.Add(1)
+	acc.signIn.attempt = acc.creds.attempt.Add(1)
+	acc.signIn.open.Set(true)
 }
 
-func (a *app) syncSignInDialog() {
+// syncSignInDialog runs when the dialog's open signal changes: a dialog
+// closed any way (Escape, a press outside) drops what it held.
+func (a *app) syncSignInDialog(open bool) {
 	s := &a.account.signIn
-	s.openSignal().Set(s.open)
-	if !s.open && (s.attempt != 0 || s.try.busy() || s.cookie != "") {
+	if !open && (s.attempt != 0 || s.try.busy() || s.cookie != "") {
 		a.dismissSignIn()
 	}
 }
@@ -101,8 +112,7 @@ func (a *app) submitSignIn() {
 	}
 	cookie := cookies.Header(s.cookie)
 	if _, err := youtube.NewCookieAuth(cookie, youtube.CookieOptions{}); err != nil {
-		s.err = "That is not the cookie of a signed-in session: it has no SAPISID. Copy the whole value of the Cookie header."
-		a.touch(a.t.account)
+		s.err.Set("That is not the cookie of a signed-in session: it has no SAPISID. Copy the whole value of the Cookie header.")
 		return
 	}
 	a.trySignIn(sessionSource{channel: a.settings.Channel}, signInTimeout, func(context.Context) (string, error) { return cookie, nil })
@@ -113,8 +123,7 @@ func (a *app) windowSignIn() {
 	if s.try.busy() {
 		return
 	}
-	s.inWindow = true
-	a.touch(a.t.account)
+	s.inWindow.Set(true)
 	a.trySignIn(sessionSource{channel: a.settings.Channel}, cookies.SignInTimeout+signInTimeout, a.account.window)
 }
 
@@ -123,8 +132,10 @@ func (a *app) importSignIn(browser cookies.Source) {
 	if s.try.busy() {
 		return
 	}
-	s.err, s.importFailed, s.hostAccess = "", "", false
-	a.touch(a.t.account)
+	s.err.Set("")
+	s.importFailed.Set("")
+	s.hostAccess.Set(false)
+	s.busy.Set(true)
 	type importedAccounts struct {
 		cookie   string
 		accounts []youtube.AccountChannel
@@ -147,21 +158,26 @@ func (a *app) importSignIn(browser cookies.Source) {
 		}
 		return importedAccounts{cookie: cookie, accounts: list.Items}, nil
 	}, func(result importedAccounts, err error) {
-		defer a.touch(a.t.account)
+		s.busy.Set(false)
 		if err != nil {
-			s.err, s.importFailed = err.Error(), browser.Label
+			s.err.Set(err.Error())
+			s.importFailed.Set(browser.Label)
 			return
 		}
-		s.accounts, s.imported, s.source = result.accounts, result.cookie, browser.Label
+		s.imported = result.cookie
+		s.source.Set(browser.Label)
+		s.accounts.Set(result.accounts)
 	})
 }
 
 func (a *app) trySignIn(from sessionSource, timeout time.Duration, read func(context.Context) (string, error)) {
 	acc := &a.account
 	s := &acc.signIn
-	s.err, s.importFailed, s.hostAccess = "", "", false
+	s.err.Set("")
+	s.importFailed.Set("")
+	s.hostAccess.Set(false)
+	s.busy.Set(true)
 	attempt := s.attempt
-	a.touch(a.t.account)
 	startTask(a, &s.try, timeout, func(ctx context.Context) (*session, error) {
 		cookie, err := read(ctx)
 		if err != nil {
@@ -173,12 +189,12 @@ func (a *app) trySignIn(from sessionSource, timeout time.Duration, read func(con
 		}
 		return opened, acc.creds.saveForDialog(ctx, cookie, attempt)
 	}, func(opened *session, err error) {
-		defer a.touch(a.t.account)
-		s.inWindow = false
+		s.busy.Set(false)
+		s.inWindow.Set(false)
 		if err != nil {
-			s.err = err.Error()
-			s.importFailed = from.browser
-			s.hostAccess = errors.Is(err, cookies.ErrNeedsHostAccess)
+			s.err.Set(err.Error())
+			s.importFailed.Set(from.browser)
+			s.hostAccess.Set(errors.Is(err, cookies.ErrNeedsHostAccess))
 			return
 		}
 		s.reset()
@@ -196,37 +212,21 @@ type signInKey struct {
 }
 
 func (a *app) signInKey() signInKey {
-	a.t.account.Get()
 	s := &a.account.signIn
+	accounts := s.accounts.Get()
 	return signInKey{
-		picker: s.accounts != nil, accounts: len(s.accounts), source: s.source,
-		busy: s.try.busy(), inWindow: s.inWindow, advanced: s.advanced,
-		hostAccess: s.hostAccess, importFailed: s.importFailed, err: s.err,
+		picker: accounts != nil, accounts: len(accounts), source: s.source.Get(),
+		busy: s.busy.Get(), inWindow: s.inWindow.Get(), advanced: s.advanced.Get(),
+		hostAccess: s.hostAccess.Get(), importFailed: s.importFailed.Get(), err: s.err.Get(),
 	}
 }
 
-// signInDialog is made once per theme. Its open signal follows
-// a.account.signIn.open (syncSignInDialog), and the signal's own changes (a
-// dismissal by Escape or a press outside) close the plain field.
+// signInDialog is made once per theme. Its open signal is
+// a.account.signIn.open; syncSignInDialog drops the state of a dialog
+// dismissed by Escape or a press outside.
 func (a *app) signInDialog() {
 	s := &a.account.signIn
-	open := s.openSignal()
-	synced := false
-	ui.Watch(open.Get, func(v, _ bool) {
-		if !synced {
-			// The signal may be older than s.open: bring it up to date.
-			synced = true
-			if v != s.open {
-				open.Set(s.open)
-			}
-			return
-		}
-		if !v && s.open {
-			s.open = false
-			a.sync()
-		}
-	})
-	m3.Dialog(open, 520, func() {
+	m3.Dialog(s.open, 520, func() {
 		region(a, "the sign in dialog's body", a.signInKey, func(k signInKey) {
 			if k.picker {
 				a.signInAccountPicker(k)
@@ -245,8 +245,10 @@ func (a *app) signInDialog() {
 				}
 				if picker {
 					m3.Button(m3.ButtonSpec{Label: "Back", Kind: m3.TextOnly, Disabled: busy, Key: "back-sign-in", OnClick: a.on(func() {
-						s.accounts, s.imported, s.source, s.err = nil, "", "", ""
-						a.touch(a.t.account)
+						s.accounts.Set(nil)
+						s.imported = ""
+						s.source.Set("")
+						s.err.Set("")
 					})})
 				}
 				m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-sign-in", OnClick: a.on(a.dismissSignIn)})
@@ -272,8 +274,7 @@ func (a *app) signInForm(k signInKey) {
 		m3.Text(m3.BodyMedium, "Finish signing in in the window that opened. Meiro closes it for you.").Style(style.TextColor(sc.Primary))
 	}
 	m3.Button(m3.ButtonSpec{Label: "Advanced", Icon: advancedIcon(k.advanced), Kind: m3.TextOnly, Key: "sign-in-advanced", OnClick: a.on(func() {
-		s.advanced = !s.advanced
-		a.touch(a.t.account)
+		s.advanced.Set(!s.advanced.Peek())
 	})})
 	if k.advanced {
 		browsers := ui.NewSignal(false)
@@ -320,8 +321,8 @@ func (a *app) signInAccountPicker(k signInKey) {
 	busy := k.busy
 	sc := m3.Live()
 	m3.EmphasizedText(m3.HeadlineSmall, "Choose your YouTube account")
-	m3.Text(m3.BodyMedium, "Choose the account or channel to use from "+s.source+". Meiro remembers your choice.").Style(style.TextColor(sc.OnSurfaceVariant))
-	for i, account := range s.accounts {
+	m3.Text(m3.BodyMedium, "Choose the account or channel to use from "+s.source.Peek()+". Meiro remembers your choice.").Style(style.TextColor(sc.OnSurfaceVariant))
+	for i, account := range s.accounts.Peek() {
 		row := ui.ButtonBase().Key("sign-in-account-" + strconv.Itoa(i))
 		row.Style(style.Height(72), style.PaddingX(16), style.Gap(12), style.Align(style.Center), style.Radius(m3.Medium), style.Cursor(style.CursorPointer),
 			style.Background(func() style.Color {
@@ -346,7 +347,7 @@ func (a *app) signInAccountPicker(k signInKey) {
 		})
 		row.OnClick(a.on(func() {
 			cookie := s.imported
-			a.trySignIn(sessionSource{channel: account.ChannelID, accountIndex: account.AccountIndex, browser: s.source, email: account.Email},
+			a.trySignIn(sessionSource{channel: account.ChannelID, accountIndex: account.AccountIndex, browser: s.source.Peek(), email: account.Email},
 				signInTimeout, func(context.Context) (string, error) { return cookie, nil })
 		}))
 	}

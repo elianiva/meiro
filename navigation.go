@@ -186,7 +186,7 @@ func (a *app) loadPage(r *route, id string) {
 			p.rowsDirty = true
 			feed.loading, feed.partial = false, false
 			feed.err, feed.offline = failure(err)
-			if cur := a.account.session; errors.Is(err, youtube.ErrUnauthorized) && cur != nil && cur.client == client {
+			if cur := a.account.session.Peek(); errors.Is(err, youtube.ErrUnauthorized) && cur != nil && cur.client == client {
 				a.checkSession()
 			}
 			return

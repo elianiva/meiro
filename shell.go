@@ -75,7 +75,7 @@ func (a *app) watchWindow(c *ui.Context) {
 	ui.Watch(a.router.Location, func(location, _ string) { a.syncLocation(location) })
 	ui.Watch(func() int { a.t.settings.Get(); return a.settings.Zoom }, func(_, _ int) { c.SetZoom(a.zoom()) })
 	ui.Watch(a.th.Get, func(th, _ *m3.Theme) { a.syncWindowButtons(th.Dark) })
-	ui.Watch(a.t.account.Get, func(_, _ uint64) { a.syncSignInDialog() })
+	ui.Watch(a.account.signIn.open.Get, func(open, _ bool) { a.syncSignInDialog(open) })
 	ui.Watch(a.t.notice.Get, func(_, _ uint64) {
 		if a.notice == "" || a.noticeSeq == a.noticeShown {
 			return
@@ -200,8 +200,7 @@ func (a *app) rail(bar ui.Reader[ui.TitleBar]) {
 	})
 	expanded := derive(func() bool { return a.settings.RailExpanded }, a.t.settings)
 	region(a, "the rail", func() railKey {
-		a.t.account.Get()
-		return railKey{a.signedIn(), a.hints.Get()}
+		return railKey{a.account.session.Get() != nil, a.hints.Get()}
 	}, func(k railKey) {
 		var items, footer []m3.NavItem
 		for i := range routes {
@@ -413,11 +412,11 @@ func (a *app) pageRegion() {
 func (a *app) pageContents() {
 	region(a, "the page", func() pageKey {
 		loc := a.loc.Get()
-		a.t.account.Get()
+		signedIn := a.account.session.Get() != nil
 		a.t.page.Get()
 		r, _ := a.routeAt(loc)
-		if r.needsAccount != nil && !a.signedIn() {
-			return pageKey{loc, true, a.account.expired, nil}
+		if r.needsAccount != nil && !signedIn {
+			return pageKey{loc, true, a.account.expired.Get(), nil}
 		}
 		return pageKey{loc: loc, page: a.page}
 	}, func(k pageKey) {

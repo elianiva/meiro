@@ -205,7 +205,7 @@ func (a *app) setup() {
 		a.openCredits(filepath.Join(directory, "credits.json"))
 		a.openDownloads(filepath.Join(directory, "Downloads"))
 	} else {
-		a.account.signIn.err = err.Error()
+		a.account.signIn.err.Set(err.Error())
 	}
 	a.cacheSongsText = strconv.Itoa(a.settings.CacheSongs)
 	a.volume = a.settings.Volume

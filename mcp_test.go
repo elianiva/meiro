@@ -410,7 +410,7 @@ func TestMCPSuccessResultsMatchSchemas(t *testing.T) {
 		t.Run(tool.Name, func(t *testing.T) {
 			a, _ := playbackApp(t)
 			signed := signedInApp(t)
-			a.account.session = signed.account.session
+			a.account.session.Set(signed.account.session.Peek())
 			a.settings.MCPControl = true
 			queue := tracks("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
 			if tool.Name == "queue_add" {

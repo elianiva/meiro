@@ -69,7 +69,7 @@ func signedInApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session = &session{client: a.account.newClient(auth), cookie: "SAPISID=test"}
+	a.account.session.Set(&session{client: a.account.newClient(auth), cookie: "SAPISID=test"})
 	return a
 }
 
@@ -1907,7 +1907,7 @@ func TestRejectedSessionAsksToSignInAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session = &session{client: a.account.newClient(auth), cookie: "SAPISID=stale"}
+	a.account.session.Set(&session{client: a.account.newClient(auth), cookie: "SAPISID=stale"})
 	a.router.Push("/library")
 	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
@@ -1922,7 +1922,7 @@ func TestRejectedSessionAsksToSignInAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.account.signIn.open {
+	if !a.account.signIn.open.Peek() {
 		t.Error("Sign in did not open the dialog")
 	}
 }
@@ -1971,15 +1971,15 @@ func TestFailedBrowserImportOffersPastingTheCookieHeader(t *testing.T) {
 	a.account.signIn.cookie = "SAPISID=pasted; other=1"
 	a.submitSignIn()
 	tt.Frame()
-	if !a.signedIn() || a.account.signIn.open {
-		t.Errorf("the pasted header did not sign in: signedIn=%v open=%v err=%q", a.signedIn(), a.account.signIn.open, a.account.signIn.err)
+	if !a.signedIn() || a.account.signIn.open.Peek() {
+		t.Errorf("the pasted header did not sign in: signedIn=%v open=%v err=%q", a.signedIn(), a.account.signIn.open.Peek(), a.account.signIn.err.Peek())
 	}
 }
 
 func TestSignInDialogScrollsInAShortWindow(t *testing.T) {
 	a := newTestApp(t)
 	a.openSignIn()
-	a.account.signIn.advanced = true
+	a.account.signIn.advanced.Set(true)
 	const height = 480
 	tt := newTester(t, a.view, 800, height)
 	tt.Frame()
@@ -2006,7 +2006,7 @@ func TestSignInDialogScrollsInAShortWindow(t *testing.T) {
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatalf("Cancel is in the dialog and still not clickable: %v", err)
 	}
-	if a.account.signIn.open {
+	if a.account.signIn.open.Peek() {
 		t.Error("Cancel did not close the scrolled dialog")
 	}
 }
@@ -2014,13 +2014,13 @@ func TestSignInDialogScrollsInAShortWindow(t *testing.T) {
 func TestEscapeClosesTheDialogAndLeavesThePlayer(t *testing.T) {
 	a := newTestApp(t)
 	a.editCurrent(func(c *youtube.MusicItem) { c.VideoID = "vid-3" })
-	a.account.signIn.open = true
+	a.account.signIn.open.Set(true)
 	tt := newTester(t, a.view, 800, 700)
 	tt.Frame()
 	a.nowPlaying.open.Set(true)
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
-	if a.account.signIn.open {
+	if a.account.signIn.open.Peek() {
 		t.Error("Escape left the dialog open")
 	}
 	if !a.nowPlaying.open.Peek() || a.nowPlaying.closing.Peek() {
@@ -2034,7 +2034,7 @@ func TestEscapeClosesTheBrowserMenuBeforeTheDialog(t *testing.T) {
 		return []cookies.Source{{Label: "Fakefox"}}
 	}
 	a.openSignIn()
-	a.account.signIn.advanced = true
+	a.account.signIn.advanced.Set(true)
 	tt := newTester(t, a.view, 800, 900)
 	tt.Frame()
 	if err := tt.Click("Import from a browser"); err != nil {
@@ -2049,7 +2049,7 @@ func TestEscapeClosesTheBrowserMenuBeforeTheDialog(t *testing.T) {
 	if tt.HasText("Fakefox") {
 		t.Error("Escape left the browser menu open")
 	}
-	if !a.account.signIn.open {
+	if !a.account.signIn.open.Peek() {
 		t.Error("Escape closed the dialog with the menu")
 	}
 }
@@ -2084,8 +2084,8 @@ func TestSignInWithABrowserWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.signedIn() || a.account.signIn.open {
-		t.Fatalf("the window did not sign in: signedIn=%v open=%v err=%q", a.signedIn(), a.account.signIn.open, a.account.signIn.err)
+	if !a.signedIn() || a.account.signIn.open.Peek() {
+		t.Fatalf("the window did not sign in: signedIn=%v open=%v err=%q", a.signedIn(), a.account.signIn.open.Peek(), a.account.signIn.err.Peek())
 	}
 	if got := a.settings.SignInSource; got != "" {
 		t.Errorf("the session names the browser %q, which would be read again when it goes stale", got)

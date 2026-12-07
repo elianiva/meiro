@@ -453,9 +453,9 @@ func TestLoudnessFailureDoesNotBlockPlayback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session = &session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: playbackRoundTrip(func(*http.Request) (*http.Response, error) {
+	a.account.session.Set(&session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: playbackRoundTrip(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("metadata unavailable")
-	})}})}
+	})}})})
 	a.play(tracks("song")[0], tracks("song"))
 	if !r.asked("song") || a.playErr.Peek() != "" {
 		t.Fatalf("loudness lookup blocked playback: asked=%v error=%q", r.asked("song"), a.playErr.Peek())
@@ -469,10 +469,10 @@ func TestLoudnessSurvivesTheStreamResolving(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session = &session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: playbackRoundTrip(func(*http.Request) (*http.Response, error) {
+	a.account.session.Set(&session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: playbackRoundTrip(func(*http.Request) (*http.Response, error) {
 		body := `{"playerConfig":{"audioConfig":{"loudnessDb":6}}}`
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
-	})}})}
+	})}})})
 	want := playbackVolume(a.volume, 6, true, false)
 	a.play(tracks("song")[0], tracks("song"))
 	if !a.loudnessOK.Peek() || math.Abs(a.player.Volume()-want) > 1e-9 {
@@ -493,10 +493,10 @@ func TestLoudnessIsAppliedBeforeTheAudioStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session = &session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: playbackRoundTrip(func(*http.Request) (*http.Response, error) {
+	a.account.session.Set(&session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: playbackRoundTrip(func(*http.Request) (*http.Response, error) {
 		body := `{"playerConfig":{"audioConfig":{"loudnessDb":6}}}`
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
-	})}})}
+	})}})})
 	atResolve := -1.0
 	urls := a.streams
 	a.streams = audio.NewURLs(func(ctx context.Context, videoID string) (string, time.Duration, error) {
@@ -574,7 +574,7 @@ func TestSignedInPlaybackReportsHistoryOnlyAfterAudioStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	var reports atomic.Int32
-	a.account.session = &session{client: youtube.NewClient(youtube.Options{
+	a.account.session.Set(&session{client: youtube.NewClient(youtube.Options{
 		CookieAuth: auth,
 		HTTPClient: &http.Client{Transport: playbackRoundTrip(func(request *http.Request) (*http.Response, error) {
 			body := `{"playbackTracking":{"videostatsPlaybackUrl":{"baseUrl":"https://s.youtube.com/api/stats/playback?docid=song"}}}`
@@ -584,7 +584,7 @@ func TestSignedInPlaybackReportsHistoryOnlyAfterAudioStarts(t *testing.T) {
 			}
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
 		})},
-	})}
+	})})
 
 	r.err["unavailable"] = errors.New("Requested format is not available")
 	a.play(tracks("unavailable")[0], nil)
@@ -1155,7 +1155,7 @@ func TestPodcastEpisodeSyncsResumeProgressWithTheAccount(t *testing.T) {
 					}
 					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
 				})}})
-				a.account.session = &session{client: client}
+				a.account.session.Set(&session{client: client})
 			}
 			item := youtube.MusicItem{VideoID: "episode", Title: "Episode", Kind: youtube.KindEpisode, ProgressPercent: 25}
 			if test.local > 0 {

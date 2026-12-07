@@ -138,7 +138,7 @@ type likeButtonKey struct {
 func (a *app) likeKey() likeButtonKey {
 	a.t.page.Get()
 	a.t.library.Get()
-	a.t.account.Get()
+	a.account.session.Get()
 	return likeButtonKey{a.current.Get(), a.canLike(a.current.Get())}
 }
 
@@ -267,7 +267,7 @@ func (a *app) libraryButton() {
 	region(a, "the library button", func() libraryButtonKey {
 		a.t.page.Get()
 		a.t.library.Get()
-		a.t.account.Get()
+		a.account.session.Get()
 		return libraryButtonKey{a.page.library, a.canSave(a.page.library), a.heroButtonSize()}
 	}, func(k libraryButtonKey) {
 		if !k.can {
@@ -336,7 +336,7 @@ func (a *app) subscribeButton() {
 	region(a, "the subscribe button", func() subscribeButtonKey {
 		a.t.page.Get()
 		a.t.library.Get()
-		a.t.account.Get()
+		a.account.session.Get()
 		return subscribeButtonKey{a.page.subscription, a.canSubscribe(a.page.subscription), a.heroButtonSize()}
 	}, func(k subscribeButtonKey) {
 		if !k.can {

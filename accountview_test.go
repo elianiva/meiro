@@ -64,11 +64,11 @@ func TestChannelMenuSwitchesToBrandChannel(t *testing.T) {
 	resetFakes()
 	fakePageID.Store("")
 	a := signedInApp(t)
-	list, err := a.account.session.client.GetAccounts(context.Background())
+	list, err := a.account.session.Peek().client.GetAccounts(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session.channels = list.Items
+	a.account.session.Peek().channels = list.Items
 	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if err := tt.Click("Account"); err != nil {
@@ -84,7 +84,7 @@ func TestChannelMenuSwitchesToBrandChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := a.account.session.channel; got != "UC-brand" {
+	if got := a.account.session.Peek().channel; got != "UC-brand" {
 		t.Errorf("active channel = %q, want UC-brand", got)
 	}
 	if got, _ := fakePageID.Load().(string); got != "UC-brand" {
@@ -149,17 +149,17 @@ func TestImportedAccountChoiceSurvivesRestartAndRefresh(t *testing.T) {
 			transport.omitEmail = true
 			transport.omitSwitcherEmail = true
 			click(choice.name)
-			if !tt.HasText("YouTube returned no email address for the selected Google account") || strings.Contains(a.account.signIn.err, "expired") || a.signedIn() || store.cookie != "" {
-				t.Fatalf("missing identity was reported as expiry or accepted: %q", a.account.signIn.err)
+			if !tt.HasText("YouTube returned no email address for the selected Google account") || strings.Contains(a.account.signIn.err.Peek(), "expired") || a.signedIn() || store.cookie != "" {
+				t.Fatalf("missing identity was reported as expiry or accepted: %q", a.account.signIn.err.Peek())
 			}
 			transport.omitSwitcherEmail, transport.swapped = false, true
 			click(choice.name)
-			if !tt.HasText("YouTube returned a different Google account") || strings.Contains(a.account.signIn.err, "expired") || a.signedIn() || store.cookie != "" {
-				t.Fatalf("wrong identity was reported as expiry or accepted: %q", a.account.signIn.err)
+			if !tt.HasText("YouTube returned a different Google account") || strings.Contains(a.account.signIn.err.Peek(), "expired") || a.signedIn() || store.cookie != "" {
+				t.Fatalf("wrong identity was reported as expiry or accepted: %q", a.account.signIn.err.Peek())
 			}
 			transport.swapped = false
 			click(choice.name)
-			if !a.signedIn() || a.account.session.details.Email != "music@example.test" || transport.index != "1" || transport.pageID != choice.channel {
+			if !a.signedIn() || a.account.session.Peek().details.Email != "music@example.test" || transport.index != "1" || transport.pageID != choice.channel {
 				t.Fatalf("wrong imported identity: index=%q channel=%q session=%v", transport.index, transport.pageID, a.signedIn())
 			}
 			a.saver.Wait()
@@ -170,12 +170,12 @@ func TestImportedAccountChoiceSurvivesRestartAndRefresh(t *testing.T) {
 			restored := makeApp()
 			restored.settings = saved
 			restored.restoreAccount()
-			if !restored.signedIn() || restored.account.session.details.Email != "music@example.test" || transport.index != "1" || transport.pageID != choice.channel {
+			if !restored.signedIn() || restored.account.session.Peek().details.Email != "music@example.test" || transport.index != "1" || transport.pageID != choice.channel {
 				t.Fatal("restart lost the selected account or channel")
 			}
 			transport.fresh = "SAPISID=refreshed"
 			restored.checkSession()
-			if !restored.signedIn() || restored.account.session.details.Email != "music@example.test" || store.cookie != transport.fresh || transport.index != "1" || transport.pageID != choice.channel {
+			if !restored.signedIn() || restored.account.session.Peek().details.Email != "music@example.test" || store.cookie != transport.fresh || transport.index != "1" || transport.pageID != choice.channel {
 				t.Fatal("refresh lost the selected account or channel")
 			}
 			if choice.channel == "" {
@@ -188,7 +188,7 @@ func TestImportedAccountChoiceSurvivesRestartAndRefresh(t *testing.T) {
 				}
 				click("Account")
 				click("Personal account")
-				if transport.index != "0" || transport.pageID != "" || restored.account.session.details.Email != "personal@example.test" {
+				if transport.index != "0" || transport.pageID != "" || restored.account.session.Peek().details.Email != "personal@example.test" {
 					t.Fatal("account menu could not switch back to the first Google account")
 				}
 			}
@@ -207,7 +207,7 @@ func TestUnnamedChannelSaysWhyItCannotSwitch(t *testing.T) {
 	resetFakes()
 	fakePageID.Store("")
 	a := signedInApp(t)
-	a.account.session.channels = []youtube.AccountChannel{
+	a.account.session.Peek().channels = []youtube.AccountChannel{
 		{Name: "Main channel", Selected: true},
 		{Name: "Brand channel"},
 	}
@@ -222,7 +222,7 @@ func TestUnnamedChannelSaysWhyItCannotSwitch(t *testing.T) {
 	if !tt.HasText("Could not switch to “Brand channel”: YouTube did not name that channel.") {
 		t.Errorf("the menu swallowed the click: %q", tt.Texts())
 	}
-	if a.account.session.channel != "" {
-		t.Errorf("channel = %q, want the session unchanged", a.account.session.channel)
+	if a.account.session.Peek().channel != "" {
+		t.Errorf("channel = %q, want the session unchanged", a.account.session.Peek().channel)
 	}
 }

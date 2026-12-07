@@ -128,7 +128,7 @@ func TestAutoSkipDislikedFromPlaylist(t *testing.T) {
 	resetFakes()
 	t.Cleanup(resetFakes)
 	a, _ := playbackApp(t)
-	a.account.session = signedInApp(t).account.session
+	a.account.session.Set(signedInApp(t).account.session.Peek())
 	a.settings.AutoSkipDisliked = true
 	a.router.Push("/playlist/VLPL_songs")
 	tt := newTester(t, a.view, 1000, 700)
@@ -186,7 +186,7 @@ func TestThePlayerHeartShowsWhatYouTubeSaid(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a, _ := playbackApp(t)
 	a.settings.AutoPlay = true
-	a.account.session = signedInApp(t).account.session
+	a.account.session.Set(signedInApp(t).account.session.Peek())
 	a.router.Push("/album/MPREb_test")
 	tt := newTester(t, a.view, 1000, 800)
 	tt.Frame()
@@ -218,7 +218,7 @@ func TestARejectedLikeIsTakenBack(t *testing.T) {
 	refuseWrites.Store(true)
 	t.Cleanup(resetFakes)
 	a, _ := playbackApp(t)
-	a.account.session = signedInApp(t).account.session
+	a.account.session.Set(signedInApp(t).account.session.Peek())
 	a.router.Push("/album/MPREb_test")
 	tt := newTester(t, a.view, 1000, 800)
 	tt.Frame()
@@ -267,7 +267,7 @@ func TestDislikingTheCurrentSongSkipsToTheNext(t *testing.T) {
 	resetFakes()
 	t.Cleanup(resetFakes)
 	a, _ := playbackApp(t)
-	a.account.session = signedInApp(t).account.session
+	a.account.session.Set(signedInApp(t).account.session.Peek())
 	q := tracks("a", "b", "c")
 	a.play(q[0], q)
 	tt := newTester(t, a.view, 1000, 700)
@@ -320,13 +320,13 @@ func TestSigningInAgainAfterARestartKeepsRestoredDislikes(t *testing.T) {
 	a.play(q[0], q)
 	a.setLike("b", youtube.Disliked, false)
 
-	first := signedInApp(t).account.session
+	first := signedInApp(t).account.session.Peek()
 	a.useSession(first, sessionSource{})
 	if got := a.queue.at(1).Like; got != youtube.Disliked {
 		t.Fatalf("restoring the session forgot the dislike: %v", got)
 	}
 
-	second := signedInApp(t).account.session
+	second := signedInApp(t).account.session.Peek()
 	a.useSession(second, sessionSource{})
 	if got := a.queue.at(1).Like; got != youtube.LikeUnknown {
 		t.Fatalf("switching to another session kept the dislike: %v", got)

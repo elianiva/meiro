@@ -37,9 +37,6 @@ type topics struct {
 	theme *topic
 	// settings: a.settings (saveSettings touches it) and a.colors.
 	settings *topic
-	// account: a.account (the session, expired, the sign-in dialog's
-	// fields) and a.knownPlaylists.
-	account *topic
 	// notch: a.notch (cutout, expanded, transitioning), plain fields.
 	notch *topic
 	// lyrics: a.nowPlaying.lyrics, details and related.
@@ -87,7 +84,7 @@ type topics struct {
 func newTopics() topics {
 	var t topics
 	for _, p := range []**topic{
-		&t.theme, &t.settings, &t.account, &t.notch, &t.lyrics, &t.library,
+		&t.theme, &t.settings, &t.notch, &t.lyrics, &t.library,
 		&t.downloads, &t.history, &t.search, &t.menu, &t.keyboard, &t.tools, &t.mcp,
 		&t.art, &t.stats, &t.crash, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
 	} {
@@ -282,9 +279,6 @@ type engineState struct {
 // watched is what a.sync compares: the plain fields that decide the
 // structure of a region, or that a bound value reads.
 type watched struct {
-	session                *session
-	expired, signInErr     string
-	signInOpen             bool
 	crash                  *crashState
 	menuOpen               bool
 	menuKey                string
@@ -298,7 +292,6 @@ type watched struct {
 
 func (a *app) watch() watched {
 	w := watched{
-		session: a.account.session, expired: a.account.expired, signInErr: a.account.signIn.err, signInOpen: a.account.signIn.open,
 		crash: a.crash, menuOpen: a.menu.open, menuKey: a.menu.key,
 		historyLen: len(a.history), historyRev: a.historyRev, historyLoaded: a.historyLoaded,
 		blocked: a.blockedVersion,
@@ -317,9 +310,6 @@ func (a *app) sync() {
 	now, was := a.watch(), a.seen
 	a.seen = now
 	if now != was {
-		if now.session != was.session || now.expired != was.expired || now.signInErr != was.signInErr || now.signInOpen != was.signInOpen {
-			a.touch(a.t.account)
-		}
 		if now.crash != was.crash {
 			a.touch(a.t.crash)
 		}

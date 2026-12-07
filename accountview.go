@@ -22,7 +22,7 @@ func (a *app) accountButton() {
 			return s.Transparent
 		}),
 		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover)))).Label("Account").Tooltip("Account")
-	currentSession := func() *session { a.t.account.Get(); return a.account.session }
+	currentSession := a.account.session.Get
 	// The picture follows the session's details, which can arrive after it.
 	type pictureKey struct {
 		session *session

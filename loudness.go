@@ -21,13 +21,13 @@ func (a *app) applyLoudness() {
 const loudnessWait = 2 * time.Second
 
 func (a *app) loudnessClient(videoID string) *youtube.Client {
-	if a.account.session == nil || !a.settings.NormalizeLoudness {
+	if a.account.session.Peek() == nil || !a.settings.NormalizeLoudness {
 		return nil
 	}
 	if _, ok := a.loudnessMap.Get(videoID); ok {
 		return nil
 	}
-	return a.account.session.client
+	return a.account.session.Peek().client
 }
 
 func (a *app) fetchLoudness(item youtube.MusicItem, load *task) {

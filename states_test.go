@@ -43,7 +43,7 @@ func stateApp(t *testing.T, s *switchable, signedIn bool) *app {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a.account.session = &session{client: make(auth), cookie: "SAPISID=test"}
+		a.account.session.Set(&session{client: make(auth), cookie: "SAPISID=test"})
 	}
 	return a
 }

@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/elianiva/meiro/internal/cookies"
 	"github.com/elianiva/meiro/internal/secretfile"
 	"github.com/elianiva/meiro/youtube"
@@ -36,8 +38,8 @@ type accountState struct {
 	sources   func() []cookies.Source
 	window    func(ctx context.Context) (string, error)
 
-	session *session
-	expired string
+	session *ui.Signal[*session]
+	expired *ui.Signal[string]
 	creds   credentials
 	signIn  signInState
 
@@ -48,6 +50,7 @@ type accountState struct {
 
 func newAccountState(newClient func(*youtube.CookieAuth) *youtube.Client, sources func() []cookies.Source) accountState {
 	return accountState{
+		session: ui.NewSignal[*session](nil), expired: ui.NewSignal(""), signIn: newSignInState(),
 		public: youtube.NewClient(youtube.Options{}), newClient: newClient, sources: sources,
 		window: func(ctx context.Context) (string, error) {
 			return cookies.SignInWindow(ctx, cookies.WindowOptions{})
@@ -215,14 +218,14 @@ func (s *accountState) renewSession(ctx context.Context, cookie string, from ses
 
 func (a *app) useSession(s *session, from sessionSource) {
 	a.stopAccountWork()
-	first := a.account.session == nil
-	if a.account.session != s {
+	first := a.account.session.Peek() == nil
+	if a.account.session.Peek() != s {
 		a.finishEpisodeProgress(false)
 	}
-	a.account.session = s
+	a.account.session.Set(s)
 	a.syncAudioAuth()
-	a.account.expired = ""
-	a.account.signIn.err = ""
+	a.account.expired.Set("")
+	a.account.signIn.err.Set("")
 	if a.settings.Channel != s.channel || a.settings.SignInSource != from.browser ||
 		a.settings.AccountIndex != s.accountIndex || a.settings.AccountEmail != s.details.Email {
 		a.settings.Channel, a.settings.SignInSource = s.channel, from.browser
@@ -244,12 +247,12 @@ func (a *app) useSession(s *session, from sessionSource) {
 
 func (a *app) endSession(reason string) {
 	a.stopAccountWork()
-	had := a.account.session != nil
+	had := a.account.session.Peek() != nil
 	a.finishEpisodeProgress(false)
-	a.account.session = nil
+	a.account.session.Set(nil)
 	a.syncAudioAuth()
-	a.account.expired = ""
-	a.account.signIn.err = reason
+	a.account.expired.Set("")
+	a.account.signIn.err.Set(reason)
 	if reason != "" {
 		a.say(reason)
 	}
@@ -262,7 +265,7 @@ const sessionExpiredNotice = "Your session expired. Sign in again."
 
 func (a *app) expireSession() {
 	a.endSession(sessionExpiredNotice)
-	a.account.expired = sessionExpiredNotice
+	a.account.expired.Set(sessionExpiredNotice)
 }
 
 func (a *app) stopAccountWork() {
@@ -325,7 +328,7 @@ func (a *app) watchSession() {
 
 func (a *app) checkSession() {
 	acc := &a.account
-	current := acc.session
+	current := acc.session.Peek()
 	if current == nil || acc.check.busy() {
 		return
 	}
@@ -345,7 +348,7 @@ func (a *app) checkSession() {
 }
 
 func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
-	current := a.account.session
+	current := a.account.session.Peek()
 	if current == nil {
 		return
 	}

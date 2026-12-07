@@ -300,13 +300,13 @@ func (a *app) saveSettings() {
 }
 
 func (a *app) client() *youtube.Client {
-	if s := a.account.session; s != nil {
+	if s := a.account.session.Peek(); s != nil {
 		return s.client
 	}
 	return a.account.public
 }
 
-func (a *app) signedIn() bool { return a.account.session != nil }
+func (a *app) signedIn() bool { return a.account.session.Peek() != nil }
 
 func (a *app) currentAudioCache() *audio.Cache {
 	a.audioCacheMu.RLock()

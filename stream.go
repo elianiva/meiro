@@ -62,8 +62,8 @@ func (s *audioAuth) set(cookie string) bool {
 
 func (a *app) syncAudioAuth() {
 	cookie := ""
-	if a.settings.AccountAudio && a.account.session != nil {
-		cookie = a.account.session.cookie
+	if a.settings.AccountAudio && a.account.session.Peek() != nil {
+		cookie = a.account.session.Peek().cookie
 	}
 	if a.audioAuth.set(cookie) {
 		a.streams.Reset()
@@ -382,7 +382,7 @@ func (a *app) warmNext() {
 }
 
 func (a *app) offerPremium() {
-	s := a.account.session
+	s := a.account.session.Peek()
 	if s == nil || a.settings.AccountAudio || a.settings.PremiumOffered {
 		return
 	}
@@ -396,7 +396,7 @@ func (a *app) offerPremium() {
 		}
 		return premium
 	}, func(premium bool) {
-		if !premium || a.account.session != s || a.settings.AccountAudio || a.settings.PremiumOffered {
+		if !premium || a.account.session.Peek() != s || a.settings.AccountAudio || a.settings.PremiumOffered {
 			return
 		}
 		a.settings.PremiumOffered = true
