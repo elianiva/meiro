@@ -98,18 +98,16 @@ type app struct {
 	artPending atomic.Bool
 	// loc is the location the page region shows. It follows the router
 	// once a.onNavigate has run for it. th is the m3 theme, a memo of the
-	// settings, the dynamic colour and the system appearance. seen is what
-	// a.sync last saw of the plain fields. crashShown: a crash dialog
-	// region exists in the view.
+	// settings, the dynamic colour and the system appearance. crashShown: a
+	// crash dialog region exists in the view.
 	loc        *ui.Signal[string]
 	pageShown  string // the location of the page made last, to tell how the next one comes
 	th         *ui.Memo[*m3.Theme]
-	seen       watched
 	crashShown bool
 	ctx        *ui.Context // the main window's, for timers and the clock outside handlers
 	pullTimer  func()
 
-	page                           *pageData
+	page                           *ui.Signal[*pageData]
 	location                       string
 	routed                         routed
 	pageLoad                       task
@@ -222,7 +220,7 @@ func newApp() *app {
 	a.historyLoaded = ui.NewSignal(false)
 	a.confirmClearHistory = ui.NewSignal(false)
 	a.crash = ui.NewSignal[*crashState](nil)
-	a.page = newPageData()
+	a.page = ui.NewSignal(newPageData())
 	a.search = newSearchState()
 	a.detailCompact = ui.NewSignal(false)
 	a.listWidth = ui.NewSignal(float32(0))
@@ -288,8 +286,8 @@ func (a *app) update(fn func()) {
 	a.desktop.update(fn)
 }
 
-// on wraps an event handler that changes plain fields of the app: it runs
-// fn, then a.sync wakes the regions whose fields changed.
+// on wraps an event handler: it runs fn, then a.sync brings the engine,
+// position and volume signals in step with what the handler changed.
 func (a *app) on(fn func()) func() {
 	return func() {
 		fn()

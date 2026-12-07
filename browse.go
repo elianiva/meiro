@@ -56,7 +56,7 @@ type pageRow struct {
 // the feed in one virtual list. It is made once per visit of the page; the
 // rows are kept in a signal that the topics of what they show wake.
 func (a *app) pageList() {
-	p := a.page
+	p := a.page.Peek()
 	r, _ := a.route()
 	cols := ui.NewMemo(func() int { return a.gridColumnsAt(r, a.listWidth.Get()) })
 	var playable []youtube.MusicItem
@@ -100,7 +100,7 @@ func (a *app) pageList() {
 	}
 	rows := ui.NewSignalFunc(ui.Untrack(build), nil)
 	ui.Watch(func() uint64 {
-		return a.t.page.Get() + a.t.library.Get() + a.blockedVersion.Get() + a.historyStamp() + a.t.downloads.Get() + a.t.search.Get() +
+		return a.pageRev() + a.t.library.Get() + a.blockedVersion.Get() + a.historyStamp() + a.t.downloads.Get() + a.t.search.Get() +
 			a.t.settings.Get() + uint64(cols.Get())
 	}, func(_, _ uint64) { rows.Set(build()) })
 
@@ -618,7 +618,7 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicI
 	card := ui.ButtonBase().Key(key)
 	hov := ui.NewSignal(false)
 	card.OnHover(func(in bool) { hov.Set(in) })
-	opening := derive(func() bool { a.current.Get(); a.engine.Get(); return a.isOpening(key) }, a.t.page)
+	opening := ui.NewMemo(func() bool { a.current.Get(); a.engine.Get(); a.pageRev(); return a.isOpening(key) })
 	menuOpen := a.menuOpen(view.menu)
 	shown := func() bool { return hov.Get() || card.FocusWithin() }
 	hasMenu := kind != youtube.TargetNone

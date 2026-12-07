@@ -93,15 +93,15 @@ func (a *app) eachItem(fn func(*youtube.MusicItem)) {
 			fn(&items[i])
 		}
 	}
-	for _, feed := range []*pageState{&a.page.feed, &a.search.pageState} {
+	for _, feed := range []*pageState{&a.page.Peek().feed, &a.search.pageState} {
 		each(feed.items)
 		for i := range feed.sections {
 			each(feed.sections[i].Items)
 		}
 	}
 	each(a.nowPlaying.related.items)
-	a.page.rowsDirty = true
-	a.touch(a.t.library, a.t.page)
+	a.page.Peek().changed()
+	a.touch(a.t.library)
 }
 
 func (a *app) setLike(videoID string, status youtube.LikeStatus, unknownOnly bool) {
@@ -125,7 +125,7 @@ func (a *app) learnLikes(items []youtube.MusicItem) {
 
 func (a *app) forgetAccountState() {
 	clear(a.writing)
-	a.page.library, a.page.subscription = youtube.LibraryState{}, youtube.Subscription{}
+	a.page.Peek().library, a.page.Peek().subscription = youtube.LibraryState{}, youtube.Subscription{}
 	a.eachItem(func(item *youtube.MusicItem) { item.Like, item.Library = youtube.LikeUnknown, nil })
 }
 
@@ -136,7 +136,7 @@ type likeButtonKey struct {
 
 // likeKey is what decides how the like buttons of the playing song look.
 func (a *app) likeKey() likeButtonKey {
-	a.t.page.Get()
+	a.pageRev()
 	a.t.library.Get()
 	a.account.session.Get()
 	return likeButtonKey{a.current.Get(), a.canLike(a.current.Get())}
@@ -236,8 +236,8 @@ func (a *app) setSaved(id string, saved bool) {
 			item.Library = &youtube.LibraryState{ID: id, Saved: saved}
 		}
 	})
-	if a.page.library.ID == id {
-		a.page.library.Saved = saved
+	if a.page.Peek().library.ID == id {
+		a.page.Peek().library.Saved = saved
 	}
 	a.pages.Clear()
 	a.knownPlaylists = knownPlaylists{}
@@ -249,12 +249,12 @@ func (a *app) dropFromLibraryPage(id string) {
 		return
 	}
 	gone := func(item youtube.MusicItem) bool { return item.InLibrary().ID == id }
-	feed := &a.page.feed
+	feed := &a.page.Peek().feed
 	feed.items = slices.DeleteFunc(feed.items, gone)
 	for i := range feed.sections {
 		feed.sections[i].Items = slices.DeleteFunc(feed.sections[i].Items, gone)
 	}
-	a.page.rowsDirty = true
+	a.page.Peek().changed()
 }
 
 type libraryButtonKey struct {
@@ -265,10 +265,10 @@ type libraryButtonKey struct {
 
 func (a *app) libraryButton() {
 	region(a, "the library button", func() libraryButtonKey {
-		a.t.page.Get()
+		a.pageRev()
 		a.t.library.Get()
 		a.account.session.Get()
-		return libraryButtonKey{a.page.library, a.canSave(a.page.library), a.heroButtonSize()}
+		return libraryButtonKey{a.page.Peek().library, a.canSave(a.page.Peek().library), a.heroButtonSize()}
 	}, func(k libraryButtonKey) {
 		if !k.can {
 			return
@@ -278,7 +278,7 @@ func (a *app) libraryButton() {
 		if k.library.Saved {
 			kind = m3.Outlined
 		}
-		m3.Button(m3.ButtonSpec{Label: label, Icon: icon, Kind: kind, Size: k.size, Key: "hero-library", OnClick: a.on(func() { a.toggleLibrary(k.library, a.page.detail.title) })})
+		m3.Button(m3.ButtonSpec{Label: label, Icon: icon, Kind: kind, Size: k.size, Key: "hero-library", OnClick: a.on(func() { a.toggleLibrary(k.library, a.page.Peek().detail.title) })})
 	})
 }
 
@@ -287,7 +287,7 @@ func (a *app) canSubscribe(s youtube.Subscription) bool {
 }
 
 func (a *app) toggleSubscription() {
-	s, name := a.page.subscription, a.page.detail.title
+	s, name := a.page.Peek().subscription, a.page.Peek().detail.title
 	if name == "" {
 		name = "this artist"
 	}
@@ -319,8 +319,8 @@ func (a *app) toggleSubscription() {
 }
 
 func (a *app) setSubscribed(channelID string, subscribed bool) {
-	if a.page.subscription.ChannelID == channelID {
-		a.page.subscription.Subscribed = subscribed
+	if a.page.Peek().subscription.ChannelID == channelID {
+		a.page.Peek().subscription.Subscribed = subscribed
 	}
 	a.pages.Clear()
 	a.touch(a.t.library)
@@ -334,10 +334,10 @@ type subscribeButtonKey struct {
 
 func (a *app) subscribeButton() {
 	region(a, "the subscribe button", func() subscribeButtonKey {
-		a.t.page.Get()
+		a.pageRev()
 		a.t.library.Get()
 		a.account.session.Get()
-		return subscribeButtonKey{a.page.subscription, a.canSubscribe(a.page.subscription), a.heroButtonSize()}
+		return subscribeButtonKey{a.page.Peek().subscription, a.canSubscribe(a.page.Peek().subscription), a.heroButtonSize()}
 	}, func(k subscribeButtonKey) {
 		if !k.can {
 			return

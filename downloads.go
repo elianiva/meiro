@@ -313,7 +313,7 @@ func (a *app) offlinePage(id string) (*youtube.BrowseResult, bool) {
 
 func (a *app) syncDownloadsPage() {
 	d := &a.downloads
-	p := a.page
+	p := a.page.Peek()
 	if p.downloads == d.version && !p.loadedAt.IsZero() {
 		return
 	}
@@ -359,7 +359,7 @@ func (a *app) pageDownload() (pageDownloadState, string, bool) {
 	case complete:
 		state.label, state.icon, state.kind = "Downloaded", m3.IconDownloadDone, m3.Outlined
 	}
-	state.disabled = !busy && !complete && (len(a.page.playable) == 0 || a.pageSimilar.busy() || a.page.feed.loading)
+	state.disabled = !busy && !complete && (len(a.page.Peek().playable) == 0 || a.pageSimilar.busy() || a.page.Peek().feed.loading)
 	return state, id, true
 }
 
@@ -373,8 +373,8 @@ func (a *app) togglePageDownload(id string, state pageDownloadState) {
 	if r.id == routeAlbum {
 		kindOf = youtube.KindAlbum
 	}
-	d := a.page.detail
-	a.downloadCollection(youtube.MusicItem{BrowseID: id, Title: d.title, Subtitle: d.subtitle, Thumbnail: d.art, Kind: kindOf}, a.page.playable)
+	d := a.page.Peek().detail
+	a.downloadCollection(youtube.MusicItem{BrowseID: id, Title: d.title, Subtitle: d.subtitle, Thumbnail: d.art, Kind: kindOf}, a.page.Peek().playable)
 }
 
 // downloadButtonKey is what decides how the page's download button looks.
@@ -390,7 +390,7 @@ type downloadButtonKey struct {
 func (a *app) downloadButton() {
 	region(a, "the download button", func() downloadButtonKey {
 		a.t.downloads.Get()
-		a.t.page.Get()
+		a.pageRev()
 		state, id, ok := a.pageDownload()
 		return downloadButtonKey{state, id, ok, a.heroButtonSize()}
 	}, func(k downloadButtonKey) {

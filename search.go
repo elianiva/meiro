@@ -67,7 +67,7 @@ func (a *app) runSearch(query, params string) {
 		st.query.Set("")
 		st.submitted, st.params, st.pageState = "", "", pageState{}
 		st.filters, st.top = nil, youtube.MusicItem{}
-		a.page.rowsDirty = true
+		a.page.Peek().changed()
 		return
 	}
 	st.query.Set(query)
@@ -75,8 +75,8 @@ func (a *app) runSearch(query, params string) {
 	a.settings.Remember(query)
 	a.saveSettings()
 	st.pageState = pageState{loading: true}
-	a.page.rowsDirty = true
-	a.page.scroll.ScrollTo(0, 0)
+	a.page.Peek().changed()
+	a.page.Peek().scroll.ScrollTo(0, 0)
 	st.ask.Set(searchAsk{query: query, params: params, seq: st.ask.Peek().seq + 1, client: a.client()})
 }
 
@@ -116,7 +116,7 @@ func (a *app) watchSearch() {
 		if v.ask.query == "" || v.ask != st.ask.Peek() {
 			return
 		}
-		a.page.rowsDirty = true
+		defer a.page.Peek().changed()
 		st.loading = false
 		if v.err != nil {
 			st.err, st.offline = failure(v.err)
@@ -408,7 +408,7 @@ func (a *app) searchPage() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		a.searchFilters()
 		region(a, "the search results", func() bool {
-			a.t.page.Get()
+			a.pageRev()
 			return a.search.submitted == ""
 		}, func(landing bool) {
 			if landing {
@@ -421,7 +421,7 @@ func (a *app) searchPage() {
 }
 
 func (a *app) searchFilters() {
-	region(a, "the search filters", func() uint64 { return a.t.page.Get() + a.t.search.Get() }, func(uint64) {
+	region(a, "the search filters", func() uint64 { return a.pageRev() + a.t.search.Get() }, func(uint64) {
 		st := &a.search
 		if len(st.filters) == 0 {
 			return
@@ -501,7 +501,7 @@ func (a *app) topResult(item youtube.MusicItem) {
 	key := "top-result"
 	menuKey := key + "-menu"
 	hov := ui.NewSignal(false)
-	opening := derive(func() bool { return a.isOpening(key) }, a.t.page)
+	opening := ui.NewMemo(func() bool { a.pageRev(); return a.isOpening(key) })
 	card := ui.ButtonBase().Key(key)
 	card.OnHover(func(in bool) { hov.Set(in) })
 	card.Style(s.Padding(8), s.Margin(0, pageGutter-8), s.Gap(20), s.Radius(m3.ExtraLarge), s.Align(s.Center), s.Cursor(s.CursorPointer),
@@ -510,8 +510,8 @@ func (a *app) topResult(item youtube.MusicItem) {
 		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
 		Label(item.Title).OnClick(a.on(func() {
 		a.rememberCover(key, item)
-		a.activate(item, a.page.playable)
-		a.touch(a.t.page)
+		a.activate(item, a.page.Peek().playable)
+		a.page.Peek().touch()
 	}))
 	var menuButton ui.Element
 	hasMenu := target.Kind != youtube.TargetNone
@@ -577,7 +577,7 @@ func (a *app) topResult(item youtube.MusicItem) {
 				if menuButton != (ui.Element{}) {
 					anchor = menuButton
 				}
-				a.cardMenu(a.menu.anchor(anchor, pointer, has), menuKey, item, a.page.playable)
+				a.cardMenu(a.menu.anchor(anchor, pointer, has), menuKey, item, a.page.Peek().playable)
 			})
 		}
 	})

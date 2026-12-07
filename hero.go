@@ -21,9 +21,9 @@ type heroKey struct {
 // follows the page's detail, so it is a region of that.
 func (a *app) hero() {
 	region(a, "the hero", func() heroKey {
-		a.t.page.Get()
+		a.pageRev()
 		r, id := a.route()
-		return heroKey{a.page.detail, r, id, len(a.page.playable) == 0, a.narrowHero()}
+		return heroKey{a.page.Peek().detail, r, id, len(a.page.Peek().playable) == 0, a.narrowHero()}
 	}, a.heroBody)
 }
 
@@ -115,10 +115,10 @@ type compactKey struct {
 // in as the page scrolls the hero away. shown goes from 0 to 1.
 func (a *app) compactHeader(shown *ui.Animated) {
 	region(a, "the compact header", func() compactKey {
-		a.t.page.Get()
+		a.pageRev()
 		a.t.downloads.Get()
 		r, _ := a.route()
-		k := compactKey{d: a.page.detail, target: r.target, none: len(a.page.playable) == 0}
+		k := compactKey{d: a.page.Peek().detail, target: r.target, none: len(a.page.Peek().playable) == 0}
 		k.download, k.dlID, k.hasDl = a.pageDownload()
 		return k
 	}, func(k compactKey) {
@@ -157,7 +157,7 @@ func (a *app) compactHeader(shown *ui.Animated) {
 }
 
 func (a *app) playlistSort() {
-	region(a, "the playlist sort", func() playlistSort { a.t.page.Get(); return a.detailSort }, func(sorted playlistSort) {
+	region(a, "the playlist sort", func() playlistSort { a.pageRev(); return a.detailSort }, func(sorted playlistSort) {
 		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
 			a.playlistSortField()
 			label, icon := "Sort descending", m3.IconArrowUp
@@ -166,7 +166,7 @@ func (a *app) playlistSort() {
 			}
 			m3.IconButton(m3.IconButtonSpec{Icon: icon, Label: label, Kind: m3.StandardIcon, Size: m3.Small40, Key: "playlist-sort-direction", OnClick: a.on(func() {
 				a.detailSort.flip()
-				a.touch(a.t.page)
+				a.page.Peek().touch()
 			})})
 		})
 	})
@@ -175,7 +175,7 @@ func (a *app) playlistSort() {
 func (a *app) playlistSortField() {
 	open := ui.NewSignal(a.detailSortOpen)
 	ui.Watch(open.Get, func(v, _ bool) { a.detailSortOpen = v })
-	region(a, "the playlist sort field", func() playlistSort { a.t.page.Get(); return a.detailSort }, func(sorted playlistSort) {
+	region(a, "the playlist sort field", func() playlistSort { a.pageRev(); return a.detailSort }, func(sorted playlistSort) {
 		anchor := m3.Button(m3.ButtonSpec{
 			Label: "Sort: " + sorted.label(), Icon: m3.IconExpandMore, IconTurn: func() float32 {
 				if open.Get() {
@@ -191,7 +191,7 @@ func (a *app) playlistSortField() {
 					a.detailSort.choose(field)
 					open.Set(false)
 					a.detailSortOpen = false // the field is made anew as the sort changes
-					a.touch(a.t.page)
+					a.page.Peek().touch()
 				}))
 			}
 		})

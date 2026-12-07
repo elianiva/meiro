@@ -293,7 +293,7 @@ func (a *app) heroMenu(anchor ui.Element) {
 			})
 		}
 		if r.id == routePlaylist {
-			a.menuEntry(m3.MenuItem("Delete playlist", m3.IconDelete), func() { a.askDeletePlaylist(id, a.page.detail.title) })
+			a.menuEntry(m3.MenuItem("Delete playlist", m3.IconDelete), func() { a.askDeletePlaylist(id, a.page.Peek().detail.title) })
 		}
 	})
 }

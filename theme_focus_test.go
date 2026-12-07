@@ -56,7 +56,7 @@ func TestThemeChangeKeepsFocusTextAndScrollAndGlides(t *testing.T) {
 	tt.Frame()
 	tt.Wheel(ui.Point{X: 600, Y: 400}, 0, 120, true, 0)
 	tt.Frame()
-	scroll := a.page.scroll.Y()
+	scroll := a.page.Peek().scroll.Y()
 	text := a.settingsSearch.query.Peek()
 	settingsField := a.settingsSearch.field
 
@@ -72,7 +72,7 @@ func TestThemeChangeKeepsFocusTextAndScrollAndGlides(t *testing.T) {
 	if !a.settingsSearch.field.Focused() || a.settingsSearch.query.Peek() != text {
 		t.Fatalf("the settings field lost its focus or text: focused %v, text %q want %q", a.settingsSearch.field.Focused(), a.settingsSearch.query.Peek(), text)
 	}
-	if got := a.page.scroll.Y(); got != scroll {
+	if got := a.page.Peek().scroll.Y(); got != scroll {
 		t.Fatalf("the settings page scroll moved from %v to %v", scroll, got)
 	}
 }

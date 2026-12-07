@@ -104,7 +104,7 @@ func (a *app) visibleItems(items []youtube.MusicItem) []youtube.MusicItem {
 
 func (a *app) rememberAIDisclosure(videoID string, status youtube.AIDisclosure) {
 	if a.aiFilter.put(videoID, status) {
-		a.page.rowsDirty = true
+		a.page.Peek().changed()
 	}
 	if status == youtube.AIUnknown {
 		return
@@ -135,7 +135,7 @@ func (a *app) applyAIFilterChange() {
 		a.playErr.Set("")
 		a.rawPlayErr = ""
 	}
-	a.page.rowsDirty = true
+	a.page.Peek().changed()
 	a.queueChanged()
 	a.refresh()
 }

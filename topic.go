@@ -9,8 +9,8 @@ import (
 )
 
 // A topic is a counter standing for a group of plain fields of the app (the
-// queue, the settings, the account...). MyGo 1.0 views run once and follow
-// signals, but the app's state is plain fields that many files mutate. A
+// settings, the account...). MyGo 1.0 views run once and follow signals,
+// but some of the app's state is still plain fields that many files mutate. A
 // topic is how a mutation wakes what shows the field: the code that changes
 // the fields calls a.touch(topic) afterwards, and whatever read the topic
 // (a derive, a region's key, a binding) runs again.
@@ -65,10 +65,6 @@ type topics struct {
 	lastfm *topic
 	// pull: a.pull, the pull to refresh.
 	pull *topic
-	// page: the page shown (a.page, a.search.pageState): its feed, rows,
-	// loading and error. a.sync touches it while a.page.rowsDirty is set
-	// and when the page, its loading state or its error change.
-	page *topic
 
 	all []*topic
 }
@@ -78,7 +74,7 @@ func newTopics() topics {
 	for _, p := range []**topic{
 		&t.theme, &t.settings, &t.lyrics, &t.library,
 		&t.downloads, &t.search, &t.keyboard, &t.tools, &t.mcp,
-		&t.art, &t.stats, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
+		&t.art, &t.stats, &t.notice, &t.cache, &t.lastfm, &t.pull,
 	} {
 		*p = newTopic()
 		t.all = append(t.all, *p)
@@ -260,7 +256,7 @@ func (a *app) say(msg string) {
 }
 
 // engineState is what the audio engine and the tasks of playback say, which
-// no signal holds: a.sync reads it after every update. The state of playback
+// no signal holds: a.sync reads it after every update and handler. The state of playback
 // itself (a.current, a.total, a.shuffle, a.repeat, a.playErr, a.muted,
 // a.loudnessOK) lives in signals that its writers set.
 type engineState struct {
@@ -268,33 +264,10 @@ type engineState struct {
 	id               string // a.playing.videoID: the track the engine has
 }
 
-// watched is what a.sync compares: the plain fields that decide the
-// structure of a region, or that a bound value reads.
-type watched struct {
-	page        *pageData
-	pageLoading bool
-	pageErr     string
-}
-
-func (a *app) watch() watched {
-	w := watched{
-		page: a.page, pageLoading: a.page.feed.loading, pageErr: a.page.feed.err,
-	}
-	return w
-}
-
-// sync is the bridge from the plain fields to the signals. It runs after
-// every a.update and every handler wrapped in a.on, compares what it saw
-// last with the fields now, and touches the topics of the groups that
-// changed. It also keeps the position and volume signals in step with
-// a.scrub and a.volume. A field it does not watch needs an explicit
-// a.touch.
+// sync keeps the signals of what no field of the app writes in step: the
+// engine state, and the position and volume with a.scrub and a.volume. It
+// runs after every a.update and every handler wrapped in a.on.
 func (a *app) sync() {
-	now, was := a.watch(), a.seen
-	a.seen = now
-	if a.page.rowsDirty || now.page != was.page || now.pageLoading != was.pageLoading || now.pageErr != was.pageErr {
-		a.touch(a.t.page)
-	}
 	a.engine.Set(engineState{playing: a.player.Playing(), loading: a.loading(), id: a.playing.videoID})
 	if !a.scrubbing {
 		a.pos.Set(a.scrub)

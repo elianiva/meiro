@@ -57,7 +57,7 @@ func TestLikingATrackFromItsMenu(t *testing.T) {
 	if endpoint, id := likeWrite(); endpoint != "/like/like" || id != "vid-3" || likeWrites.Load() != 1 {
 		t.Fatalf("like wrote %s for %q (%d writes)", endpoint, id, likeWrites.Load())
 	}
-	if got := a.page.feed.sections[0].Items[0].Like; got != youtube.Liked {
+	if got := a.page.Peek().feed.sections[0].Items[0].Like; got != youtube.Liked {
 		t.Fatalf("the page's track says %q after liking", got)
 	}
 
@@ -72,7 +72,7 @@ func TestLikingATrackFromItsMenu(t *testing.T) {
 	if endpoint, id := likeWrite(); endpoint != "/like/removelike" || id != "vid-3" || likeWrites.Load() != 2 {
 		t.Fatalf("unlike wrote %s for %q (%d writes)", endpoint, id, likeWrites.Load())
 	}
-	if got := a.page.feed.sections[0].Items[0].Like; got != youtube.Indifferent {
+	if got := a.page.Peek().feed.sections[0].Items[0].Like; got != youtube.Indifferent {
 		t.Fatalf("the page's track says %q after unliking", got)
 	}
 }
@@ -89,15 +89,15 @@ func TestDislikeFromTrackMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if endpoint, id := likeWrite(); endpoint != "/like/dislike" || id != "vid-3" || a.page.feed.sections[0].Items[0].Like != youtube.Disliked {
-		t.Fatalf("dislike wrote %s for %s; status %v", endpoint, id, a.page.feed.sections[0].Items[0].Like)
+	if endpoint, id := likeWrite(); endpoint != "/like/dislike" || id != "vid-3" || a.page.Peek().feed.sections[0].Items[0].Like != youtube.Disliked {
+		t.Fatalf("dislike wrote %s for %s; status %v", endpoint, id, a.page.Peek().feed.sections[0].Items[0].Like)
 	}
 	openTrackMenu(t, tt, "Album Track One")
 	if err := tt.Click("Like"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if endpoint, _ := likeWrite(); endpoint != "/like/like" || a.page.feed.sections[0].Items[0].Like != youtube.Liked {
+	if endpoint, _ := likeWrite(); endpoint != "/like/like" || a.page.Peek().feed.sections[0].Items[0].Like != youtube.Liked {
 		t.Fatalf("like did not replace dislike: %s", endpoint)
 	}
 	openTrackMenu(t, tt, "Album Track One")
@@ -110,7 +110,7 @@ func TestDislikeFromTrackMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if endpoint, _ := likeWrite(); endpoint != "/like/removelike" || a.page.feed.sections[0].Items[0].Like != youtube.Indifferent {
+	if endpoint, _ := likeWrite(); endpoint != "/like/removelike" || a.page.Peek().feed.sections[0].Items[0].Like != youtube.Indifferent {
 		t.Fatalf("remove dislike failed: %s", endpoint)
 	}
 	refuseWrites.Store(true)
@@ -119,7 +119,7 @@ func TestDislikeFromTrackMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.page.feed.sections[0].Items[0].Like != youtube.Indifferent || !tt.HasText("Could not dislike “Album Track One”") {
+	if a.page.Peek().feed.sections[0].Items[0].Like != youtube.Indifferent || !tt.HasText("Could not dislike “Album Track One”") {
 		t.Fatalf("rejected dislike was not reverted: %q", tt.Texts())
 	}
 }

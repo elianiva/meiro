@@ -60,12 +60,12 @@ func TestScrollingBackToTheTopDoesNotLoadThePage(t *testing.T) {
 	homeLoads.Store(0)
 	tt.Scroll(ui.Point{X: 500, Y: 150}, 0, 400)
 	tt.Frame()
-	if a.page.scroll.Y() <= 0 {
-		t.Fatalf("the page did not scroll: Y = %v", a.page.scroll.Y())
+	if a.page.Peek().scroll.Y() <= 0 {
+		t.Fatalf("the page did not scroll: Y = %v", a.page.Peek().scroll.Y())
 	}
 	tt.Scroll(ui.Point{X: 500, Y: 150}, 0, -400)
 	tt.Frame()
-	if got := a.page.scroll.Y(); got != 0 {
+	if got := a.page.Peek().scroll.Y(); got != 0 {
 		t.Errorf("the page is at %v, want its top", got)
 	}
 	if got := homeLoads.Load(); got != 0 {
@@ -107,13 +107,13 @@ func TestPullLeavesAPageThatLoadsNothing(t *testing.T) {
 	a.router.Push("/album/MPREb_test")
 	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
-	page := a.page
+	page := a.page.Peek()
 	tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -pullRefresh)
 	tt.Frame()
 	if got := a.pull.distance; got != 0 {
 		t.Errorf("an album page pulled %v, want nothing", got)
 	}
-	if a.page != page {
+	if a.page.Peek() != page {
 		t.Error("an album page loaded again")
 	}
 }

@@ -314,7 +314,7 @@ func TestExcludingAIGeneratedSongsSkipsThemBeforeAudio(t *testing.T) {
 				if !r.asked("human-track") {
 					t.Error("the unmarked track after it was not played")
 				}
-				if got := ids(a.page.playable); !slices.Equal(got, []string{"human-track"}) {
+				if got := ids(a.page.Peek().playable); !slices.Equal(got, []string{"human-track"}) {
 					t.Errorf("page queue = %v, want only the unmarked track", got)
 				}
 			} else {

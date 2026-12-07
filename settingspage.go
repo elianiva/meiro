@@ -171,7 +171,7 @@ func (a *app) settingsSearchBar() {
 				},
 			})
 		}, func() {
-			toTop := func() { a.page.scroll.ScrollTo(0, 0) }
+			toTop := func() { a.page.Peek().scroll.ScrollTo(0, 0) }
 			m3.SearchBar(m3.SearchSpec{
 				Value:       st.query,
 				Placeholder: "Search settings",
@@ -194,7 +194,7 @@ func (a *app) closeSettingsSearch() {
 }
 
 func (a *app) settingsPage() {
-	p := a.page
+	p := a.page.Peek()
 	rows := ui.NewMemoFunc(func() []settingsRow { return settingsRowsFor(a.settingsSearch.query.Get()) },
 		func(x, y []settingsRow) bool {
 			return slices.EqualFunc(x, y, func(l, r settingsRow) bool { return l.key == r.key })

@@ -42,8 +42,8 @@ func TestAlbumCoverLoadsFromPlayerMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if a.router.Path() != "/album/MPREb_nested" || a.page.detail.title != "After Hours" || a.page.detail.art != "https://img.test/album.png" || !tt.HasText("Album Track One") {
-		t.Fatalf("album link lost the header or tracks: path %q, detail %+v, texts %q", a.router.Path(), a.page.detail, tt.Texts())
+	if a.router.Path() != "/album/MPREb_nested" || a.page.Peek().detail.title != "After Hours" || a.page.Peek().detail.art != "https://img.test/album.png" || !tt.HasText("Album Track One") {
+		t.Fatalf("album link lost the header or tracks: path %q, detail %+v, texts %q", a.router.Path(), a.page.Peek().detail, tt.Texts())
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -288,8 +288,8 @@ func TestHomeShowMoreAppendsContinuationSections(t *testing.T) {
 	a.router.Push("/home")
 	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
-	a.page.feed.more = "home-more"
-	a.page.rowsDirty = true
+	a.page.Peek().feed.more = "home-more"
+	a.page.Peek().changed()
 	a.refresh()
 	tt.Frame()
 	if !tt.HasText("Show more") {
@@ -301,10 +301,10 @@ func TestHomeShowMoreAppendsContinuationSections(t *testing.T) {
 	if homeMoreRequests.Load() != 1 {
 		t.Fatalf("home continuation requests = %d, want 1", homeMoreRequests.Load())
 	}
-	if got := len(a.page.feed.sections); got != 2 {
+	if got := len(a.page.Peek().feed.sections); got != 2 {
 		t.Fatalf("home sections = %d, want original and continuation sections", got)
 	}
-	if section := a.page.feed.sections[1]; section.Title != "More picks" || len(section.Items) != 1 || section.Items[0].Title != "More Ambient" {
+	if section := a.page.Peek().feed.sections[1]; section.Title != "More picks" || len(section.Items) != 1 || section.Items[0].Title != "More Ambient" {
 		t.Errorf("continuation section = %+v", section)
 	}
 }
@@ -666,7 +666,7 @@ func TestSearchLoadsTheNextPageItself(t *testing.T) {
 	if !tt.HasText("Later Song") {
 		t.Fatalf("the next page did not arrive: %q", tt.Texts())
 	}
-	for _, r := range a.page.rows {
+	for _, r := range a.page.Peek().rows {
 		if r.kind == rowMore {
 			t.Fatalf("a search offers the button that asks: %q", tt.Texts())
 		}
@@ -770,14 +770,14 @@ func TestAPlaylistPageCanBeSorted(t *testing.T) {
 		t.Fatalf("the original order has no direction button: %v", err)
 	}
 	tt.Frame()
-	if got := ids(a.page.playable); !slices.Equal(got, []string{"song-three", "song-two", "song-one"}) {
+	if got := ids(a.page.Peek().playable); !slices.Equal(got, []string{"song-three", "song-two", "song-one"}) {
 		t.Fatalf("the reversed original order queued %v, want song-three, song-two, song-one", got)
 	}
 	if err := tt.Click("Sort ascending"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := ids(a.page.playable); !slices.Equal(got, []string{"song-one", "song-two", "song-three"}) {
+	if got := ids(a.page.Peek().playable); !slices.Equal(got, []string{"song-one", "song-two", "song-three"}) {
 		t.Fatalf("the original order queued %v, want the playlist's own order", got)
 	}
 
@@ -789,7 +789,7 @@ func TestAPlaylistPageCanBeSorted(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := ids(a.page.playable); !slices.Equal(got, []string{"song-one", "song-three", "song-two"}) {
+	if got := ids(a.page.Peek().playable); !slices.Equal(got, []string{"song-one", "song-three", "song-two"}) {
 		t.Fatalf("title sort queued %v, want song-one, song-three, song-two", got)
 	}
 	if !tt.HasText("Sort: Title") {
@@ -799,7 +799,7 @@ func TestAPlaylistPageCanBeSorted(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := ids(a.page.playable); !slices.Equal(got, []string{"song-two", "song-three", "song-one"}) {
+	if got := ids(a.page.Peek().playable); !slices.Equal(got, []string{"song-two", "song-three", "song-one"}) {
 		t.Fatalf("title descending sort queued %v, want song-two, song-three, song-one", got)
 	}
 
@@ -840,7 +840,7 @@ func TestAPlaylistPageCanBeSorted(t *testing.T) {
 	if a.detailSort.field != playlistSortOriginal || !a.detailSort.desc {
 		t.Fatalf("original choice = %#v, want the reversed original order", a.detailSort)
 	}
-	if got := ids(a.page.playable); !slices.Equal(got, []string{"song-three", "song-two", "song-one"}) {
+	if got := ids(a.page.Peek().playable); !slices.Equal(got, []string{"song-three", "song-two", "song-one"}) {
 		t.Fatalf("the original order queued %v, want the direction it kept", got)
 	}
 	if !tt.HasText("Sort ascending") {
@@ -853,22 +853,22 @@ func TestAPlaylistShowsItsSuggestionsFiveAtATime(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/playlist/VLPL_songs")
 	tt := newTester(t, a.view, 1000, 1200)
-	for i := 0; i < 20 && a.page.feed.similarShown == 0; i++ {
+	for i := 0; i < 20 && a.page.Peek().feed.similarShown == 0; i++ {
 		tt.Frame()
 	}
 	if !tt.HasText("Similar songs") {
 		t.Fatalf("the suggestions have no heading of their own: %q", tt.Texts())
 	}
-	if got := len(a.page.feed.similar); got != 7 {
+	if got := len(a.page.Peek().feed.similar); got != 7 {
 		t.Fatalf("the page holds %d suggestions, want 7", got)
 	}
-	if got := a.page.feed.similarShown; got != 5 {
+	if got := a.page.Peek().feed.similarShown; got != 5 {
 		t.Fatalf("the page shows %d suggestions, want 5", got)
 	}
 	if !tt.HasText("Suggestion One") || !tt.HasText("Suggestion Four") {
 		t.Errorf("the first suggestions are not on the page: %q", tt.Texts())
 	}
-	if got := ids(a.page.playable); !slices.Equal(got, []string{"song-one", "song-two", "song-three"}) {
+	if got := ids(a.page.Peek().playable); !slices.Equal(got, []string{"song-one", "song-two", "song-three"}) {
 		t.Errorf("the playlist holds %v, want only its own songs", got)
 	}
 	if err := tt.Click("Suggestion One"); err != nil {
@@ -887,7 +887,7 @@ func TestAPlaylistShowsItsSuggestionsFiveAtATime(t *testing.T) {
 		t.Fatalf("the suggestions have no Show more button: %v", err)
 	}
 	tt.Frame()
-	if got := a.page.feed.similarShown; got != 7 {
+	if got := a.page.Peek().feed.similarShown; got != 7 {
 		t.Errorf("after Show more the page shows %d suggestions, want 7", got)
 	}
 }
@@ -934,12 +934,12 @@ func TestAPlaylistPageCanBeSearched(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/playlist/VLPL_songs")
 	tt := newTester(t, a.view, 1000, 700)
-	for i := 0; i < 20 && len(a.page.playable) == 0; i++ {
+	for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
 		tt.Frame()
 	}
 	tt.Frame()
-	if len(a.page.playable) != 3 {
-		t.Fatalf("the playlist page holds %d songs, want 3", len(a.page.playable))
+	if len(a.page.Peek().playable) != 3 {
+		t.Fatalf("the playlist page holds %d songs, want 3", len(a.page.Peek().playable))
 	}
 	if _, ok := tt.Find("Search in this playlist"); !ok {
 		t.Fatalf("the playlist page has no search button: %q", tt.Texts())
@@ -960,7 +960,7 @@ func TestAPlaylistPageCanBeSearched(t *testing.T) {
 	}
 	shown := func() int {
 		n := 0
-		for _, r := range a.page.rows {
+		for _, r := range a.page.Peek().rows {
 			if r.kind == rowTrack && r.queue == nil {
 				n++
 			}
@@ -1006,8 +1006,8 @@ func TestAPlaylistPageCanBeSearched(t *testing.T) {
 	if bar.Y < play.Y+play.H && bar.Y+bar.H > play.Y {
 		t.Fatalf("the search bar is still on the hero row: bar %v, Play %v", bar, play)
 	}
-	if !slices.ContainsFunc(a.page.rows, func(r row) bool { return r.shelf == "playlist-sort-header" }) {
-		t.Errorf("filtering hid the playlist sort header: %#v", a.page.rows)
+	if !slices.ContainsFunc(a.page.Peek().rows, func(r row) bool { return r.shelf == "playlist-sort-header" }) {
+		t.Errorf("filtering hid the playlist sort header: %#v", a.page.Peek().rows)
 	}
 	if !tt.HasText("Sort: Original order") {
 		t.Errorf("filtering hid the Sort control: %q", tt.Texts())
@@ -1018,8 +1018,8 @@ func TestAPlaylistPageCanBeSearched(t *testing.T) {
 	if tt.HasText("Meteorite") {
 		t.Errorf("the search left a song that does not match: %q", tt.Texts())
 	}
-	if len(a.page.playable) != 3 {
-		t.Errorf("the search left %d songs to play, want the whole playlist's 3", len(a.page.playable))
+	if len(a.page.Peek().playable) != 3 {
+		t.Errorf("the search left %d songs to play, want the whole playlist's 3", len(a.page.Peek().playable))
 	}
 
 	if err := tt.Click("Ameiro Two"); err != nil {
@@ -1049,8 +1049,8 @@ func TestAPlaylistPageCanBeSearched(t *testing.T) {
 	if shown() != 0 {
 		t.Errorf("a search that matches nothing shows %d songs", shown())
 	}
-	if !slices.ContainsFunc(a.page.rows, func(r row) bool { return r.kind == rowEmpty && strings.Contains(r.title, "nothing here") }) {
-		t.Errorf("a search that matches nothing has no empty-state row: %#v", a.page.rows)
+	if !slices.ContainsFunc(a.page.Peek().rows, func(r row) bool { return r.kind == rowEmpty && strings.Contains(r.title, "nothing here") }) {
+		t.Errorf("a search that matches nothing has no empty-state row: %#v", a.page.Peek().rows)
 	}
 
 	if a.detailSearchOpen {
@@ -1080,7 +1080,7 @@ func TestTheSongsToolbarStaysOnScreen(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/playlist/VLPL_songs")
 	tt := newTester(t, a.view, 1000, 700)
-	for i := 0; i < 20 && len(a.page.playable) == 0; i++ {
+	for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
 		tt.Frame()
 	}
 	tt.Frame()
@@ -1091,7 +1091,7 @@ func TestTheSongsToolbarStaysOnScreen(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	first := a.page.scroll.Y()
+	first := a.page.Peek().scroll.Y()
 	if first == 0 {
 		t.Fatalf("the list did not scroll: %v", first)
 	}
@@ -1126,7 +1126,7 @@ func TestGlobalSearchKeepsItsPlaceAcrossPages(t *testing.T) {
 		t.Fatalf("the home page has no global search: %q", tt.Texts())
 	}
 	a.router.Push("/playlist/VLPL_songs")
-	for i := 0; i < 20 && len(a.page.playable) == 0; i++ {
+	for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
 		tt.Frame()
 	}
 	for range 5 {
@@ -1145,7 +1145,7 @@ func TestPlaylistHeaderFollowsTheScroll(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/playlist/VLPL_songs")
 	tt := newTester(t, a.view, 1000, 700)
-	for i := 0; i < 20 && len(a.page.playable) == 0; i++ {
+	for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
 		tt.Frame()
 	}
 	tt.Frame()
@@ -1276,8 +1276,8 @@ func TestHomeLeadsWithSongColumns(t *testing.T) {
 			Artist:  "Someone",
 		}
 	}
-	a.page.feed.sections = []youtube.MusicSection{{Title: "Trending songs for you", Items: songs}}
-	a.page.rowsDirty = true
+	a.page.Peek().feed.sections = []youtube.MusicSection{{Title: "Trending songs for you", Items: songs}}
+	a.page.Peek().changed()
 	a.refresh()
 	tt.Frame()
 	first, ok := tt.Find("Top 1")
@@ -1630,7 +1630,7 @@ func TestHistoryPageMergesAccountAndLocalPlays(t *testing.T) {
 	mustShow(t, tt, "Phone Today", "Shared Today", "Phone Yesterday", "Phone Week", "Phone Old", "Local Yesterday", "Local Week")
 	texts := tt.Texts()
 	shared := 0
-	for _, item := range a.page.playable {
+	for _, item := range a.page.Peek().playable {
 		if item.VideoID == "shared-today" {
 			shared++
 		}
@@ -2130,14 +2130,14 @@ func TestGoingBackRestoresWhereAPageWasScrolled(t *testing.T) {
 	tt.Frame()
 	tt.Scroll(ui.Point{X: 500, Y: 300}, 0, 1500)
 	tt.Frame()
-	if a.page.scroll.Y() == 0 {
+	if a.page.Peek().scroll.Y() == 0 {
 		t.Fatal("settings did not scroll")
 	}
 	a.navigate(routeStats)
 	tt.Frame()
 	a.router.Back()
 	tt.Frame()
-	if first := a.page.scroll.Y(); a.router.Path() != "/settings" || first == 0 {
+	if first := a.page.Peek().scroll.Y(); a.router.Path() != "/settings" || first == 0 {
 		t.Fatalf("settings did not come back where it was left: scrolled %v at %q", first, a.router.Path())
 	}
 }
@@ -2148,10 +2148,10 @@ func holdsPlaylist(a *app, id string) bool {
 			return strings.TrimPrefix(item.Target().ID, "VL") == id
 		})
 	}
-	if held(a.page.feed.items) {
+	if held(a.page.Peek().feed.items) {
 		return true
 	}
-	return slices.ContainsFunc(a.page.feed.sections, func(section youtube.MusicSection) bool {
+	return slices.ContainsFunc(a.page.Peek().feed.sections, func(section youtube.MusicSection) bool {
 		return held(section.Items)
 	})
 }
@@ -2265,13 +2265,13 @@ func TestAPlaylistLoadsSongsFromItsShelfBeforeSuggestions(t *testing.T) {
 	for range 30 {
 		tt.Frame()
 	}
-	if got := len(a.page.playable); got != 146 {
+	if got := len(a.page.Peek().playable); got != 146 {
 		t.Fatalf("playlist has %d playable songs, want all 146", got)
 	}
-	if got := a.page.playable[145].VideoID; got != "track-145" {
+	if got := a.page.Peek().playable[145].VideoID; got != "track-145" {
 		t.Fatalf("last playlist song = %q, want track-145", got)
 	}
-	if got := len(a.page.feed.similar); got != 7 {
+	if got := len(a.page.Peek().feed.similar); got != 7 {
 		t.Fatalf("playlist has %d suggestions, want 7 kept separate", got)
 	}
 }
@@ -2281,13 +2281,13 @@ func TestAPlaylistLoadsEveryAppendedContinuation(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/playlist/VLPL_appended")
 	tt := newTester(t, a.view, 1000, 700)
-	for i := 0; i < 100 && len(a.page.playable) < 246; i++ {
+	for i := 0; i < 100 && len(a.page.Peek().playable) < 246; i++ {
 		tt.Frame()
 	}
-	if got := len(a.page.playable); got != 246 {
+	if got := len(a.page.Peek().playable); got != 246 {
 		t.Fatalf("playlist has %d playable songs, want all 246", got)
 	}
-	if got := a.page.playable[245].VideoID; got != "track-245" {
+	if got := a.page.Peek().playable[245].VideoID; got != "track-245" {
 		t.Fatalf("last playlist song = %q, want track-245", got)
 	}
 }
@@ -2309,13 +2309,13 @@ func TestAPlaylistShowsItsNextPageLoading(t *testing.T) {
 	if pending == nil {
 		t.Fatal("the playlist did not ask for its later pages")
 	}
-	if !hasRowKind(a.page.rows, rowStreaming) {
-		t.Fatalf("the playlist shows no loading row while its later pages arrive: %v", a.page.rows)
+	if !hasRowKind(a.page.Peek().rows, rowStreaming) {
+		t.Fatalf("the playlist shows no loading row while its later pages arrive: %v", a.page.Peek().rows)
 	}
 	pending()
 	tt.Frame()
-	if hasRowKind(a.page.rows, rowStreaming) {
-		t.Fatalf("the loading row stays after the playlist loaded: %v", a.page.rows)
+	if hasRowKind(a.page.Peek().rows, rowStreaming) {
+		t.Fatalf("the loading row stays after the playlist loaded: %v", a.page.Peek().rows)
 	}
 }
 
@@ -2360,8 +2360,8 @@ func TestPlayingBeforeThePlaylistLoadsKeepsItsRemainingSongs(t *testing.T) {
 			a.router.Push("/playlist/" + scenario.id)
 			tt := newTester(t, a.view, 1000, 700)
 			tt.Frame()
-			if len(a.page.playable) != 100 {
-				t.Fatalf("first page has %d songs, want 100", len(a.page.playable))
+			if len(a.page.Peek().playable) != 100 {
+				t.Fatalf("first page has %d songs, want 100", len(a.page.Peek().playable))
 			}
 			if err := tt.Click("Play"); err != nil {
 				t.Fatal(err)
@@ -2572,7 +2572,7 @@ func TestSearchLoadsTheNextPageBeforeTheEndComesIntoView(t *testing.T) {
 	for i := range 40 {
 		s.items = append(s.items, youtube.MusicItem{VideoID: "filler-" + strconv.Itoa(i), Title: "Filler " + strconv.Itoa(i)})
 	}
-	a.page.rowsDirty = true
+	a.page.Peek().changed()
 	a.refresh()
 	searchesMore.Store(0)
 	tt.Frame()
@@ -2581,7 +2581,7 @@ func TestSearchLoadsTheNextPageBeforeTheEndComesIntoView(t *testing.T) {
 	}
 	for range 40 {
 		tt.Scroll(ui.Point{X: 500, Y: 400}, 0, 150)
-		if a.page.scroll.Y() >= a.page.scroll.MaxY()-1 {
+		if a.page.Peek().scroll.Y() >= a.page.Peek().scroll.MaxY()-1 {
 			t.Fatal("the end came into view before the next page was asked for")
 		}
 		if searchesMore.Load() > 0 {

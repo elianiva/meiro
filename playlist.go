@@ -123,13 +123,13 @@ func (a *app) showPlaylist(id, name string) {
 		return
 	}
 	item := youtube.MusicItem{ID: "VL" + id, BrowseID: "VL" + id, Title: name, Subtitle: "Playlist"}
-	feed := &a.page.feed
+	feed := &a.page.Peek().feed
 	if len(feed.sections) == 0 {
 		feed.items = append([]youtube.MusicItem{item}, feed.items...)
 	} else {
 		feed.sections[0].Items = append([]youtube.MusicItem{item}, feed.sections[0].Items...)
 	}
-	a.page.rowsDirty = true
+	a.page.Peek().changed()
 }
 
 type deletePlaylistState struct {
@@ -235,13 +235,13 @@ func (a *app) forgetPlaylist(id string) {
 		a.navigate(routeLibrary)
 		return
 	}
-	feed := &a.page.feed
+	feed := &a.page.Peek().feed
 	feed.items = slices.DeleteFunc(feed.items, same)
 	for i := range feed.sections {
 		feed.sections[i].Items = slices.DeleteFunc(feed.sections[i].Items, same)
 	}
 	a.knownPlaylists.items = slices.DeleteFunc(a.knownPlaylists.items, same)
-	a.page.rowsDirty = true
+	a.page.Peek().changed()
 }
 
 type addToPlaylistState struct {
@@ -458,7 +458,7 @@ func (a *app) playlistSearch() {
 	ui.Watch(filter.Get, func(v, _ string) {
 		if a.detailFilter != v {
 			a.detailFilter = v
-			a.touch(a.t.page)
+			a.page.Peek().touch()
 			a.sync()
 		}
 	})

@@ -96,7 +96,7 @@ func accountShelves(result *youtube.BrowseResult) []remoteShelf {
 // syncHistoryPage rebuilds the rows when a play, a clear, the account history
 // or the calendar day changes. It runs on every frame the page is shown.
 func (a *app) syncHistoryPage() {
-	p := a.page
+	p := a.page.Peek()
 	now := time.Now()
 	day := history.CalendarDay(now)
 	if !p.loadedAt.IsZero() && p.historyRev == a.historyRev.Peek() && p.historyDay == day {

@@ -78,7 +78,7 @@ func (a *app) blockArtistButton(r *route, id string) {
 		blocked bool
 		size    m3.ButtonSize
 	}
-	p := a.page
+	p := a.page.Peek()
 	region(a, "the block button", func() blockKey {
 		a.blockedVersion.Get()
 		return blockKey{a.artistIsBlocked(id), a.heroButtonSize()}

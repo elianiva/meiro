@@ -23,7 +23,7 @@ type pullState struct {
 
 func (a *app) pullable() bool {
 	r, _ := a.route()
-	return r.refreshable() && !a.page.feed.loading
+	return r.refreshable() && !a.page.Peek().feed.loading
 }
 
 // pullScroll is the page's OnScroll: a pull down from the top loads the
@@ -36,7 +36,7 @@ func (a *app) pullScroll(ev ui.ScrollEvent) bool {
 	if ev.DY > 0 && p.distance == 0 {
 		return false
 	}
-	if ev.DY < 0 && a.page.scroll.Y() > 0 {
+	if ev.DY < 0 && a.page.Peek().scroll.Y() > 0 {
 		return false
 	}
 	p.distance -= ev.DY

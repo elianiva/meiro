@@ -54,14 +54,31 @@ type pageData struct {
 	playable     []youtube.MusicItem
 	playlistMore string
 	rowsDirty    bool
-	rowsKey      rowsKey
-	downloads    int
-	historyRev   int
-	historyDay   int
-	scroll       *ui.ScrollState
+	// rev changes when the feed or the rows do; page regions follow it.
+	rev        *ui.Signal[uint64]
+	rowsKey    rowsKey
+	downloads  int
+	historyRev int
+	historyDay int
+	scroll     *ui.ScrollState
 }
 
-func newPageData() *pageData { return &pageData{rowsDirty: true, scroll: ui.NewScrollState()} }
+func newPageData() *pageData {
+	return &pageData{rowsDirty: true, rev: ui.NewSignal(uint64(0)), scroll: ui.NewScrollState()}
+}
+
+// touch wakes what shows the page: its feed, loading state or error changed.
+func (p *pageData) touch() { p.rev.Set(p.rev.Peek() + 1) }
+
+// changed is touch for a change that also needs the rows built again.
+func (p *pageData) changed() {
+	p.rowsDirty = true
+	p.touch()
+}
+
+// pageRev follows the page shown and its revision, for a binding or a
+// region's key.
+func (a *app) pageRev() uint64 { return a.page.Get().rev.Get() }
 
 func (p *pageData) fresh(now time.Time) bool {
 	return !p.loadedAt.IsZero() && now.Sub(p.loadedAt) < pageCacheTTL && !p.feed.loading && !p.feed.partial && p.feed.err == ""
@@ -105,7 +122,7 @@ func (a *app) syncLocation(location string) {
 
 func (a *app) onNavigate() {
 	if a.location != "" {
-		a.pages.Put(a.location, a.page)
+		a.pages.Put(a.location, a.page.Peek())
 	}
 	a.detailFilter, a.detailSearchOpen, a.detailSearchHadFocus, a.detailSort, a.detailSortOpen = "", false, false, playlistSort{}, false
 	a.detailCompact.Set(false)
@@ -128,13 +145,13 @@ func (a *app) onNavigate() {
 		}
 	}
 	if page, ok := a.pages.Get(location); ok && (r.id == routeSearch || r.load == nil || page.fresh(time.Now())) {
-		a.page = page
+		a.page.Set(page)
 		return
 	}
-	a.page = newPageData()
+	a.page.Set(newPageData())
 	a.pages.Delete(location)
 	if r.isDetail() {
-		a.page.detail, _ = a.details.Get(a.path())
+		a.page.Peek().detail, _ = a.details.Get(a.path())
 	}
 	if r.load != nil && (r.needsAccount == nil || a.signedIn()) {
 		a.loadPage(r, id)
@@ -158,9 +175,9 @@ func (a *app) openTarget(target youtube.Target, heading detail) {
 func (a *app) loadPage(r *route, id string) {
 	client := a.client()
 	path := a.path()
-	p := a.page
+	p := a.page.Peek()
 	p.feed.loading, p.feed.err, p.feed.offline = true, "", false
-	p.rowsDirty = true
+	p.changed()
 	a.pageMore.stop()
 	startProgress(a, &a.pageLoad, noTimeout, func(ctx context.Context, progress func(func())) (*youtube.BrowseResult, error) {
 		return r.load(ctx, client, id, func(partial *youtube.BrowseResult) {
@@ -171,6 +188,7 @@ func (a *app) loadPage(r *route, id string) {
 			})
 		})
 	}, func(result *youtube.BrowseResult, err error) {
+		defer p.touch()
 		feed := &p.feed
 		if err != nil && feed.partial && result != nil {
 			log.Printf("loading the rest of %s: %v", path, err)
@@ -216,7 +234,7 @@ func (a *app) loadPlaylistRest(p *pageData, r *route, id string, client *youtube
 		more.sections, more.next = rest.sections, rest.next
 		return more, err
 	}, func(more moreItems, err error) {
-		p.rowsDirty = true
+		defer p.changed()
 		if err != nil {
 			log.Printf("loading the rest of a playlist: %v", err)
 			return
@@ -312,7 +330,7 @@ func isPlaylistContinuation(kind string) bool {
 }
 
 func (a *app) applyPage(p *pageData, r *route, path string, client *youtube.Client, result *youtube.BrowseResult, partial bool) {
-	p.rowsDirty = true
+	defer p.changed()
 	p.feed.loading, p.feed.partial = false, partial
 	if r.isDetail() {
 		if result.Title != "" {
@@ -351,7 +369,7 @@ func (a *app) pageState() *pageState {
 	if r, _ := a.route(); r.id == routeSearch {
 		return &a.search.pageState
 	}
-	return &a.page.feed
+	return &a.page.Peek().feed
 }
 
 const moreTimeout = time.Minute
@@ -378,8 +396,8 @@ func (a *app) loadMore() {
 	if suggestions {
 		s.similarMore = ""
 	}
-	p := a.page
-	p.rowsDirty = true
+	p := a.page.Peek()
+	p.changed()
 	client := a.client()
 	startTask(a, &a.pageMore, moreTimeout, func(ctx context.Context) (moreItems, error) {
 		if searching {
@@ -399,7 +417,7 @@ func (a *app) loadMore() {
 		}
 		return moreItems{items: result.Items, sections: result.Sections, next: result.ContinuationToken}, nil
 	}, func(more moreItems, err error) {
-		p.rowsDirty = true
+		defer p.changed()
 		if err != nil {
 			s.more, s.moreErr = token, err.Error()
 			return
@@ -435,7 +453,7 @@ func (a *app) moreSimilar() {
 	s := a.pageState()
 	if s.similarShown < len(s.similar) {
 		s.similarShown = min(s.similarShown+suggestionsShown, len(s.similar))
-		a.page.rowsDirty = true
+		a.page.Peek().changed()
 		return
 	}
 	a.loadMore()

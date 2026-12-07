@@ -46,7 +46,6 @@ func (a *app) view() {
 	a.ctx = c
 	a.crashShown = false
 	a.openTheme(c, true)
-	a.seen = a.watch()
 	a.watchWindow(c)
 	a.watchHints()
 	a.watchSuggestions()
@@ -413,12 +412,12 @@ func (a *app) pageContents() {
 	region(a, "the page", func() pageKey {
 		loc := a.loc.Get()
 		signedIn := a.account.session.Get() != nil
-		a.t.page.Get()
+		page := a.page.Get()
 		r, _ := a.routeAt(loc)
 		if r.needsAccount != nil && !signedIn {
 			return pageKey{loc, true, a.account.expired.Get(), nil}
 		}
-		return pageKey{loc: loc, page: a.page}
+		return pageKey{loc: loc, page: page}
 	}, func(k pageKey) {
 		r, _ := a.route()
 		from := a.pageShown

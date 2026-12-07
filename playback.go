@@ -86,8 +86,8 @@ func (a *app) play(item youtube.MusicItem, tracks []youtube.MusicItem) {
 
 func (a *app) playFrom(item youtube.MusicItem, tracks []youtube.MusicItem, index int, options youtube.UpNextOptions, source string) {
 	token := ""
-	if r, id := a.route(); r.id == routePlaylist && id == options.PlaylistID && len(tracks) == len(a.page.playable) {
-		token = a.page.playlistMore
+	if r, id := a.route(); r.id == routePlaylist && id == options.PlaylistID && len(tracks) == len(a.page.Peek().playable) {
+		token = a.page.Peek().playlistMore
 	}
 	a.playFromWithContinuation(item, tracks, index, options, source, token)
 }
@@ -370,9 +370,9 @@ func (a *app) playVideoID(id string) {
 		a.start(a.queue.moveTo(i))
 		return
 	}
-	for i, item := range a.page.playable {
+	for i, item := range a.page.Peek().playable {
 		if item.VideoID == id {
-			a.playFrom(item, a.page.playable, i, youtube.UpNextOptions{}, a.queue.source())
+			a.playFrom(item, a.page.Peek().playable, i, youtube.UpNextOptions{}, a.queue.source())
 			return
 		}
 	}
