@@ -65,8 +65,6 @@ type playingAudio struct {
 	file    bool
 }
 
-type nerdState struct{ open bool }
-
 var audioFormats = map[string]string{
 	"139": "AAC, 48 kbps", "140": "AAC, 128 kbps", "141": "AAC, 256 kbps (Premium)",
 	"249": "Opus, ~50 kbps", "250": "Opus, ~70 kbps", "251": "Opus, ~130 kbps", "774": "Opus, ~256 kbps (Premium)",
@@ -156,19 +154,13 @@ func streamRows(stream string) []detailRow {
 }
 
 // nerdDialog shows the playback details while a.nerd is open. It is made
-// once per theme: its signal follows the plain field, and clears it when the
-// dialog is closed. The rows are made as the dialog opens and follow what
+// once per theme: a.nerd is its open signal, which the dialog clears when it
+// closes. The rows are made as the dialog opens and follow what
 // plays and the settings while it shows.
 func (a *app) nerdDialog() {
 	c := ui.Current()
 	sc := m3.Live()
-	open := ui.NewSignal(false)
-	ui.Watch(func() bool { a.t.dialogs.Get(); return a.nerd != nil && a.nerd.open }, func(v, _ bool) { open.Set(v) })
-	ui.Watch(open.Get, func(v, _ bool) {
-		if !v && a.nerd != nil {
-			a.on(func() { a.nerd = nil })()
-		}
-	})
+	open := a.nerd
 	details := func() string {
 		var out strings.Builder
 		for _, row := range a.playbackDetails() {

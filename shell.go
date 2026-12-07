@@ -155,10 +155,10 @@ func (a *app) shortcutsRegion() {
 // signal.
 func (a *app) dialogs() {
 	region(a, "the sign in dialog", func() struct{} { return struct{}{} }, func(struct{}) { a.signInDialog() })
-	region(a, "the new playlist dialog", func() *newPlaylistState { a.t.dialogs.Get(); return a.newPlaylist }, func(*newPlaylistState) { a.newPlaylistDialog() })
-	region(a, "the delete playlist dialog", func() *deletePlaylistState { a.t.dialogs.Get(); return a.deletePlaylist }, func(*deletePlaylistState) { a.deletePlaylistDialog() })
-	region(a, "the add to playlist dialog", func() *addToPlaylistState { a.t.dialogs.Get(); return a.addToPlaylist }, func(*addToPlaylistState) { a.addToPlaylistDialog() })
-	region(a, "the tool help dialog", func() *toolHelpState { a.t.dialogs.Get(); return a.toolHelp }, func(*toolHelpState) { a.toolHelpDialog() })
+	region(a, "the new playlist dialog", a.newPlaylist.Get, func(*newPlaylistState) { a.newPlaylistDialog() })
+	region(a, "the delete playlist dialog", a.deletePlaylist.Get, func(*deletePlaylistState) { a.deletePlaylistDialog() })
+	region(a, "the add to playlist dialog", a.addToPlaylist.Get, func(*addToPlaylistState) { a.addToPlaylistDialog() })
+	region(a, "the tool help dialog", a.toolHelp.Get, func(*toolHelpState) { a.toolHelpDialog() })
 	region(a, "the nerd info dialog", func() struct{} { return struct{}{} }, func(struct{}) { a.nerdDialog() })
 	region(a, "the privacy dialog", func() struct{} { return struct{}{} }, func(struct{}) { a.privacyDialog() })
 	a.crashShown = true

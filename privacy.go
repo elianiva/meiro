@@ -32,7 +32,7 @@ func sentryDSN() string {
 const privacyURL = "https://github.com/elianiva/meiro#privacy"
 
 type privacyState struct {
-	ask     bool
+	ask     *ui.Signal[bool]
 	sending bool
 }
 
@@ -41,7 +41,7 @@ func (a *app) startPrivacy() {
 		return
 	}
 	if a.settings.UsagePing == nil {
-		a.privacy.ask = true
+		a.privacy.ask.Set(true)
 		return
 	}
 	if a.usagePingOn() {
@@ -121,16 +121,16 @@ func (a *app) reportCrash(crash sentry.Crash) bool {
 }
 
 // privacyDialog asks about the install ping while a.privacy.ask is set.
-// The dialog is made once per theme: its signal follows the plain field,
+// The dialog is made once per theme: its signal follows a.privacy.ask,
 // and answers it when the dialog is closed any other way.
 func (a *app) privacyDialog() {
 	sc := m3.Live()
 	open := ui.NewSignal(false)
-	ui.Watch(func() bool { a.t.dialogs.Get(); return a.privacy.ask }, func(ask, _ bool) { open.Set(ask) })
+	ui.Watch(func() bool { return a.privacy.ask.Get() }, func(ask, _ bool) { open.Set(ask) })
 	ui.Watch(open.Get, func(v, _ bool) {
-		if !v && a.privacy.ask {
+		if !v && a.privacy.ask.Peek() {
 			a.on(func() {
-				a.privacy.ask = false
+				a.privacy.ask.Set(false)
 				a.declineUsagePing()
 			})()
 		}
@@ -138,7 +138,7 @@ func (a *app) privacyDialog() {
 	answer := func(fn func()) func() {
 		return func() {
 			a.on(func() {
-				a.privacy.ask = false
+				a.privacy.ask.Set(false)
 				fn()
 			})()
 			open.Set(false)

@@ -35,7 +35,7 @@ func TestFirstRunAsksBeforeTheInstallPing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	a.saver.Path = path
 	a.startPrivacy()
-	if !a.privacy.ask {
+	if !a.privacy.ask.Peek() {
 		t.Fatal("the first run does not ask about the install ping")
 	}
 
@@ -65,7 +65,7 @@ func TestFirstRunAsksBeforeTheInstallPing(t *testing.T) {
 	if a.settings.UsagePing == nil || !*a.settings.UsagePing || !a.settings.UsagePingDetails || !a.settings.UsagePingSent {
 		t.Errorf("the answer came back as %+v", a.settings)
 	}
-	if a.privacy.ask {
+	if a.privacy.ask.Peek() {
 		t.Error("the notice stayed up after the answer")
 	}
 	a.saver.Wait()
@@ -74,8 +74,8 @@ func TestFirstRunAsksBeforeTheInstallPing(t *testing.T) {
 	next.settings = settings.Load(path)
 	next.capture = r.capture
 	next.startPrivacy()
-	if next.privacy.ask || len(r.events) != 1 {
-		t.Errorf("the next launch asked again (%v) or sent again (%v)", next.privacy.ask, r.events)
+	if next.privacy.ask.Peek() || len(r.events) != 1 {
+		t.Errorf("the next launch asked again (%v) or sent again (%v)", next.privacy.ask.Peek(), r.events)
 	}
 }
 
@@ -126,8 +126,8 @@ func TestDecliningTheInstallPingSendsNothing(t *testing.T) {
 	next.settings = settings.Load(path)
 	next.capture = r.capture
 	next.startPrivacy()
-	if next.privacy.ask || len(r.events) != 0 {
-		t.Errorf("the next launch asked again (%v) or sent (%v)", next.privacy.ask, r.events)
+	if next.privacy.ask.Peek() || len(r.events) != 0 {
+		t.Errorf("the next launch asked again (%v) or sent (%v)", next.privacy.ask.Peek(), r.events)
 	}
 }
 
@@ -212,7 +212,7 @@ func TestABuildWithNoKeysIsSilent(t *testing.T) {
 	a := newTestApp(t)
 	a.capture, a.sendCrash = nil, nil
 	a.startPrivacy()
-	if a.privacy.ask {
+	if a.privacy.ask.Peek() {
 		t.Fatal("a build that cannot send asked anyway")
 	}
 	a.router.Push("/settings")

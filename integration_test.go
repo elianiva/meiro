@@ -1395,14 +1395,14 @@ func TestMakingAPlaylistFromTheLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	a.newPlaylist.name.Set("Late night")
+	a.newPlaylist.Peek().name.Set("Late night")
 	tt.Frame()
 	if err := tt.Click("Create"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if playlistCreates.Load() != 1 || a.newPlaylist != nil {
-		t.Fatalf("playlist creates = %d, dialog %#v", playlistCreates.Load(), a.newPlaylist)
+	if playlistCreates.Load() != 1 || a.newPlaylist.Peek() != nil {
+		t.Fatalf("playlist creates = %d, dialog %#v", playlistCreates.Load(), a.newPlaylist.Peek())
 	}
 	tt.Frame()
 	if !tt.HasText("Created “Late night”") {
@@ -1468,7 +1468,7 @@ func TestAddingASongAlreadyInAPlaylist(t *testing.T) {
 	if write := written(); !strings.HasSuffix(write.endpoint, "/browse/edit_playlist") || write.body["playlistId"] != "PLhype" {
 		t.Fatalf("write = %#v", write)
 	}
-	if a.addToPlaylist != nil {
+	if a.addToPlaylist.Peek() != nil {
 		t.Errorf("the picker stayed open over a song the playlist holds already")
 	}
 	if !tt.HasText("“Ambient One” is already in “Hype”") {
@@ -2172,8 +2172,8 @@ func TestDeletingAPlaylistAsksFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.deletePlaylist == nil || !tt.HasText("“Hype” is deleted from your account") {
-		t.Fatalf("the menu item asked no question: %v %q", a.deletePlaylist, tt.Texts())
+	if a.deletePlaylist.Peek() == nil || !tt.HasText("“Hype” is deleted from your account") {
+		t.Fatalf("the menu item asked no question: %v %q", a.deletePlaylist.Peek(), tt.Texts())
 	}
 	if playlistDeletes.Load() != 0 {
 		t.Fatal("the question deleted the playlist before it was answered")
@@ -2183,7 +2183,7 @@ func TestDeletingAPlaylistAsksFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.deletePlaylist != nil || playlistDeletes.Load() != 0 || !holdsPlaylist(a, "PLhype") {
+	if a.deletePlaylist.Peek() != nil || playlistDeletes.Load() != 0 || !holdsPlaylist(a, "PLhype") {
 		t.Fatalf("Cancel wrote %d deletes, and the page holds the playlist: %v", playlistDeletes.Load(), holdsPlaylist(a, "PLhype"))
 	}
 
@@ -2205,8 +2205,8 @@ func TestDeletingAPlaylistAsksFirst(t *testing.T) {
 	if write := written(); !strings.HasSuffix(write.endpoint, "/playlist/delete") || write.body["playlistId"] != "PLhype" {
 		t.Fatalf("the delete wrote %s with %v", write.endpoint, write.body)
 	}
-	if a.deletePlaylist != nil || holdsPlaylist(a, "PLhype") || !tt.HasText("Deleted “Hype”") {
-		t.Fatalf("the deleted playlist stayed: %v %q", a.deletePlaylist, tt.Texts())
+	if a.deletePlaylist.Peek() != nil || holdsPlaylist(a, "PLhype") || !tt.HasText("Deleted “Hype”") {
+		t.Fatalf("the deleted playlist stayed: %v %q", a.deletePlaylist.Peek(), tt.Texts())
 	}
 }
 
@@ -2228,8 +2228,8 @@ func TestADeclinedPlaylistDeleteKeepsItsQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.deletePlaylist == nil || a.deletePlaylist.err == "" || a.deletePlaylist.busy {
-		t.Fatalf("a refused delete closed its question: %+v", a.deletePlaylist)
+	if a.deletePlaylist.Peek() == nil || a.deletePlaylist.Peek().err.Peek() == "" || a.deletePlaylist.Peek().busy.Peek() {
+		t.Fatalf("a refused delete closed its question: %+v", a.deletePlaylist.Peek())
 	}
 	if !holdsPlaylist(a, "PLhype") {
 		t.Fatal("a refused delete took the playlist off the page")

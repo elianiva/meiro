@@ -139,10 +139,10 @@ type app struct {
 	bylineParts                    []youtube.BylinePart
 
 	crash          *crashState
-	toolHelp       *toolHelpState
-	newPlaylist    *newPlaylistState
-	deletePlaylist *deletePlaylistState
-	addToPlaylist  *addToPlaylistState
+	toolHelp       *ui.Signal[*toolHelpState]
+	newPlaylist    *ui.Signal[*newPlaylistState]
+	deletePlaylist *ui.Signal[*deletePlaylistState]
+	addToPlaylist  *ui.Signal[*addToPlaylistState]
 	privacy        privacyState
 
 	knownPlaylists knownPlaylists
@@ -171,7 +171,7 @@ type app struct {
 	audioCache         *audio.Cache
 	audioAuth          audioAuth
 	traces             resolveTraces
-	nerd               *nerdState
+	nerd               *ui.Signal[bool]
 	playing            playingAudio
 	retiredAudioCaches []*audio.Cache
 	cacheSongsText     string
@@ -225,6 +225,10 @@ func newApp() *app {
 	a.engine = ui.NewSignal(engineState{})
 	a.vol = ui.NewSignal(a.settings.Volume)
 	a.t = newTopics()
+	a.toolHelp, a.newPlaylist = ui.NewSignal[*toolHelpState](nil), ui.NewSignal[*newPlaylistState](nil)
+	a.deletePlaylist, a.addToPlaylist = ui.NewSignal[*deletePlaylistState](nil), ui.NewSignal[*addToPlaylistState](nil)
+	a.nerd = ui.NewSignal(false)
+	a.privacy.ask = ui.NewSignal(false)
 	a.palette = command.NewState()
 	a.notifications = mygo.NotificationsSupported
 	a.scrobble = newScrobbler()

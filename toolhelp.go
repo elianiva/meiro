@@ -18,18 +18,18 @@ type toolHelpState struct {
 }
 
 func (a *app) openToolHelp() {
-	a.toolHelp = &toolHelpState{open: ui.NewSignal(true)}
+	a.toolHelp.Set(&toolHelpState{open: ui.NewSignal(true)})
 	a.loadToolVersions()
 }
 
 func (a *app) toolHelpDialog() {
-	d := a.toolHelp
+	d := a.toolHelp.Peek()
 	if d == nil {
 		return
 	}
 	ui.Watch(d.open.Get, func(v, _ bool) {
-		if !v && a.toolHelp == d {
-			a.on(func() { a.toolHelp = nil })()
+		if !v && a.toolHelp.Peek() == d {
+			a.toolHelp.Set(nil)
 		}
 	})
 	sc := m3.Live()

@@ -55,10 +55,6 @@ type topics struct {
 	search *topic
 	// menu: a.menu, the open item menu.
 	menu *topic
-	// dialogs: the state of the dialogs other than the crash dialog:
-	// a.newPlaylist, a.deletePlaylist, a.addToPlaylist, a.toolHelp,
-	// a.privacy, a.nerd.
-	dialogs *topic
 	// keyboard: a.keyboard (the key map, recording).
 	keyboard *topic
 	// tools: a.tools, a.toolsLoaded and the report state.
@@ -92,7 +88,7 @@ func newTopics() topics {
 	var t topics
 	for _, p := range []**topic{
 		&t.theme, &t.settings, &t.account, &t.notch, &t.lyrics, &t.library,
-		&t.downloads, &t.history, &t.search, &t.menu, &t.dialogs, &t.keyboard, &t.tools, &t.mcp,
+		&t.downloads, &t.history, &t.search, &t.menu, &t.keyboard, &t.tools, &t.mcp,
 		&t.art, &t.stats, &t.crash, &t.notice, &t.cache, &t.lastfm, &t.pull, &t.page,
 	} {
 		*p = newTopic()
@@ -286,42 +282,27 @@ type engineState struct {
 // watched is what a.sync compares: the plain fields that decide the
 // structure of a region, or that a bound value reads.
 type watched struct {
-	session                                          *session
-	expired, signInErr                               string
-	signInOpen                                       bool
-	newPlaylist, deletePlaylist, addToPlaylist, tool any
-	nerdOpen, privacyAsk                             bool
-	crash                                            *crashState
-	menuOpen                                         bool
-	menuKey                                          string
-	historyLen, historyRev                           int
-	historyLoaded                                    bool
-	blocked                                          uint64
-	page                                             *pageData
-	pageLoading                                      bool
-	pageErr                                          string
+	session                *session
+	expired, signInErr     string
+	signInOpen             bool
+	crash                  *crashState
+	menuOpen               bool
+	menuKey                string
+	historyLen, historyRev int
+	historyLoaded          bool
+	blocked                uint64
+	page                   *pageData
+	pageLoading            bool
+	pageErr                string
 }
 
 func (a *app) watch() watched {
 	w := watched{
 		session: a.account.session, expired: a.account.expired, signInErr: a.account.signIn.err, signInOpen: a.account.signIn.open,
-		nerdOpen: a.nerd != nil && a.nerd.open, privacyAsk: a.privacy.ask,
 		crash: a.crash, menuOpen: a.menu.open, menuKey: a.menu.key,
 		historyLen: len(a.history), historyRev: a.historyRev, historyLoaded: a.historyLoaded,
 		blocked: a.blockedVersion,
 		page:    a.page, pageLoading: a.page.feed.loading, pageErr: a.page.feed.err,
-	}
-	if a.newPlaylist != nil {
-		w.newPlaylist = a.newPlaylist
-	}
-	if a.deletePlaylist != nil {
-		w.deletePlaylist = a.deletePlaylist
-	}
-	if a.addToPlaylist != nil {
-		w.addToPlaylist = a.addToPlaylist
-	}
-	if a.toolHelp != nil {
-		w.tool = a.toolHelp
 	}
 	return w
 }
@@ -338,10 +319,6 @@ func (a *app) sync() {
 	if now != was {
 		if now.session != was.session || now.expired != was.expired || now.signInErr != was.signInErr || now.signInOpen != was.signInOpen {
 			a.touch(a.t.account)
-		}
-		if now.newPlaylist != was.newPlaylist || now.deletePlaylist != was.deletePlaylist || now.addToPlaylist != was.addToPlaylist ||
-			now.tool != was.tool || now.nerdOpen != was.nerdOpen || now.privacyAsk != was.privacyAsk {
-			a.touch(a.t.dialogs)
 		}
 		if now.crash != was.crash {
 			a.touch(a.t.crash)

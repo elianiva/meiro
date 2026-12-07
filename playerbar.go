@@ -339,7 +339,7 @@ func (a *app) speedMenuRow(key string, speed float64, open, choices *ui.Signal[b
 		ui.Icon(m3.IconChevronRight).Style(s.FontSize(20), s.TextColor(sc.OnSurfaceVariant))
 	})
 	details := menuRow(key+"-details", 48, ui.RoleMenuItem).Label("Playback details").OnClick(a.on(func() {
-		a.nerd = &nerdState{open: true}
+		a.nerd.Set(true)
 		open.Set(false)
 	}))
 	details.Children(func() {

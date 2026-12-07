@@ -214,7 +214,7 @@ func (a *app) songMenu(anchor ui.Element, key string, item youtube.MusicItem, o 
 				a.touch(a.t.menu)
 			}))
 			if item.VideoID != "" && item.VideoID == a.current.Peek().VideoID {
-				run("Playback details", m3.IconSettings, func() { a.nerd = &nerdState{open: true} })
+				run("Playback details", m3.IconSettings, func() { a.nerd.Set(true) })
 			}
 		})
 	})

@@ -24,28 +24,28 @@ type newPlaylistState struct {
 	open *ui.Signal[bool]
 	name *ui.Signal[string]
 	song youtube.MusicItem
-	busy bool
-	err  string
+	busy *ui.Signal[bool]
+	err  *ui.Signal[string]
 }
 
 const writeTimeout = time.Minute
 
 func (a *app) openNewPlaylist(song youtube.MusicItem) {
-	a.newPlaylist = &newPlaylistState{open: ui.NewSignal(true), name: ui.NewSignal(""), song: song}
+	a.newPlaylist.Set(&newPlaylistState{open: ui.NewSignal(true), name: ui.NewSignal(""), song: song, busy: ui.NewSignal(false), err: ui.NewSignal("")})
 }
 
 func (a *app) createNewPlaylist() {
-	d := a.newPlaylist
+	d := a.newPlaylist.Peek()
 	if d == nil {
 		return
 	}
 	name := strings.TrimSpace(d.name.Peek())
-	if d.busy || name == "" {
+	if d.busy.Peek() || name == "" {
 		return
 	}
 	client, song := a.client(), d.song
-	d.busy, d.err = true, ""
-	a.touch(a.t.dialogs)
+	d.busy.Set(true)
+	d.err.Set("")
 	type created struct {
 		id  string
 		err error
@@ -56,18 +56,17 @@ func (a *app) createNewPlaylist() {
 		id, err := client.CreatePlaylist(ctx, name, song.VideoID)
 		return created{id, err}
 	}, func(r created) {
-		d.busy = false
-		a.touch(a.t.dialogs)
-		open := a.newPlaylist == d
+		d.busy.Set(false)
+		open := a.newPlaylist.Peek() == d
 		switch {
 		case r.err != nil && open:
-			d.err = r.err.Error()
+			d.err.Set(r.err.Error())
 		case r.err != nil:
 			a.say("Could not create “" + name + "”: " + firstLine(r.err.Error()))
 		default:
 			a.showPlaylist(r.id, name)
 			if open {
-				a.newPlaylist = nil
+				a.newPlaylist.Set(nil)
 			}
 			msg := "Created “" + name + "”"
 			if song.VideoID != "" {
@@ -79,14 +78,13 @@ func (a *app) createNewPlaylist() {
 }
 
 func (a *app) newPlaylistDialog() {
-	d := a.newPlaylist
+	d := a.newPlaylist.Peek()
 	if d == nil {
 		return
 	}
 	ui.Watch(d.open.Get, func(v, _ bool) {
-		if !v && a.newPlaylist == d {
-			a.newPlaylist = nil
-			a.sync()
+		if !v && a.newPlaylist.Peek() == d {
+			a.newPlaylist.Set(nil)
 		}
 	})
 	sc := m3.Live()
@@ -104,8 +102,7 @@ func (a *app) newPlaylistDialog() {
 				Label("Name").Style(s.TextColor(sc.OnSurface), s.FontSize(16)).AutoFocus()
 		})
 		region(a, "the new playlist dialog's state", func() dialogKey {
-			a.t.dialogs.Get()
-			return dialogKey{busy: d.busy, err: d.err, disabled: strings.TrimSpace(d.name.Get()) == ""}
+			return dialogKey{busy: d.busy.Get(), err: d.err.Get(), disabled: strings.TrimSpace(d.name.Get()) == ""}
 		}, func(k dialogKey) {
 			if k.err != "" {
 				m3.Text(m3.BodyMedium, k.err).Style(s.TextColor(sc.Error), s.MaxLines(4))
@@ -114,7 +111,7 @@ func (a *app) newPlaylistDialog() {
 				if k.busy {
 					m3.LoadingIndicator(40, false)
 				}
-				m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-new-playlist", OnClick: a.on(func() { a.newPlaylist = nil })})
+				m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-new-playlist", OnClick: func() { a.newPlaylist.Set(nil) }})
 				m3.Button(m3.ButtonSpec{Label: "Create", Disabled: k.busy || k.disabled, Key: "create-playlist", OnClick: a.on(a.createNewPlaylist)})
 			})
 		})
@@ -139,26 +136,25 @@ type deletePlaylistState struct {
 	open  *ui.Signal[bool]
 	id    string
 	title string
-	busy  bool
-	err   string
+	busy  *ui.Signal[bool]
+	err   *ui.Signal[string]
 }
 
 func (a *app) askDeletePlaylist(id, title string) {
 	if id == "" {
 		return
 	}
-	a.deletePlaylist = &deletePlaylistState{open: ui.NewSignal(true), id: id, title: title}
+	a.deletePlaylist.Set(&deletePlaylistState{open: ui.NewSignal(true), id: id, title: title, busy: ui.NewSignal(false), err: ui.NewSignal("")})
 }
 
 func (a *app) deletePlaylistDialog() {
-	d := a.deletePlaylist
+	d := a.deletePlaylist.Peek()
 	if d == nil {
 		return
 	}
 	ui.Watch(d.open.Get, func(v, _ bool) {
-		if !v && a.deletePlaylist == d {
-			a.deletePlaylist = nil
-			a.sync()
+		if !v && a.deletePlaylist.Peek() == d {
+			a.deletePlaylist.Set(nil)
 		}
 	})
 	sc := m3.Live()
@@ -166,8 +162,7 @@ func (a *app) deletePlaylistDialog() {
 		m3.EmphasizedText(m3.HeadlineSmall, "Delete playlist")
 		m3.Text(m3.BodyMedium, playlistName(d.title)+" is deleted from your account, and this cannot be undone.").Style(s.TextColor(sc.OnSurfaceVariant))
 		region(a, "the delete playlist dialog's state", func() dialogKey {
-			a.t.dialogs.Get()
-			return dialogKey{busy: d.busy, err: d.err}
+			return dialogKey{busy: d.busy.Get(), err: d.err.Get()}
 		}, func(k dialogKey) {
 			if k.err != "" {
 				m3.Text(m3.BodyMedium, k.err).Style(s.TextColor(sc.Error), s.MaxLines(4))
@@ -176,7 +171,7 @@ func (a *app) deletePlaylistDialog() {
 				if k.busy {
 					m3.LoadingIndicator(40, false)
 				}
-				m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-delete-playlist", OnClick: a.on(func() { a.deletePlaylist = nil })})
+				m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-delete-playlist", OnClick: func() { a.deletePlaylist.Set(nil) }})
 				m3.Button(m3.ButtonSpec{Label: "Delete", Kind: m3.Filled, Disabled: k.busy, Key: "confirm-delete-playlist", OnClick: a.on(a.confirmDeletePlaylist)})
 			})
 		})
@@ -184,29 +179,28 @@ func (a *app) deletePlaylistDialog() {
 }
 
 func (a *app) confirmDeletePlaylist() {
-	d := a.deletePlaylist
-	if d == nil || d.busy {
+	d := a.deletePlaylist.Peek()
+	if d == nil || d.busy.Peek() {
 		return
 	}
 	client, id, title := a.client(), d.id, d.title
-	d.busy, d.err = true, ""
-	a.touch(a.t.dialogs)
+	d.busy.Set(true)
+	d.err.Set("")
 	spawn(a, func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 		defer cancel()
 		return client.DeletePlaylist(ctx, id)
 	}, func(err error) {
-		open := a.deletePlaylist == d
-		d.busy = false
-		a.touch(a.t.dialogs)
+		open := a.deletePlaylist.Peek() == d
+		d.busy.Set(false)
 		switch {
 		case err != nil && open:
-			d.err = writeFailure(err)
+			d.err.Set(writeFailure(err))
 		case err != nil:
 			a.say("Could not delete " + playlistName(title) + ": " + writeFailure(err))
 		default:
 			if open {
-				a.deletePlaylist = nil
+				a.deletePlaylist.Set(nil)
 			}
 			a.forgetPlaylist(id)
 			switch strings.TrimSpace(title) {
@@ -253,35 +247,41 @@ func (a *app) forgetPlaylist(id string) {
 type addToPlaylistState struct {
 	open      *ui.Signal[bool]
 	item      youtube.MusicItem
-	playlists []youtube.MusicItem
-	rev       int
+	playlists *ui.Signal[[]youtube.MusicItem]
+	rev       *ui.Signal[int]
 	load      task
-	busy      bool
-	err       string
+	// loading says the library is being fetched.
+	loading *ui.Signal[bool]
+	busy    *ui.Signal[bool]
+	err     *ui.Signal[string]
 }
 
 const likedMusicID = "LM"
 
 func (a *app) openAddToPlaylist(item youtube.MusicItem) {
-	d := &addToPlaylistState{open: ui.NewSignal(true), item: item}
-	a.addToPlaylist = d
+	d := &addToPlaylistState{
+		open: ui.NewSignal(true), item: item, playlists: ui.NewSignalFunc[[]youtube.MusicItem](nil, nil), rev: ui.NewSignal(0),
+		loading: ui.NewSignal(true), busy: ui.NewSignal(false), err: ui.NewSignal(""),
+	}
 	client := a.client()
 	if known := a.knownPlaylists; known.client == client {
-		d.playlists = known.items
+		d.playlists.Set(known.items)
 	}
+	a.addToPlaylist.Set(d)
 	startTask(a, &d.load, writeTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
 		return client.StreamLibrary(ctx, nil)
 	}, func(library *youtube.BrowseResult, err error) {
-		defer a.touch(a.t.dialogs)
+		d.loading.Set(false)
 		if err != nil {
-			if len(d.playlists) == 0 {
-				d.err = err.Error()
+			if len(d.playlists.Peek()) == 0 {
+				d.err.Set(err.Error())
 			}
 			return
 		}
-		d.playlists = libraryPlaylists(library)
-		d.rev++
-		a.knownPlaylists = knownPlaylists{client: client, items: d.playlists}
+		playlists := libraryPlaylists(library)
+		d.playlists.Set(playlists)
+		d.rev.Set(d.rev.Peek() + 1)
+		a.knownPlaylists = knownPlaylists{client: client, items: playlists}
 	})
 }
 
@@ -291,9 +291,9 @@ type knownPlaylists struct {
 }
 
 func (a *app) dismissAddToPlaylist() {
-	if d := a.addToPlaylist; d != nil {
+	if d := a.addToPlaylist.Peek(); d != nil {
 		d.load.stop()
-		a.addToPlaylist = nil
+		a.addToPlaylist.Set(nil)
 	}
 }
 
@@ -342,23 +342,24 @@ func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
 }
 
 func (a *app) choosePlaylist(playlist youtube.MusicItem) {
-	d := a.addToPlaylist
+	d := a.addToPlaylist.Peek()
 	target := playlist.Target()
-	if d == nil || d.busy || d.item.VideoID == "" || target.ID == "" {
+	if d == nil || d.busy.Peek() || d.item.VideoID == "" || target.ID == "" {
 		return
 	}
 	client, item := a.client(), d.item
-	d.busy, d.err = true, ""
+	d.busy.Set(true)
+	d.err.Set("")
 	spawn(a, func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 		defer cancel()
 		return client.AddToPlaylist(ctx, target.ID, item.VideoID)
 	}, func(err error) {
-		d.busy = false
+		d.busy.Set(false)
 		if a.client() != client {
 			return
 		}
-		open := a.addToPlaylist == d
+		open := a.addToPlaylist.Peek() == d
 		switch {
 		case errors.Is(err, youtube.ErrAlreadyInPlaylist):
 			if open {
@@ -366,7 +367,7 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 			}
 			a.say("“" + item.Title + "” is already in “" + playlist.Title + "”")
 		case err != nil && open:
-			d.err = err.Error()
+			d.err.Set(err.Error())
 		case err != nil:
 			a.say("Could not add “" + item.Title + "” to “" + playlist.Title + "”: " + firstLine(err.Error()))
 		default:
@@ -383,14 +384,13 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 }
 
 func (a *app) addToPlaylistDialog() {
-	d := a.addToPlaylist
+	d := a.addToPlaylist.Peek()
 	if d == nil {
 		return
 	}
 	ui.Watch(d.open.Get, func(v, _ bool) {
-		if !v && a.addToPlaylist == d {
+		if !v && a.addToPlaylist.Peek() == d {
 			a.dismissAddToPlaylist()
-			a.sync()
 		}
 	})
 	sc := m3.Live()
@@ -400,8 +400,7 @@ func (a *app) addToPlaylistDialog() {
 			m3.Text(m3.BodyMedium, title).Style(s.TextColor(sc.OnSurfaceVariant), s.SingleLine(true))
 		}
 		region(a, "the add to playlist dialog's state", func() dialogKey {
-			a.t.dialogs.Get()
-			return dialogKey{busy: d.busy, err: d.err, playlists: len(d.playlists), rev: d.rev, loading: d.load.busy()}
+			return dialogKey{busy: d.busy.Get(), err: d.err.Get(), playlists: len(d.playlists.Get()), rev: d.rev.Get(), loading: d.loading.Get()}
 		}, func(k dialogKey) {
 			switch {
 			case k.playlists == 0 && k.loading:
@@ -411,7 +410,7 @@ func (a *app) addToPlaylistDialog() {
 			case k.playlists == 0:
 				m3.Text(m3.BodyMedium, "You have no playlists yet.").Style(s.TextColor(sc.OnSurfaceVariant))
 			default:
-				playlists := d.playlists
+				playlists := d.playlists.Peek()
 				ui.List(playlists, func(p youtube.MusicItem) string { return itemKey("add-to", p) }, func(p youtube.MusicItem, _ ui.ListRow) {
 					a.playlistChoice(p)
 				}).Style(s.Height(min(float32(len(playlists))*playlistChoiceHeight, 280)))
