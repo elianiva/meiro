@@ -390,11 +390,11 @@ func (a *app) nowPlayingTabs(compact bool) {
 	group := ui.TabsBase(selected)
 	tabs := group.List.Key("np-tabs")
 	if compact {
-		tabs.Style(s.Padding(4, 8, 0))
+		tabs.Style(s.Margin(4, 8, 0))
 	} else {
-		tabs.Style(s.Padding(4, 12, 8))
+		tabs.Style(s.Margin(4, 12, 8))
 	}
-	tabs.Style(s.Gap(4)).Children(func() {
+	tabs.Style(s.Radius(m3.Full), s.Background(sc.SurfaceContainer), s.Overflow(s.Clip)).Children(func() {
 		for i, t := range panelTabs {
 			isLyrics := t.tab == tabLyrics
 			label := derive(func() string {
