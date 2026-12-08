@@ -456,3 +456,65 @@ func TestColourSourceSwitchesBetweenFixedArtworkAndMatugen(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemModeFollowsTheSystemAppearance(t *testing.T) {
+	a := newTestApp(t)
+	a.settings.Seed, a.settings.Mode = "#6750a4", "system"
+	var shown m3.Scheme
+	tt := ui.NewTesterWith(func() {
+		a.openTheme(ui.Current(), true)
+		ui.Box().Style(style.Width(10), style.Height(10), style.Background(func() style.Color { shown = a.scheme(); return shown.Surface }))
+	}, 100, 100, ui.TesterOptions{})
+	t.Cleanup(func() {
+		if u := tt.Untracked(); len(u) > 0 {
+			t.Errorf("signals read outside a binding: %v", u)
+		}
+	})
+	tt.Frame()
+	tt.Advance(time.Second)
+	light, dark := m3.New(a.settings.Theme(uiFont), false).Scheme, m3.New(a.settings.Theme(uiFont), true).Scheme
+	if shown.Surface != light.Surface {
+		t.Fatalf("surface = %v in the light appearance, want %v", shown.Surface, light.Surface)
+	}
+
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	if mid := shown.Surface; mid == light.Surface || mid == dark.Surface {
+		t.Errorf("surface = %v a moment after the system went dark: it did not glide between %v and %v", mid, light.Surface, dark.Surface)
+	}
+	tt.Advance(time.Second)
+	if shown.Surface != dark.Surface || shown.Primary != dark.Primary {
+		t.Errorf("surface %v, primary %v after the system went dark, want %v and %v", shown.Surface, shown.Primary, dark.Surface, dark.Primary)
+	}
+
+	tt.SetDark(false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if shown.Surface != light.Surface {
+		t.Errorf("surface = %v after the system went light again, want %v", shown.Surface, light.Surface)
+	}
+
+	a.settings.Mode = "dark"
+	a.touch(a.t.settings)
+	tt.SetDark(false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if shown.Surface != dark.Surface {
+		t.Errorf("surface = %v in the dark mode, want %v", shown.Surface, dark.Surface)
+	}
+	a.settings.Mode = "system"
+	a.touch(a.t.settings)
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if shown.Surface != dark.Surface {
+		t.Errorf("surface = %v back in system mode with a dark system, want %v", shown.Surface, dark.Surface)
+	}
+	tt.SetDark(false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if shown.Surface != light.Surface {
+		t.Errorf("surface = %v back in system mode with a light system, want %v", shown.Surface, light.Surface)
+	}
+}

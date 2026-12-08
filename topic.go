@@ -196,6 +196,18 @@ func (a *app) shownTheme(c *ui.Context) func() *m3.Theme {
 	return a.th.Get
 }
 
+// systemDark reports whether the system shows dark apps in the window c, and
+// follows it. The window's theme is the app's own (openTheme), so its Dark
+// is the app's, not the system's: the pair of themes the window follows the
+// appearance with says which the system picked.
+func (a *app) systemDark(c *ui.Context) bool {
+	cur := c.Theme()
+	if pair := a.theme.windows[c]; pair != nil {
+		return cur == pair[1]
+	}
+	return cur.Dark
+}
+
 // openTheme makes the theme memo of the app, if the view has none, and
 // gives it, with its glide, to the window. Every window's view starts with it.
 func (a *app) openTheme(c *ui.Context, fresh bool) {
@@ -203,7 +215,7 @@ func (a *app) openTheme(c *ui.Context, fresh bool) {
 		a.th = ui.NewMemo(func() *m3.Theme {
 			a.t.settings.Get()
 			a.t.theme.Get()
-			return a.buildTheme(c.Theme().Dark)
+			return a.buildTheme(a.systemDark(c))
 		})
 	}
 	shown := a.glide()
@@ -211,9 +223,27 @@ func (a *app) openTheme(c *ui.Context, fresh bool) {
 		a.theme.glides = map[*ui.Context]func() *m3.Theme{}
 	}
 	a.theme.glides[c] = shown
-	ui.OnCleanup(func() { delete(a.theme.glides, c) })
+	if a.theme.windows == nil {
+		a.theme.windows = map[*ui.Context]*[2]*ui.Theme{}
+	}
+	ui.OnCleanup(func() { delete(a.theme.glides, c); delete(a.theme.windows, c) })
 	m3.ProvideLive(shown)
-	ui.Watch(shown, func(th, _ *m3.Theme) { c.SetTheme(th.UI(c.Theme())) })
+	// The window follows the system's light or dark appearance (SetThemes,
+	// not SetTheme, which would pin it) with the shown theme as both of the
+	// pair. The two are separate copies so systemDark can tell which one the
+	// system picked.
+	ui.Watch(shown, func(th, _ *m3.Theme) {
+		u := th.UI(c.Theme())
+		light, dark := *u, *u
+		if th.Config.Mode == m3.System {
+			// What a Tester picks by (a window asks the system), and
+			// the same as the theme's own Dark.
+			light.Dark, dark.Dark = false, true
+		}
+		pair := &[2]*ui.Theme{&light, &dark}
+		a.theme.windows[c] = pair
+		c.SetThemes(pair[0], pair[1])
+	})
 	// The dynamic colour follows the artwork of what plays.
 	ui.Watch(func() uint64 { a.current.Get(); return a.t.art.Get() + a.t.settings.Get() }, func(_, _ uint64) {
 		if a.followArtwork() {

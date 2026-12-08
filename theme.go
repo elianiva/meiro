@@ -22,6 +22,9 @@ type themeState struct {
 	buttonsDark, buttonsSet bool
 	// glides is the theme each window shows: the target, glided to.
 	glides map[*ui.Context]func() *m3.Theme
+	// windows is the light and dark ui theme each window follows the system
+	// appearance with (openTheme).
+	windows map[*ui.Context]*[2]*ui.Theme
 }
 
 // themeGlide is how long the colors take to go from one theme to the next.
