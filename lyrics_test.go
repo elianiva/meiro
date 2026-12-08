@@ -233,6 +233,15 @@ func TestTheMiniPlayerFollowsTheLyricsWhileNowPlayingShowsThemToo(t *testing.T) 
 		if got := sung.Y + sung.H/2; got < middle-32 || got > middle+32 {
 			t.Fatalf("at %vs the mini player shows %q at %.0f, not in the middle of its lyrics at %.0f", at, line, got, middle)
 		}
+		sung, ok = main.Find(line)
+		modes, okModes = main.Find("Synced lyrics")
+		if !ok || !okModes {
+			t.Fatalf("at %vs Now Playing lost %q or its switch: %q", at, line, main.Texts())
+		}
+		middle = (modes.Y + modes.H + 900 - pageGutter) / 2
+		if got := sung.Y + sung.H/2; got < middle-32 || got > middle+32 {
+			t.Fatalf("at %vs Now Playing shows %q at %.0f, not in the middle of its lyrics at %.0f", at, line, got, middle)
+		}
 	}
 }
 
