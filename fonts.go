@@ -20,4 +20,5 @@ func init() {
 		return
 	}
 	uiFont = fontFamily
+	releaseEmbedded(googleSans)
 }

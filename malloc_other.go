@@ -3,3 +3,5 @@
 package main
 
 func mmapLargeAllocations() {}
+
+func releaseEmbedded([]byte) {}
