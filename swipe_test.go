@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -186,5 +187,70 @@ func TestAMenuNearTheEdgeEndsWhereItsButtonEnds(t *testing.T) {
 	// The items are 8 inside the panel, 232 wide.
 	if got, want := item.X+item.W+8, button.X+button.W; got != want {
 		t.Errorf("the menu ends at %v, its button at %v", got, want)
+	}
+}
+
+func TestALetGoSwipeCarriesThePointersSpeedIntoTheSpringBack(t *testing.T) {
+	for _, fast := range []bool{true, false} {
+		letGoSwipe(t, fast)
+	}
+}
+
+// letGoSwipe lets go of a short swipe, fast (the pointer still moving) or
+// after it has rested a while, and checks the spring back.
+func letGoSwipe(t *testing.T, fast bool) {
+	t.Helper()
+	a, _ := playbackApp(t)
+	playing := tracks("a")
+	a.play(playing[0], playing)
+	tt := open(t, a, "/playlist/VLPL_metadata")
+	row := hoverRow(t, tt, "Linked Track")
+	a.swipeMods = 0
+	// How far the row has slid: the width of the strip it uncovers.
+	fill := a.scheme().SecondaryContainer
+	slid := func() float32 {
+		img := tt.Image()
+		y := int(row.Y+row.H/2) - 12 // above the glyph
+		first, last := -1, -1
+		for px := int(row.X); px < int(row.X+row.W)/2; px++ {
+			c := img.RGBAAt(px, y)
+			if max(int(c.R)-int(fill.R), int(fill.R)-int(c.R)) <= 2 && max(int(c.B)-int(fill.B), int(fill.B)-int(c.B)) <= 2 {
+				if first < 0 {
+					first = px
+				}
+				last = px
+			}
+		}
+		if first < 0 {
+			return 0
+		}
+		return float32(last - first + 1)
+	}
+	x, y := row.X+row.W/2, row.Y+row.H/2
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	for _, step := range []float32{20, 40, 60, 80} {
+		tt.MoveTo(ui.Point{X: x + step, Y: y})
+	}
+	if !fast {
+		tt.Advance(300 * time.Millisecond)
+	}
+	tt.Release(ui.Point{X: x + 80, Y: y})
+	released, furthest := slid(), float32(0)
+	for range 30 {
+		furthest = max(furthest, slid())
+		tt.Frame()
+	}
+	tt.Advance(2 * time.Second)
+	if released < 80 {
+		t.Fatalf("the row had slid %v at release, want a swipe of about 80 and its strip's padding", released)
+	}
+	if fast && furthest <= released+1 {
+		t.Errorf("the row only went back from %v (furthest %v): a fast release keeps going the way the pointer went", released, furthest)
+	}
+	if !fast && furthest > released+1 {
+		t.Errorf("a release at rest still moved on, from %v to %v", released, furthest)
+	}
+	if got := slid(); got > 0 {
+		t.Errorf("the row rests %v from its place", got)
 	}
 }
