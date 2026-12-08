@@ -334,6 +334,7 @@ func TestSearchFlow(t *testing.T) {
 	if err := tt.Click("Yorushika songs"); err != nil {
 		t.Fatal(err)
 	}
+	answerSearch(t, a, tt)
 	if !tt.HasText("Search Result Song") || searches.Load() != 1 {
 		t.Fatalf("choosing a suggestion did not show results: %q", tt.Texts())
 	}
@@ -659,7 +660,11 @@ func TestSearchLoadsTheNextPageItself(t *testing.T) {
 	a.router.Push("/explore")
 	tt.Frame()
 	a.router.Push("/search")
-	tt.Frame()
+	// The page checks whether the results fit once the list was laid out
+	// with them, a few frames on.
+	for range 5 {
+		tt.Frame()
+	}
 	if searchesMore.Load() == 0 {
 		t.Fatal("the search did not ask for the page after its results")
 	}

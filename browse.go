@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"math"
 	"reflect"
 	"slices"
@@ -145,13 +144,27 @@ func (a *app) pageList() {
 		// for the next page start a check instead. It waits a turn of the
 		// window, so it reads the layout of the rows that landed: until then
 		// the list has not been laid out with them and still says that they fit.
-		landed := ui.NewSignal(0)
+		// The check runs on the frame clock, two frames on: a frame loop runs
+		// before its frame lays out, so the second one reads the layout of a
+		// frame that had the rows. A goroutine's answer could come before it.
+		settled := ui.NewSignal(0)
+		waited := 0
+		settle := ui.OnFrame(func(ui.Frame) bool {
+			if waited++; waited < 2 {
+				return true
+			}
+			waited = 0
+			settled.Set(settled.Peek() + 1)
+			return false
+		})
 		type landing struct {
 			rows int
 			more string
 		}
-		ui.Watch(func() landing { return landing{len(rows.Get()), a.search.more} }, func(_, _ landing) { landed.Set(landed.Peek() + 1) })
-		settled := ui.NewAsync(landed.Get, func(_ context.Context, n int) (int, error) { return n, nil })
+		ui.Watch(func() landing { return landing{len(rows.Get()), a.search.more} }, func(_, _ landing) {
+			waited = 0
+			settle.Start()
+		})
 		type fit struct {
 			fits    bool
 			settled int

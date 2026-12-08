@@ -492,7 +492,7 @@ func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
 			t.Fatalf("Escape left the panel open %v, the field %q, focused %v", a.search.suggestOpen.Peek(), a.search.query.Peek(), tt.Focused(searchPlaceholder))
 		}
 		pressKeys(tt, ui.KeyDown, ui.KeyEnter)
-		tt.Frame()
+		answerSearch(t, a, tt)
 		wantSearched(t, a, "yor")
 	})
 	t.Run("typing forgets the highlight", func(t *testing.T) {
