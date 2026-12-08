@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image/color"
 	"testing"
 	"time"
 
@@ -74,5 +75,47 @@ func TestThemeChangeKeepsFocusTextAndScrollAndGlides(t *testing.T) {
 	}
 	if got := a.page.Peek().scroll.Y(); got != scroll {
 		t.Fatalf("the settings page scroll moved from %v to %v", scroll, got)
+	}
+}
+
+// A highlighted suggestion with the pointer over it shows the focus layer
+// (10%), not the hover layer (8%), as before MyGo 1.0.
+func TestFocusLayerBeatsHover(t *testing.T) {
+	a := newTestApp(t)
+	a.router.Push("/home")
+	tt := newTester(t, a.view, 1000, 700)
+	tt.Frame()
+	if err := tt.Focus(searchPlaceholder); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("daft")
+	answerSuggestions(t, a, tt)
+	queries := a.search.suggestions.Queries
+	if len(queries) < 2 {
+		t.Fatalf("want two suggestions, have %v", queries)
+	}
+	tt.Key(0, ui.KeyDown)
+	afterAnimations(tt)
+	pixel := func(label string, hover bool) color.RGBA {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no %q: %q", label, tt.Texts())
+		}
+		if hover {
+			tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+		} else {
+			tt.MoveTo(ui.Point{X: 990, Y: 690})
+		}
+		afterAnimations(tt)
+		return tt.Image().RGBAAt(int(r.X)+6, int(r.Y+r.H/2))
+	}
+	focus := pixel(queries[0], false)
+	both := pixel(queries[0], true)
+	hover := pixel(queries[1], true)
+	if focus == hover {
+		t.Fatalf("the focus layer %v and the hover layer %v look alike", focus, hover)
+	}
+	if both != focus {
+		t.Errorf("a highlighted row under the pointer shows %v, want the focus layer %v (hover is %v)", both, focus, hover)
 	}
 }

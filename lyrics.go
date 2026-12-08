@@ -417,7 +417,8 @@ func (a *app) lyricLine(line lyrics.Line, i int, now *ui.Memo[int]) ui.Element {
 			c := lit()
 			return s.Of(s.Background(m3.StateFill(s.Transparent, c, false, false, row.FocusVisible())),
 				s.Hover(s.Background(m3.StateFill(s.Transparent, c, true, false, false))),
-				s.Pressed(s.Background(m3.StateFill(s.Transparent, c, false, true, false))))
+				s.Pressed(s.Background(m3.StateFill(s.Transparent, c, false, true, false))),
+				s.FocusVisible(s.Background(m3.StateFill(s.Transparent, c, false, false, true))))
 		}),
 		ui.LiveOpacity(opacity), s.Origin(0, 0.5), ui.LivePose(ui.AnimatedPose{Scale: size})).Label(text)
 	row.Children(func() {

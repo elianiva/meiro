@@ -356,7 +356,16 @@ func (a *app) suggestionRow(query string, slot, total int, choose func()) ui.Ele
 			return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, highlighted() || row.FocusVisible())
 		}),
 		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
-		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
+		s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress))),
+		// The row the arrow keys are on keeps the focus layer under the pointer.
+		s.Dynamic(func() s.Attr {
+			if !highlighted() {
+				return s.Attr{}
+			}
+			focus := s.Palette.Text.Alpha(m3.StateFocus)
+			return s.Of(s.Hover(s.Background(focus)), s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress))))
+		})).
 		Label(query).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).OnClick(choose)
 	row.Children(func() {
 		ui.Icon(m3.IconSearch).Style(s.FontSize(20), s.TextColor(sc.OnSurfaceVariant))
@@ -375,7 +384,16 @@ func (a *app) suggestionItem(item youtube.MusicItem, position, slot, total int, 
 			return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, highlighted() || row.FocusVisible())
 		}),
 		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
-		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
+		s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress))),
+		// The row the arrow keys are on keeps the focus layer under the pointer.
+		s.Dynamic(func() s.Attr {
+			if !highlighted() {
+				return s.Attr{}
+			}
+			focus := s.Palette.Text.Alpha(m3.StateFocus)
+			return s.Of(s.Hover(s.Background(focus)), s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress))))
+		})).
 		Label(item.Title).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).OnClick(choose)
 	row.OnPointer(a.menuPointer(row, key))
 	a.menuShortcut(row, key)
