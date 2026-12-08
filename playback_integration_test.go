@@ -485,7 +485,7 @@ func TestLoudnessSurvivesTheStreamResolving(t *testing.T) {
 	}
 }
 
-func TestLoudnessIsAppliedBeforeTheAudioStarts(t *testing.T) {
+func TestLoudnessIsFetchedWhileTheStreamResolves(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.settings.NormalizeLoudness = true
 	a.volume = 50
@@ -494,21 +494,23 @@ func TestLoudnessIsAppliedBeforeTheAudioStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session.Set(&session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: playbackRoundTrip(func(*http.Request) (*http.Response, error) {
+	resolving := make(chan struct{})
+	a.account.session.Set(&session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: playbackRoundTrip(func(req *http.Request) (*http.Response, error) {
+		select {
+		case <-resolving:
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
 		body := `{"playerConfig":{"audioConfig":{"loudnessDb":6}}}`
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}})})
-	atResolve := -1.0
 	urls := a.streams
 	a.streams = audio.NewURLs(func(ctx context.Context, videoID string) (string, time.Duration, error) {
-		atResolve = a.player.Volume()
+		close(resolving)
 		return urls.Get(ctx, videoID)
 	})
 	a.play(tracks("song")[0], tracks("song"))
 	want := playbackVolume(50, 6, true, false)
-	if math.Abs(atResolve-want) > 1e-9 {
-		t.Fatalf("the player held volume %v when the stream was asked for, want %v", atResolve, want)
-	}
 	if !a.loudnessOK.Peek() || math.Abs(a.player.Volume()-want) > 1e-9 {
 		t.Fatalf("after playing: loudness known=%t, volume %v, want %v", a.loudnessOK.Peek(), a.player.Volume(), want)
 	}

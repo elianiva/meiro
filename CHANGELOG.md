@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Songs start up to 2 seconds sooner with loudness normalization.** Meiro looks up a song's loudness while it finds the audio, instead of before.
+
 ## [0.9.0] - 2026-12-08
 
 ### Changed

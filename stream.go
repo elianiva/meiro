@@ -91,28 +91,34 @@ func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed
 	log.Printf("playback: resolving video_id=%s", item.VideoID)
 	startTask(a, &a.stream, audio.ResolveTimeout, func(ctx context.Context) (resolvedAudio, error) {
 		a.player.Stop()
+		loudness := make(chan youtube.Loudness, 1)
+		if loudnessClient != nil {
+			wait, cancel := context.WithTimeout(ctx, loudnessWait)
+			defer cancel()
+			go func() {
+				defer close(loudness)
+				value, err := loudnessClient.Loudness(wait, item.VideoID)
+				if err != nil {
+					log.Printf("playback: loudness unavailable video_id=%s: %v", item.VideoID, err)
+					return
+				}
+				loudness <- value
+			}()
+		} else {
+			close(loudness)
+		}
 		if err := a.player.SetSpeed(ctx, speed); err != nil {
 			return resolvedAudio{}, err
 		}
-		var fresh youtube.Loudness
-		var freshOK bool
-		if loudnessClient != nil {
-			wait, cancel := context.WithTimeout(ctx, loudnessWait)
-			value, err := loudnessClient.Loudness(wait, item.VideoID)
-			cancel()
-			if err != nil {
-				log.Printf("playback: loudness unavailable video_id=%s: %v", item.VideoID, err)
-			} else {
-				known, knownOK = value, true
-				fresh, freshOK = value, true
-			}
-		}
-		a.player.SetVolume(playbackVolume(volume, known.LoudnessDB, knownOK && normalize, logarithmic))
 		found, err := findAudio(ctx, streams, item, local, cache)
-		found.loudness, found.loudnessOK = fresh, freshOK
 		if err != nil || ctx.Err() != nil {
 			return found, err
 		}
+		if value, ok := <-loudness; ok {
+			known, knownOK = value, true
+			found.loudness, found.loudnessOK = value, true
+		}
+		a.player.SetVolume(playbackVolume(volume, known.LoudnessDB, knownOK && normalize, logarithmic))
 		if accountProgress && item.IsEpisode() {
 			startAt = max(startAt, episodeProgressPosition(item, found.total))
 		}
