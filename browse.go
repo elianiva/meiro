@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"math"
 	"reflect"
 	"slices"
@@ -139,8 +140,28 @@ func (a *app) pageList() {
 			}
 		}
 		list.NearEnd(searchPrefetchRows).EndReached(func(int) { more() })
-		ui.Watch(func() bool { return p.scroll.MaxY() <= 0 && len(rows.Get()) > 0 }, func(fits, _ bool) {
-			if fits && !p.feed.loading {
+		// Rows landing over the loading row still fit, so "fits" alone does not
+		// change and would never ask for the next page. The rows and the token
+		// for the next page start a check instead. It waits a turn of the
+		// window, so it reads the layout of the rows that landed: until then
+		// the list has not been laid out with them and still says that they fit.
+		landed := ui.NewSignal(0)
+		type landing struct {
+			rows int
+			more string
+		}
+		ui.Watch(func() landing { return landing{len(rows.Get()), a.search.more} }, func(_, _ landing) { landed.Set(landed.Peek() + 1) })
+		settled := ui.NewAsync(landed.Get, func(_ context.Context, n int) (int, error) { return n, nil })
+		type fit struct {
+			fits    bool
+			settled int
+		}
+		ui.Watch(func() fit {
+			n := len(rows.Get())
+			_, last := list.Visible()
+			return fit{p.scroll.MaxY() <= 0 && n > 0 && last >= n-1, settled.Get()}
+		}, func(f, _ fit) {
+			if f.fits && !p.feed.loading {
 				more()
 			}
 		})

@@ -674,12 +674,11 @@ func TestSearchLoadsTheNextPageItself(t *testing.T) {
 	}
 }
 
-// The results land on another goroutine while the window keeps drawing, as
-// in the app: all of them fit in view, and the next page is asked for
-// without any scrolling or revisiting.
+// The results land while the window keeps drawing, as in the app (the search
+// answers on its own goroutine). All of them fit in view, and the next page
+// is asked for without any scrolling or revisiting.
 func TestSearchLoadsTheNextPageWhenResultsLandLater(t *testing.T) {
 	a := newTestApp(t)
-	a.run = func(work func()) { go work() }
 	a.router.Push("/search")
 	a.runSearch("yor", "")
 	searchesMore.Store(0)
