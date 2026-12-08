@@ -676,7 +676,7 @@ func (a *app) queueList(compact bool) {
 			return index, row
 		}
 		a.songRow(q.at(index), q.items(), o)
-	}).Select(cursor).SelectMany(np.queueSelection).SelectionColor(s.Transparent).MenuKeepsSelection().
+	}).Select(cursor).SelectMany(np.queueSelection).SelectionColor(s.Palette.Accent).MenuKeepsSelection().
 		RowLabel(func(it queueRef) string {
 			row, _ := rowOf(it.key)
 			if q.isDivider(row) {

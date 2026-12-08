@@ -16,12 +16,15 @@ type itemMenu struct {
 	atPointer *ui.Signal[bool]
 	x, y      *ui.Signal[float32]
 	copying   *ui.Signal[bool]
+	// entered is whether the pointer has gone onto an entry of the menu since
+	// it opened: the row it opened from stops holding its hover then.
+	entered *ui.Signal[bool]
 }
 
 func newItemMenu() itemMenu {
 	return itemMenu{
 		open: ui.NewSignal(false), key: ui.NewSignal(""), atPointer: ui.NewSignal(false),
-		x: ui.NewSignal(float32(0)), y: ui.NewSignal(float32(0)), copying: ui.NewSignal(false),
+		x: ui.NewSignal(float32(0)), y: ui.NewSignal(float32(0)), copying: ui.NewSignal(false), entered: ui.NewSignal(false),
 	}
 }
 
@@ -32,6 +35,7 @@ func (m *itemMenu) show(key string, atPointer bool, x, y float32) {
 	m.key.Set(key)
 	m.atPointer.Set(atPointer)
 	m.copying.Set(false)
+	m.entered.Set(false)
 	if atPointer {
 		m.x.Set(x)
 		m.y.Set(y)
@@ -89,6 +93,11 @@ func (a *app) menuSignal() *ui.Signal[bool] {
 
 // menuEntry is a menu item that runs fn, then the menu closes.
 func (a *app) menuEntry(item ui.Element, fn func()) {
+	item.OnHover(func(in bool) {
+		if in {
+			a.menu.entered.Set(true)
+		}
+	})
 	item.OnClick(a.on(func() {
 		fn()
 		a.menu.close()

@@ -150,6 +150,13 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		heldHover.Set(open && pointerIn.Peek())
 		heldButton.Set(open && buttonIn.Peek())
 	})
+	// The pointer going onto the menu ends the hold: the row is hovered no more.
+	ui.Watch(a.menu.entered.Get, func(in, _ bool) {
+		if in && menuOpened.Peek() {
+			heldHover.Set(false)
+			heldButton.Set(false)
+		}
+	})
 	hov := func() bool { return pointerIn.Get() || heldHover.Get() && menuOpened.Get() }
 
 	radius := c.Theme().Radius
@@ -210,8 +217,13 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 	row.Style(s.Height(height), s.Shrink(0), s.Padding(padding, 8), s.Gap(rowEdgeGap), s.Align(s.Center), s.Radius(radius), s.Overflow(s.Clip),
 		s.Background(func() s.Color {
 			container := s.Transparent
-			if playing.Get() {
+			switch {
+			case playing.Get():
 				container = sc.SecondaryContainer()
+			case o.list == queueList && hov() && !selected():
+				// The list of the queue gave a hovered row its own hover fill
+				// under this layer.
+				container = m3.Layer(sc.SurfaceContainerHigh(), sc.OnSurface(), m3.StateHover)
 			}
 			return m3.StateFill(container, sc.OnSurface(), hov() && !playing.Get(), pressed.Get(), false)
 		}))
