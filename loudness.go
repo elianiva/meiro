@@ -12,21 +12,22 @@ import (
 const loudnessTimeout = 15 * time.Second
 
 func (a *app) applyLoudness() {
-	value, ok := a.loudnessMap.Get(a.current.VideoID)
-	a.loudness, a.loudnessOK = value.LoudnessDB, ok
-	a.player.SetVolume(playbackVolume(a.volume, a.loudness, a.loudnessOK && a.settings.NormalizeLoudness, a.settings.LogVolume))
+	value, ok := a.loudnessMap.Get(a.current.Peek().VideoID)
+	a.loudness = value.LoudnessDB
+	a.loudnessOK.Set(ok)
+	a.player.SetVolume(playbackVolume(a.volume, a.loudness, a.loudnessOK.Peek() && a.settings.NormalizeLoudness, a.settings.LogVolume))
 }
 
 const loudnessWait = 2 * time.Second
 
 func (a *app) loudnessClient(videoID string) *youtube.Client {
-	if a.account.session == nil || !a.settings.NormalizeLoudness {
+	if a.account.session.Peek() == nil || !a.settings.NormalizeLoudness {
 		return nil
 	}
 	if _, ok := a.loudnessMap.Get(videoID); ok {
 		return nil
 	}
-	return a.account.session.client
+	return a.account.session.Peek().client
 }
 
 func (a *app) fetchLoudness(item youtube.MusicItem, load *task) {
@@ -42,7 +43,7 @@ func (a *app) fetchLoudness(item youtube.MusicItem, load *task) {
 			return
 		}
 		a.loudnessMap.Put(item.VideoID, value)
-		if a.current.VideoID == item.VideoID {
+		if a.current.Peek().VideoID == item.VideoID {
 			a.applyLoudness()
 			a.syncSystemMedia()
 		}
@@ -73,7 +74,7 @@ func (a *app) setNormalizeLoudness(enabled bool) {
 	a.settings.NormalizeLoudness = enabled
 	a.saveSettings()
 	a.applyLoudness()
-	if enabled && a.current.VideoID != "" {
-		a.fetchLoudness(a.current, &a.loudnessLoad)
+	if enabled && a.current.Peek().VideoID != "" {
+		a.fetchLoudness(a.current.Peek(), &a.loudnessLoad)
 	}
 }

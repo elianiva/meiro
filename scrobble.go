@@ -108,9 +108,9 @@ func (a *app) learnCredits(items ...youtube.MusicItem) {
 		}
 	}
 	if l := a.scrobble.listen; l != nil && !l.Track.Valid() {
-		if item := a.withKnownCredits(a.current); item.Artist != "" {
+		if item := a.withKnownCredits(a.current.Peek()); item.Artist != "" {
 			l.Track = scrobbleTrack(item)
-			a.current.Artist, a.current.Album = item.Artist, item.Album
+			a.editCurrent(func(c *youtube.MusicItem) { c.Artist, c.Album = item.Artist, item.Album })
 		}
 	}
 }
@@ -140,17 +140,17 @@ func (a *app) lookupCredits(item youtube.MusicItem) {
 		}
 		a.scrobble.credits.Put(id, credits.Credits{Artist: found.Artist, Album: found.Album})
 		l := a.scrobble.listen
-		if l == nil || a.current.VideoID != id {
+		if l == nil || a.current.Peek().VideoID != id {
 			return
 		}
-		a.current.Artist, a.current.Album = found.Artist, found.Album
+		a.editCurrent(func(c *youtube.MusicItem) { c.Artist, c.Album = found.Artist, found.Album })
 		l.Track = scrobbleTrack(youtube.MusicItem{Title: item.Title, Artist: found.Artist, Album: found.Album})
 	})
 }
 
 func (a *app) followCurrent() {
-	if a.current.VideoID != "" && a.player.Active() {
-		a.beginListen(a.current, false)
+	if a.current.Peek().VideoID != "" && a.player.Active() {
+		a.beginListen(a.current.Peek(), false)
 	}
 }
 
@@ -166,7 +166,7 @@ func (a *app) observeListen() {
 		l.Break()
 		return
 	}
-	a.observe(s.now(), a.player.Position(), a.total)
+	a.observe(s.now(), a.player.Position(), a.total.Peek())
 }
 
 func (a *app) observe(at time.Time, position, total time.Duration) {
@@ -177,6 +177,7 @@ func (a *app) observe(at time.Time, position, total time.Duration) {
 		a.sendNowPlaying(l.Track)
 	case lastfm.Qualified:
 		s.outbox.Add(l.Scrobble(total))
+		a.touch(a.t.lastfm)
 		a.flushScrobbles()
 	case lastfm.Nothing:
 	}
@@ -205,7 +206,8 @@ func (a *app) sendNowPlaying(track lastfm.Track) {
 func (a *app) scrobbleFailed(err error) {
 	if lastfm.InvalidSession(err) && !a.scrobble.reconnect && a.settings.LastFMUser != "" {
 		a.scrobble.reconnect = true
-		a.notice = "Last.fm needs you to connect again"
+		a.touch(a.t.lastfm)
+		a.say("Last.fm needs you to connect again")
 	}
 }
 
@@ -218,6 +220,7 @@ func (a *app) flushScrobbles() {
 	startTask(a, &s.flush, noTimeout, func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, deliver(ctx, client, key, outbox, now, sleep)
 	}, func(_ struct{}, failure error) {
+		a.touch(a.t.lastfm)
 		if failure != nil {
 			log.Printf("last.fm: scrobbling: %v", failure)
 			a.scrobbleFailed(failure)
@@ -267,6 +270,7 @@ func (a *app) openScrobbler(session secretfile.File, outboxPath string) {
 	s := &a.scrobble
 	s.store = session
 	s.outbox = lastfm.OpenOutbox(outboxPath)
+	a.touch(a.t.lastfm)
 }
 
 func (a *app) openCredits(path string) { a.scrobble.credits = credits.Open(path) }
@@ -283,6 +287,7 @@ func (a *app) loadScrobbleSession() {
 		if err != nil {
 			log.Printf("last.fm: reading the saved session: %v", err)
 			s.reconnect = true
+			a.touch(a.t.lastfm)
 			return
 		}
 		s.session = key

@@ -132,15 +132,15 @@ func (a *app) syncRows() {
 		}
 	}
 	s := a.pageState()
-	if a.page.rowsDirty {
+	if a.page.Peek().rowsDirty {
 		s.shaped = false
 	}
 	key := rowsKey{
-		path: a.path(), detail: a.page.detail,
+		path: a.path(), detail: a.page.Peek().detail,
 		loading: s.loading, partial: s.partial, err: s.err, offline: s.offline, more: s.more, moreErr: s.moreErr,
 		moreBusy: a.pageMore.busy(), similar: len(s.similar), similarShown: s.similarShown,
 		shelves: s.shelfShape(), loose: len(s.items),
-		columns: a.gridColumns(r), aiVersion: a.aiFilter.generation(), excludeAI: a.settings.ExcludeAIGenerated, blocked: a.blockedVersion,
+		columns: a.gridColumns(r), aiVersion: a.aiFilter.generation(), excludeAI: a.settings.ExcludeAIGenerated, blocked: a.blockedVersion.Peek(),
 	}
 	if r.id == routeSearch {
 		key.submitted, key.top = a.search.submitted, a.search.top
@@ -149,8 +149,8 @@ func (a *app) syncRows() {
 		key.filter, key.sort = a.detailFilter, a.detailSort
 		key.restBusy = a.pageSimilar.busy()
 	}
-	if a.page.rows == nil || a.page.rowsDirty || key != a.page.rowsKey {
-		a.page.rowsKey, a.page.rowsDirty = key, false
+	if a.page.Peek().rows == nil || a.page.Peek().rowsDirty || key != a.page.Peek().rowsKey {
+		a.page.Peek().rowsKey, a.page.Peek().rowsDirty = key, false
 		exclude := a.excludesItem
 		switch {
 		case r.keepsBlockedSongs():
@@ -159,7 +159,7 @@ func (a *app) syncRows() {
 			// History is the record of what played, not a recommendation.
 			exclude = nil
 		}
-		a.page.rows, a.page.playable = buildRows(a.page.rows[:0], a.page.playable[:0], r, s, a.page.detail, key.top, key, exclude)
+		a.page.Peek().rows, a.page.Peek().playable = buildRows(a.page.Peek().rows[:0], a.page.Peek().playable[:0], r, s, a.page.Peek().detail, key.top, key, exclude)
 	}
 }
 

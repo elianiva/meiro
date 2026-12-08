@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
@@ -143,7 +144,7 @@ type thumb struct {
 }
 
 type thumbColour struct {
-	colour ui.Color
+	colour s.Color
 	has    bool
 	ready  bool
 }
@@ -645,9 +646,9 @@ func sizeless(url string) string {
 	return url
 }
 
-func (t *Cache) Colour(url string) (colour ui.Color, has, ready bool) {
+func (t *Cache) Colour(url string) (colour s.Color, has, ready bool) {
 	if url == "" {
-		return ui.Color{}, false, true
+		return s.Color{}, false, true
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -657,14 +658,14 @@ func (t *Cache) Colour(url string) (colour ui.Color, has, ready bool) {
 	}
 	fetch, ok := t.colourSourceLocked(base)
 	if !ok {
-		return ui.Color{}, false, false
+		return s.Color{}, false, false
 	}
 	if !t.colouring[base] {
 		t.colouring[base] = true
 		data, _ := t.source(fetch)
 		go t.takeColour(base, fetch, data, t.disk)
 	}
-	return ui.Color{}, false, false
+	return s.Color{}, false, false
 }
 
 func (t *Cache) colourSourceLocked(base string) (string, bool) {
@@ -684,7 +685,7 @@ func (t *Cache) colourSourceLocked(base string) (string, bool) {
 }
 
 func (t *Cache) takeColour(base, fetch string, data []byte, store Store) {
-	var colour ui.Color
+	var colour s.Color
 	var has bool
 	if data == nil && store != nil {
 		data, _ = store.Get(fetch)
@@ -702,7 +703,7 @@ func (t *Cache) takeColour(base, fetch string, data []byte, store Store) {
 	t.notify()
 }
 
-func dominantColour(img image.Image) (ui.Color, bool) {
+func dominantColour(img image.Image) (s.Color, bool) {
 	const bins, grid = 24, 28
 	var weight [bins]float64
 	var sumR, sumG, sumB [bins]float64
@@ -712,7 +713,7 @@ func dominantColour(img image.Image) (ui.Color, bool) {
 			x := b.Min.X + (gx*2+1)*b.Dx()/(grid*2)
 			y := b.Min.Y + (gy*2+1)*b.Dy()/(grid*2)
 			r, g, bl, _ := img.At(x, y).RGBA()
-			colour := ui.RGB(uint8(r>>8), uint8(g>>8), uint8(bl>>8))
+			colour := s.RGB(uint8(r>>8), uint8(g>>8), uint8(bl>>8))
 			hue, chroma := m3.HueOf(colour)
 			light := float64(colour.R)*0.2126 + float64(colour.G)*0.7152 + float64(colour.B)*0.0722
 			if chroma < 0.04 || light < 28 || light > 238 {
@@ -736,9 +737,9 @@ func dominantColour(img image.Image) (ui.Color, bool) {
 		}
 	}
 	if best < 0 || weight[best] == 0 {
-		return ui.Color{}, false
+		return s.Color{}, false
 	}
-	return ui.RGB(uint8(sumR[best]/weight[best]), uint8(sumG[best]/weight[best]), uint8(sumB[best]/weight[best])), true
+	return s.RGB(uint8(sumR[best]/weight[best]), uint8(sumG[best]/weight[best]), uint8(sumB[best]/weight[best])), true
 }
 
 type Stats struct {

@@ -40,6 +40,10 @@ type pageState struct {
 	shaped       bool
 }
 
+// pageData is what one visited page keeps while the page cache holds it:
+// the feed, the rows built from it and where it was scrolled. The scroll
+// state outlives the page's elements: bound to the next elements of the
+// page, it scrolls them to where the last ones were.
 type pageData struct {
 	feed         pageState
 	detail       detail
@@ -50,13 +54,31 @@ type pageData struct {
 	playable     []youtube.MusicItem
 	playlistMore string
 	rowsDirty    bool
-	rowsKey      rowsKey
-	downloads    int
-	historyRev   int
-	historyDay   int
-	list         *ui.ListState
-	scroll       *ui.ScrollState
+	// rev changes when the feed or the rows do; page regions follow it.
+	rev        *ui.Signal[uint64]
+	rowsKey    rowsKey
+	downloads  int
+	historyRev int
+	historyDay int
+	scroll     *ui.ScrollState
 }
+
+func newPageData() *pageData {
+	return &pageData{rowsDirty: true, rev: ui.NewSignal(uint64(0)), scroll: ui.NewScrollState()}
+}
+
+// touch wakes what shows the page: its feed, loading state or error changed.
+func (p *pageData) touch() { p.rev.Set(p.rev.Peek() + 1) }
+
+// changed is touch for a change that also needs the rows built again.
+func (p *pageData) changed() {
+	p.rowsDirty = true
+	p.touch()
+}
+
+// pageRev follows the page shown and its revision, for a binding or a
+// region's key.
+func (a *app) pageRev() uint64 { return a.page.Get().rev.Get() }
 
 func (p *pageData) fresh(now time.Time) bool {
 	return !p.loadedAt.IsZero() && now.Sub(p.loadedAt) < pageCacheTTL && !p.feed.loading && !p.feed.partial && p.feed.err == ""
@@ -69,9 +91,12 @@ type routed struct {
 	id       string
 }
 
+// route is the route of the page the router shows. It reads the router
+// untracked, so it is safe in a view's body and in a handler: a region that
+// follows the page keys on a.loc.
 func (a *app) route() (*route, string) {
-	if location := a.router.Location(); a.routed.route == nil || a.routed.location != location {
-		path := a.router.Path()
+	if location := ui.Untrack(a.router.Location); a.routed.route == nil || a.routed.location != location {
+		path := ui.Untrack(a.router.Path)
 		r, id := matchRoute(path)
 		a.routed = routed{location: location, path: path, route: r, id: id}
 	}
@@ -83,26 +108,32 @@ func (a *app) path() string {
 	return a.routed.path
 }
 
-func (a *app) syncLocation() {
-	if location := a.router.Location(); location != a.location {
+// syncLocation runs a.onNavigate for the location the router is at, and
+// then tells the page region (a.loc). It is the apply of a Watch of the
+// router's location, so a.router.Push from anywhere ends up here.
+func (a *app) syncLocation(location string) {
+	if location != a.location {
 		a.onNavigate()
 		a.location = location
 	}
+	a.touch(a.t.search)
+	a.loc.Set(location)
 }
 
 func (a *app) onNavigate() {
 	if a.location != "" {
-		a.pages.Put(a.location, a.page)
+		a.pages.Put(a.location, a.page.Peek())
 	}
 	a.detailFilter, a.detailSearchOpen, a.detailSearchHadFocus, a.detailSort, a.detailSortOpen = "", false, false, playlistSort{}, false
-	a.detailCompact = false
+	a.detailCompact.Set(false)
 	a.closeSettingsSearch()
 	a.pageLoad.stop()
 	a.pageMore.stop()
-	a.nowPlaying.open, a.nowPlaying.closing = false, false
+	a.nowPlaying.open.Set(false)
+	a.nowPlaying.closing.Set(false)
 	a.nowPlaying.navigateToSet = false
 	a.pull = pullState{}
-	location := a.router.Location()
+	location := ui.Untrack(a.router.Location)
 	r, id := a.route()
 	if r.open != nil {
 		r.open(a)
@@ -114,15 +145,13 @@ func (a *app) onNavigate() {
 		}
 	}
 	if page, ok := a.pages.Get(location); ok && (r.id == routeSearch || r.load == nil || page.fresh(time.Now())) {
-		a.page, a.list = page, page.list
+		a.page.Set(page)
 		return
 	}
-	a.list = &ui.ListState{}
-	a.list.ScrollTo(0, ui.Start)
-	a.page = &pageData{rowsDirty: true, list: a.list, scroll: &ui.ScrollState{}}
+	a.page.Set(newPageData())
 	a.pages.Delete(location)
 	if r.isDetail() {
-		a.page.detail, _ = a.details.Get(a.path())
+		a.page.Peek().detail, _ = a.details.Get(a.path())
 	}
 	if r.load != nil && (r.needsAccount == nil || a.signedIn()) {
 		a.loadPage(r, id)
@@ -136,7 +165,7 @@ func (a *app) openTarget(target youtube.Target, heading detail) {
 	}
 	a.details.Put(path, heading)
 	a.router.Push(path)
-	if a.nowPlaying.miniOpen {
+	if a.nowPlaying.miniOpen.Peek() {
 		a.setMiniShown(false)
 		a.desktop.closeMini()
 		a.desktop.bringToFront()
@@ -146,9 +175,9 @@ func (a *app) openTarget(target youtube.Target, heading detail) {
 func (a *app) loadPage(r *route, id string) {
 	client := a.client()
 	path := a.path()
-	p := a.page
+	p := a.page.Peek()
 	p.feed.loading, p.feed.err, p.feed.offline = true, "", false
-	p.rowsDirty = true
+	p.changed()
 	a.pageMore.stop()
 	startProgress(a, &a.pageLoad, noTimeout, func(ctx context.Context, progress func(func())) (*youtube.BrowseResult, error) {
 		return r.load(ctx, client, id, func(partial *youtube.BrowseResult) {
@@ -159,6 +188,7 @@ func (a *app) loadPage(r *route, id string) {
 			})
 		})
 	}, func(result *youtube.BrowseResult, err error) {
+		defer p.touch()
 		feed := &p.feed
 		if err != nil && feed.partial && result != nil {
 			log.Printf("loading the rest of %s: %v", path, err)
@@ -174,7 +204,7 @@ func (a *app) loadPage(r *route, id string) {
 			p.rowsDirty = true
 			feed.loading, feed.partial = false, false
 			feed.err, feed.offline = failure(err)
-			if cur := a.account.session; errors.Is(err, youtube.ErrUnauthorized) && cur != nil && cur.client == client {
+			if cur := a.account.session.Peek(); errors.Is(err, youtube.ErrUnauthorized) && cur != nil && cur.client == client {
 				a.checkSession()
 			}
 			return
@@ -204,7 +234,7 @@ func (a *app) loadPlaylistRest(p *pageData, r *route, id string, client *youtube
 		more.sections, more.next = rest.sections, rest.next
 		return more, err
 	}, func(more moreItems, err error) {
-		p.rowsDirty = true
+		defer p.changed()
 		if err != nil {
 			log.Printf("loading the rest of a playlist: %v", err)
 			return
@@ -300,7 +330,7 @@ func isPlaylistContinuation(kind string) bool {
 }
 
 func (a *app) applyPage(p *pageData, r *route, path string, client *youtube.Client, result *youtube.BrowseResult, partial bool) {
-	p.rowsDirty = true
+	defer p.changed()
 	p.feed.loading, p.feed.partial = false, partial
 	if r.isDetail() {
 		if result.Title != "" {
@@ -339,7 +369,7 @@ func (a *app) pageState() *pageState {
 	if r, _ := a.route(); r.id == routeSearch {
 		return &a.search.pageState
 	}
-	return &a.page.feed
+	return &a.page.Peek().feed
 }
 
 const moreTimeout = time.Minute
@@ -366,8 +396,8 @@ func (a *app) loadMore() {
 	if suggestions {
 		s.similarMore = ""
 	}
-	p := a.page
-	p.rowsDirty = true
+	p := a.page.Peek()
+	p.changed()
 	client := a.client()
 	startTask(a, &a.pageMore, moreTimeout, func(ctx context.Context) (moreItems, error) {
 		if searching {
@@ -387,7 +417,7 @@ func (a *app) loadMore() {
 		}
 		return moreItems{items: result.Items, sections: result.Sections, next: result.ContinuationToken}, nil
 	}, func(more moreItems, err error) {
-		p.rowsDirty = true
+		defer p.changed()
 		if err != nil {
 			s.more, s.moreErr = token, err.Error()
 			return
@@ -423,7 +453,7 @@ func (a *app) moreSimilar() {
 	s := a.pageState()
 	if s.similarShown < len(s.similar) {
 		s.similarShown = min(s.similarShown+suggestionsShown, len(s.similar))
-		a.page.rowsDirty = true
+		a.page.Peek().changed()
 		return
 	}
 	a.loadMore()
@@ -442,7 +472,7 @@ func (a *app) retry() {
 }
 
 func (a *app) reloadPage() {
-	location := a.router.Location()
+	location := ui.Untrack(a.router.Location)
 	a.pages.Delete(location)
 	a.location = ""
 	a.onNavigate()

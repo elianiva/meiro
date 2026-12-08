@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/audio"
@@ -37,13 +38,20 @@ type settingsRow struct {
 	key     string
 	heading string
 	search  string
-	card    func(a *app, c *ui.Context)
+	card    func(a *app)
 }
 
+// settingsSearchState is the search field of the settings page: the query
+// and whether the bar is open are signals, so the text survives the top
+// bar being made anew. field is the text field, kept for focusing.
 type settingsSearchState struct {
-	query string
-	open  bool
-	field ui.Handle
+	query *ui.Signal[string]
+	open  *ui.Signal[bool]
+	field ui.Element
+}
+
+func newSettingsSearch() settingsSearchState {
+	return settingsSearchState{query: ui.NewSignal(""), open: ui.NewSignal(false)}
 }
 
 var settingsRows = []settingsRow{
@@ -106,412 +114,518 @@ func settingsRowsFor(query string) []settingsRow {
 	return filtered
 }
 
-func (a *app) settingsSearchBar(c *ui.Context) {
+// settingSignal is a signal for a control that shows one setting: it starts
+// at get(), follows get again whenever one of the topics (the settings by
+// default) is touched, and runs set, as a handler does, when the user
+// changes it. The control stays mounted as the setting changes.
+func settingSignal[T comparable](a *app, get func() T, set func(T), topics ...*topic) *ui.Signal[T] {
+	if len(topics) == 0 {
+		topics = []*topic{a.t.settings}
+	}
+	sig := ui.NewSignal(get())
+	ui.Watch(func() T {
+		for _, t := range topics {
+			t.Get()
+		}
+		return get()
+	}, func(v, _ T) { sig.Set(v) })
+	ui.Watch(sig.Get, func(v, _ T) {
+		if v == get() {
+			return
+		}
+		a.on(func() {
+			set(v)
+			sig.Set(get())
+		})()
+	})
+	return sig
+}
+
+func (a *app) settingsSearchBar() {
 	const buttonWidth, maxWidth = float32(40), float32(520)
-	control := ui.Row(c.Key("settings-search")).Width(maxWidth).MinWidth(0).Shrink(1)
-	target := float32(0)
-	if a.settingsSearch.open {
-		target = 1
-	}
-	grown := m3.Animate(control, "open", target, m3.SpatialFast)
-	if !a.settingsSearch.open && grown < 0.02 {
-		control.MaxWidth(buttonWidth)
-		control.Children(func() {
-			button := m3.IconButton(c, m3.IconButtonSpec{
-				Icon: m3.IconSearch, Label: "Search settings", Kind: m3.StandardIcon,
-				Size: m3.Small40, Key: "settings-search-open", Container: searchTint(c),
-			})
-			if button.Clicked() {
-				a.settingsSearch.open = true
-				a.settingsSearch.field.Focus()
+	st := &a.settingsSearch
+	open := st.open
+	grown := m3.Animate(func() float32 {
+		if open.Get() {
+			return 1
+		}
+		return 0
+	}, m3.SpatialFast)
+	closed := func() bool { return !open.Get() && grown.Get() < 0.02 }
+	control := ui.Row().Key("settings-search").Style(s.Width(maxWidth), s.MinWidth(0), s.Shrink(1),
+		s.MaxWidth(func() float32 {
+			if closed() {
+				return buttonWidth
 			}
-		})
-		return
-	}
-	control.MaxWidth(buttonWidth + (maxWidth-buttonWidth)*min(max(grown, 0), 1))
+			return buttonWidth + (maxWidth-buttonWidth)*min(max(grown.Get(), 0), 1)
+		}))
 	control.Children(func() {
-		result, _, _ := m3.SearchBar(c, m3.SearchSpec{
-			Value:       &a.settingsSearch.query,
-			Placeholder: "Search settings",
-			Key:         "settings-search-bar",
-			Focus:       &a.settingsSearch.field,
-			MaxWidth:    maxWidth,
-			Container:   searchTint(c),
-			Dismiss:     true,
+		ui.Show(closed, func() {
+			m3.IconButton(m3.IconButtonSpec{
+				Icon: m3.IconSearch, Label: "Search settings", Kind: m3.StandardIcon,
+				Size: m3.Small40, Key: "settings-search-open", Container: searchTint(),
+				OnClick: func() {
+					open.Set(true)
+					ui.Flush()
+					st.field.Focus()
+				},
+			})
+		}, func() {
+			toTop := func() { a.page.Peek().scroll.ScrollTo(0, 0) }
+			m3.SearchBar(m3.SearchSpec{
+				Value:       st.query,
+				Placeholder: "Search settings",
+				Key:         "settings-search-bar",
+				Focus:       &st.field,
+				MaxWidth:    maxWidth,
+				Container:   searchTint(),
+				Dismiss:     true,
+				OnChange:    toTop,
+				OnClear:     toTop,
+				OnDismiss:   a.closeSettingsSearch,
+			})
 		})
-		if result.Changed || result.Cleared {
-			a.list.ScrollTo(0, ui.Start)
-		}
-		if result.Dismissed {
-			a.closeSettingsSearch()
-		}
 	})
 }
 
 func (a *app) closeSettingsSearch() {
-	a.settingsSearch = settingsSearchState{}
+	a.settingsSearch.query.Set("")
+	a.settingsSearch.open.Set(false)
 }
 
-func (a *app) settingsPage(c *ui.Context) {
-	rows := settingsRowsFor(a.settingsSearch.query)
-	if len(rows) == 0 {
-		ui.Column(c).Fill().Center().Children(func() {
-			a.message(c, m3.IconSearch, "No settings found", "Try another search.", "", nil)
+func (a *app) settingsPage() {
+	p := a.page.Peek()
+	rows := ui.NewMemoFunc(func() []settingsRow { return settingsRowsFor(a.settingsSearch.query.Get()) },
+		func(x, y []settingsRow) bool {
+			return slices.EqualFunc(x, y, func(l, r settingsRow) bool { return l.key == r.key })
 		})
-		return
-	}
-	a.list.Key = func(i int) any {
-		if i >= len(rows) {
-			return nil
-		}
-		return rows[i].key
-	}
-	ui.List(c, a.list, len(rows), func(i int) {
-		row := rows[i]
-		if row.card == nil {
-			top := float32(16)
-			if i == 0 {
-				top = 0
+	empty := ui.NewMemo(func() bool { return len(rows.Get()) == 0 })
+	bottom := derive(func() float32 { return a.clearance() - 16 })
+	ui.Show(empty, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			a.message(m3.IconSearch, "No settings found", "Try another search.", "", nil)
+		})
+	}, func() {
+		ui.List(rows, func(row settingsRow) string { return row.key }, func(row settingsRow, lr ui.ListRow) {
+			if row.card == nil {
+				top := func() float32 {
+					if lr.Index() == 0 {
+						return 0
+					}
+					return 16
+				}
+				ui.Row().Style(s.Width(s.Fill), s.PaddingTop(top), s.PaddingX(pageGutter), s.PaddingBottom(12)).Children(func() {
+					m3.EmphasizedText(m3.TitleMedium, row.heading).Style(s.TextColor(m3.Live().Primary))
+				})
+				return
 			}
-			ui.Row(c).FillWidth().Padding(top, pageGutter, 12).Children(func() {
-				m3.EmphasizedText(c, m3.TitleMedium, row.heading).TextColor(m3.Of(c).Scheme.Primary)
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, pageGutter, 16)).Children(func() {
+				row.card(a)
 			})
-			return
-		}
-		ui.Column(c).FillWidth().Padding(0, pageGutter, 16).Children(func() {
-			row.card(a, c)
-		})
-	}).Grow(1).Padding(0, 0, a.clearance()-16)
+		}).TrackScroll(p.scroll).Style(s.Grow(1), s.PaddingBottom(bottom))
+	})
 }
 
-func (a *app) settingsCard(c *ui.Context, title string, icon *ui.SVG, build func()) {
-	sc := m3.Of(c).Scheme
-	ui.Column(c).Padding(24).Gap(22).Radius(m3.ExtraLarge).Background(sc.SurfaceContainerLow).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).FontSize(24).TextColor(sc.Primary)
-			m3.EmphasizedText(c, m3.TitleLarge, title)
+func (a *app) settingsCard(title string, icon *ui.SVG, build func()) {
+	sc := m3.Live()
+	ui.Column().Style(s.Padding(24), s.Gap(22), s.Radius(m3.ExtraLarge), s.Background(sc.SurfaceContainerLow)).Children(func() {
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.FontSize(24), s.TextColor(sc.Primary))
+			m3.EmphasizedText(m3.TitleLarge, title)
 		})
 		build()
 	})
 }
 
-func settingLabel(c *ui.Context, title, body string) ui.Element {
-	sc := m3.Of(c).Scheme
-	return ui.Column(c).Gap(2).MinWidth(0).Children(func() {
-		m3.EmphasizedText(c, m3.TitleMedium, title)
+func settingLabel(title, body string) ui.Element {
+	sc := m3.Live()
+	return ui.Column().Style(s.Gap(2), s.MinWidth(0)).Children(func() {
+		m3.EmphasizedText(m3.TitleMedium, title)
 		if body != "" {
-			m3.Text(c, m3.BodyMedium, body).TextColor(sc.OnSurfaceVariant)
+			m3.Text(m3.BodyMedium, body).Style(s.TextColor(sc.OnSurfaceVariant))
 		}
 	})
 }
 
-func (a *app) appearanceCard(c *ui.Context) {
-	sc := m3.Of(c).Scheme
-	th := m3.Of(c)
-	a.settingsCard(c, "Appearance", m3.IconPalette, func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Theme", "Follow the desktop, or stay light or dark.").Grow(1)
-			mode := int(th.Mode)
-			if m3.ButtonGroup(c, "mode", &mode, []string{"System", "Light", "Dark"}, nil) {
-				a.settings.SetMode(m3.Modes()[mode])
-				a.saveSettings()
-			}
+// settingRow is the row of a setting: its label, and the control after it.
+func settingRow(title, body string, control func()) {
+	ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+		settingLabel(title, body).Style(s.Grow(1))
+		control()
+	})
+}
+
+// settingSwitchRow is a settingRow with a switch on sig.
+func settingSwitchRow(title, body, label string, sig *ui.Signal[bool]) {
+	settingRow(title, body, func() { m3.Switch(sig, label) })
+}
+
+// boundText is a role's text that follows text, in color.
+func boundText(role m3.Role, text func() string, color m3.Source) ui.Element {
+	return role.Style(ui.Text(text), false).Style(s.TextColor(color))
+}
+
+func (a *app) appearanceCard() {
+	sc := m3.Live()
+	th := a.th.Peek()
+	mode := settingSignal(a, func() int { return int(a.th.Peek().Mode) }, func(v int) {
+		a.settings.SetMode(m3.Modes()[v])
+		a.saveSettings()
+	})
+	source := settingSignal(a, func() int {
+		switch {
+		case a.settings.Matugen:
+			return 2
+		case a.settings.Dynamic:
+			return 1
+		}
+		return 0
+	}, func(v int) {
+		a.settings.Dynamic, a.settings.Matugen = v == 1, v == 2
+		a.saveSettings()
+	})
+	wavy := settingSignal(a, func() bool { return a.settings.WavyProgress }, func(on bool) {
+		a.settings.WavyProgress = on
+		a.saveSettings()
+	})
+	a.settingsCard("Appearance", m3.IconPalette, func() {
+		ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+			settingLabel("Theme", "Follow the desktop, or stay light or dark.").Style(s.Grow(1))
+			m3.ButtonGroup("mode", mode, []string{"System", "Light", "Dark"}, nil)
 		})
 
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Wrap().Children(func() {
-			settingLabel(c, "Colour source", "").Grow(1)
-			source := 0
-			if a.settings.Matugen {
-				source = 2
-			} else if a.settings.Dynamic {
-				source = 1
+		ui.Row().Style(s.Gap(16), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			settingLabel("Colour source", "").Style(s.Grow(1))
+			m3.ButtonGroup("colour-source", source, []string{"Fixed", "Artwork", "Matugen"}, nil)
+		})
+
+		type sourceKey struct{ dynamic, matugen, waiting bool }
+		region(a, "the colour settings", func() sourceKey {
+			a.t.settings.Get()
+			return sourceKey{a.settings.Dynamic, a.settings.Matugen, a.settings.Matugen && a.colors == nil}
+		}, func(k sourceKey) {
+			if k.waiting {
+				m3.Text(m3.BodyMedium, "Waiting for colors.json from matugen.").Style(s.TextColor(sc.OnSurfaceVariant))
 			}
-			if m3.ButtonGroup(c, "colour-source", &source, []string{"Fixed", "Artwork", "Matugen"}, nil) {
-				a.settings.Dynamic, a.settings.Matugen = source == 1, source == 2
-				a.saveSettings()
+			if !k.dynamic && !k.matugen {
+				ui.Column().Style(s.Gap(14)).Children(func() {
+					settingLabel("Colour", "Every colour in the app grows from this one.")
+					ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+						for _, swatch := range swatches {
+							a.swatch(swatch.name, swatch.hex)
+						}
+					})
+					ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+						m3.Text(m3.LabelLarge, "Hue").Style(s.TextColor(sc.OnSurfaceVariant), s.Width(36), s.Shrink(0))
+						a.hueSlider(th)
+					})
+				})
+			}
+			if !k.matugen {
+				ui.Column().Style(s.Gap(14)).Children(func() {
+					settingLabel("Palette", "How boldly the colour is used.")
+					ui.Row().Style(s.Gap(12), s.Wrap(true)).Children(func() {
+						for _, style := range m3.Styles() {
+							a.styleTile(style)
+						}
+					})
+				})
 			}
 		})
-		if a.settings.Matugen && a.colors == nil {
-			m3.Text(c, m3.BodyMedium, "Waiting for colors.json from matugen.").TextColor(sc.OnSurfaceVariant)
-		}
-
-		if !a.settings.Dynamic && !a.settings.Matugen {
-			ui.Column(c).Gap(14).Children(func() {
-				settingLabel(c, "Colour", "Every colour in the app grows from this one.")
-				ui.Row(c).Gap(8).Wrap().Children(func() {
-					for _, swatch := range swatches {
-						if a.swatch(c, swatch.name, swatch.hex) {
-							a.settings.Seed, a.settings.Dynamic, a.settings.Matugen = swatch.hex, false, false
-							a.saveSettings()
-						}
-					}
-				})
-				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-					m3.Text(c, m3.LabelLarge, "Hue").TextColor(sc.OnSurfaceVariant).Width(36).Shrink(0)
-					hue, _ := m3.HueOf(th.Seed)
-					value := hue
-					slider := m3.Slider(c, &value, 0, 360, m3.SliderSpec{Label: "Hue", Thickness: 16, Hue: true, Key: "hue"})
-					if slider.Changed() {
-						a.settings.Seed, a.settings.Dynamic, a.settings.Matugen = settings.SeedHex(m3.FromHue(value)), false, false
-						a.saveSettings()
-					}
-				})
-			})
-		}
-
-		if !a.settings.Matugen {
-			ui.Column(c).Gap(14).Children(func() {
-				settingLabel(c, "Palette", "How boldly the colour is used.")
-				ui.Row(c).Gap(12).Wrap().Children(func() {
-					for _, style := range m3.Styles() {
-						if a.styleTile(c, style) {
-							a.settings.Style = int(style)
-							a.saveSettings()
-						}
-					}
-				})
-			})
-		}
 
 		// The bar that shows the position in a track: a wave that travels, or
 		// a flat line for those who would rather it kept still.
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Wavy progress bar", "Draw the position slider as a wave that moves while music plays. Turn it off for a flat bar.").Grow(1)
-			on := a.settings.WavyProgress
-			if m3.Switch(c, &on, "Use wavy progress bar").Changed() {
-				a.settings.WavyProgress = on
-				a.saveSettings()
-			}
-		})
+		settingSwitchRow("Wavy progress bar", "Draw the position slider as a wave that moves while music plays. Turn it off for a flat bar.",
+			"Use wavy progress bar", wavy)
 
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Zoom", "Make everything larger or smaller.").Grow(1)
-			zoom := settings.ClampZoom(a.settings.Zoom)
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				a.hinted(c, func() {
-					if m3.IconButton(c, m3.IconButtonSpec{
+		ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+			settingLabel("Zoom", "Make everything larger or smaller.").Style(s.Grow(1))
+			zoom := func() int { a.t.settings.Get(); return settings.ClampZoom(a.settings.Zoom) }
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				a.hinted(func() {
+					m3.IconButton(m3.IconButtonSpec{
 						Icon: m3.IconRemove, Label: "Zoom out", Kind: m3.StandardIcon, Size: m3.Small40,
-						Key: "zoom-out", Disabled: zoom <= settings.MinZoom,
-					}).Clicked() {
-						a.zoomBy(-1)
-					}
+						Key: "zoom-out", Off: func() bool { return zoom() <= settings.MinZoom }, OnClick: a.on(func() { a.zoomBy(-1) }),
+					})
 				}, keymap.ZoomOut)
-				m3.EmphasizedText(c, m3.TitleMedium, strconv.Itoa(zoom)+"%").Width(64).TextAlign(ui.Center).TextColor(sc.OnSurface)
-				a.hinted(c, func() {
-					if m3.IconButton(c, m3.IconButtonSpec{
+				m3.TitleMedium.Style(ui.Text(func() string { return strconv.Itoa(zoom()) + "%" }), true).Style(s.Width(64), s.TextAlign(s.Center), s.TextColor(sc.OnSurface))
+				a.hinted(func() {
+					m3.IconButton(m3.IconButtonSpec{
 						Icon: m3.IconAdd, Label: "Zoom in", Kind: m3.StandardIcon, Size: m3.Small40,
-						Key: "zoom-in", Disabled: zoom >= settings.MaxZoom,
-					}).Clicked() {
-						a.zoomBy(1)
-					}
+						Key: "zoom-in", Off: func() bool { return zoom() >= settings.MaxZoom }, OnClick: a.on(func() { a.zoomBy(1) }),
+					})
 				}, keymap.ZoomIn)
 			})
 		})
 	})
 }
 
-func (a *app) playbackCacheCard(c *ui.Context) {
-	sc := m3.Of(c).Scheme
-	a.settingsCard(c, "Playback cache", m3.IconFolder, func() {
-		ui.Column(c).Gap(12).Children(func() {
-			settingLabel(c, "Keep recent songs", "Enter any non-negative whole number and press Enter to apply. Set 0 to turn the cache off. Older songs are removed first; each is kept in the format YouTube serves it, in a private Meiro cache folder.")
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				input := ui.TextInputBase(c.Key("audio-cache-limit"), &a.cacheSongsText).
-					Width(128).Height(48).Shrink(0).Padding(12).Radius(m3.Medium).Background(sc.SurfaceContainerHigh).
-					TextColor(sc.OnSurface).FontSize(16).Label("Songs to cache").Placeholder("10")
-				m3.Text(c, m3.BodyMedium, "songs").Width(48).Shrink(0).TextColor(sc.OnSurfaceVariant)
-				if input.Submitted() {
+// hueSlider is the slider of the seed colour's hue. The colour is applied
+// as the slider moves, and the slider stays mounted while the theme follows.
+func (a *app) hueSlider(th *m3.Theme) {
+	hue, _ := m3.HueOf(th.Seed)
+	value := ui.NewSignal(hue)
+	seedHue := func() (float64, bool) {
+		c, ok := settings.ParseSeed(a.settings.Seed)
+		if !ok {
+			return 0, false
+		}
+		h, _ := m3.HueOf(c)
+		return h, true
+	}
+	first := true
+	ui.Watch(value.Get, func(v, _ float64) {
+		if first {
+			first = false
+			if v == hue {
+				return
+			}
+		}
+		if h, ok := seedHue(); ok && h == v && !a.settings.Dynamic && !a.settings.Matugen {
+			return
+		}
+		a.on(func() {
+			a.settings.Seed, a.settings.Dynamic, a.settings.Matugen = settings.SeedHex(m3.FromHue(v)), false, false
+			a.saveSettings()
+		})()
+	})
+	// A colour chosen elsewhere (a swatch) moves the slider to it.
+	ui.Watch(func() string { a.t.settings.Get(); return a.settings.Seed }, func(seed, _ string) {
+		if seed == settings.SeedHex(m3.FromHue(value.Peek())) {
+			return
+		}
+		if h, ok := seedHue(); ok {
+			value.Set(h)
+		}
+	})
+	m3.Slider(value, 0, 360, m3.SliderSpec{Label: "Hue", Thickness: 16, Hue: true, Key: "hue"})
+}
+
+func (a *app) playbackCacheCard() {
+	sc := m3.Live()
+	text := ui.NewSignal(a.cacheSongsText)
+	ui.Watch(func() string { a.t.cache.Get(); a.t.settings.Get(); return a.cacheSongsText }, func(v, _ string) { text.Set(v) })
+	ui.Watch(text.Get, func(v, _ string) { a.cacheSongsText = v })
+	limitError := derive(func() string { return a.cacheLimitError }, a.t.cache)
+	location := derive(func() string {
+		if a.cacheDirectoryText == "" {
+			return "Default app cache folder"
+		}
+		return a.cacheDirectoryText
+	}, a.t.cache)
+	dirError := derive(func() string { return a.cacheDirError }, a.t.cache)
+	hasLimitError := ui.NewMemo(func() bool { return limitError.Get() != "" })
+	hasDirError := ui.NewMemo(func() bool { return dirError.Get() != "" })
+	a.settingsCard("Playback cache", m3.IconFolder, func() {
+		ui.Column().Style(s.Gap(12)).Children(func() {
+			settingLabel("Keep recent songs", "Enter any non-negative whole number and press Enter to apply. Set 0 to turn the cache off. Older songs are removed first; each is kept in the format YouTube serves it, in a private Meiro cache folder.")
+			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+				input := ui.TextInputBase(text).
+					Placeholder("10")
+				input.OnSubmit(a.on(func() {
 					if limit, err := strconv.Atoi(strings.TrimSpace(a.cacheSongsText)); err == nil && limit >= 0 {
 						a.setAudioCacheLimit(limit)
 						a.cacheLimitError = ""
 					} else {
 						a.cacheLimitError = "Enter a whole number of 0 or more."
 					}
-				}
+					a.touch(a.t.cache)
+				}))
+				input.Key("audio-cache-limit").
+					Style(s.Width(128), s.Height(48), s.NoShrink(true), s.Padding(12), s.Radius(m3.Medium), s.Background(sc.SurfaceContainerHigh), s.TextColor(sc.OnSurface), s.FontSize(16)).Label("Songs to cache")
+				m3.Text(m3.BodyMedium, "songs").Style(s.Width(48), s.Shrink(0), s.TextColor(sc.OnSurfaceVariant))
 			})
-			if a.cacheLimitError != "" {
-				m3.Text(c, m3.BodyMedium, a.cacheLimitError).TextColor(sc.Error)
-			}
-			settingLabel(c, "Cache folder", "Meiro creates a private ‘Meiro Audio Cache’ folder inside this location. Changing folders removes the songs Meiro cached in the old one.")
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				location := a.cacheDirectoryText
-				if location == "" {
-					location = "Default app cache folder"
-				}
-				m3.Text(c, m3.BodyMedium, location).TextColor(sc.OnSurfaceVariant).MinWidth(0).Grow(1).SingleLine()
-				if m3.IconButton(c, m3.IconButtonSpec{Icon: m3.IconFolder, Label: "Choose cache folder", Kind: m3.OutlinedIcon, Size: m3.Small40, Key: "audio-cache-folder"}).Clicked() {
-					a.chooseAudioCacheDirectory()
-				}
+			ui.Show(hasLimitError, func() {
+				boundText(m3.BodyMedium, limitError.Get, sc.Error)
 			})
-			if a.cacheDirError != "" {
-				m3.Text(c, m3.BodyMedium, a.cacheDirError).TextColor(sc.Error)
-			}
+			settingLabel("Cache folder", "Meiro creates a private ‘Meiro Audio Cache’ folder inside this location. Changing folders removes the songs Meiro cached in the old one.")
+			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+				boundText(m3.BodyMedium, location.Get, sc.OnSurfaceVariant).Style(s.MinWidth(0), s.Grow(1), s.SingleLine(true))
+				m3.IconButton(m3.IconButtonSpec{
+					Icon: m3.IconFolder, Label: "Choose cache folder", Kind: m3.OutlinedIcon, Size: m3.Small40, Key: "audio-cache-folder",
+					OnClick: a.on(a.chooseAudioCacheDirectory),
+				})
+			})
+			ui.Show(hasDirError, func() {
+				boundText(m3.BodyMedium, dirError.Get, sc.Error)
+			})
 		})
 	})
 }
 
-func (a *app) soundCard(c *ui.Context) {
-	sc := m3.Of(c).Scheme
-	a.settingsCard(c, "Sound", m3.IconVolumeUp, func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Normalize loudness", "Adjust track gain to keep songs at a more consistent volume. Requires a signed-in YouTube session.").Grow(1)
-			on := a.settings.NormalizeLoudness
-			if m3.Switch(c, &on, "Normalize loudness").Changed() {
-				a.setNormalizeLoudness(on)
+func (a *app) soundCard() {
+	sc := m3.Live()
+	normalize := settingSignal(a, func() bool { return a.settings.NormalizeLoudness }, a.setNormalizeLoudness)
+	logVolume := settingSignal(a, func() bool { return a.settings.LogVolume }, func(on bool) {
+		a.settings.LogVolume = on
+		a.saveSettings()
+		a.applyLoudness()
+	})
+	eqOn := settingSignal(a, func() bool { return a.settings.EQOn }, func(on bool) {
+		a.settings.EQOn = on
+		a.applyEQ()
+	})
+	a.normalizeEQBands()
+	bands := make([]*ui.Signal[float64], player.EQBandCount)
+	for i := range bands {
+		bands[i] = settingSignal(a, func() float64 {
+			if i < len(a.settings.EQBands) {
+				return a.settings.EQBands[i]
+			}
+			return 0
+		}, func(v float64) {
+			a.normalizeEQBands()
+			a.settings.EQBands[i] = v
+			if a.eqApplied[i] != v {
+				copy(a.eqApplied[:], a.settings.EQBands)
+				a.player.SetEQ(a.eqBands())
+				a.scheduleEQ()
 			}
 		})
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Logarithmic volume", "Give the volume slider finer steps at low volumes.").Grow(1)
-			on := a.settings.LogVolume
-			if m3.Switch(c, &on, "Logarithmic volume").Changed() {
-				a.settings.LogVolume = on
-				a.saveSettings()
-				a.applyLoudness()
-			}
-		})
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Equaliser", "Shape ten bands of the sound as you adjust them, without restarting the stream.").Grow(1)
-			on := a.settings.EQOn
-			if m3.Switch(c, &on, "Equaliser on").Changed() {
-				a.settings.EQOn = on
-				a.applyEQ()
-			}
-		})
-		a.normalizeEQBands()
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			for _, preset := range eqPresets {
-				selected := slices.Equal(a.settings.EQBands, preset.bands)
-				if m3.Button(c, m3.ButtonSpec{
-					Label: preset.name, Kind: m3.Tonal, Size: m3.ExtraSmall32,
-					Toggle: true, Selected: selected, Disabled: !a.settings.EQOn, Key: "eq-preset-" + preset.name,
-				}).Clicked() {
-					copy(a.settings.EQBands, preset.bands)
-					copy(a.eqApplied[:], preset.bands)
-					a.applyEQ()
+	}
+	eqOff := func() bool { a.t.settings.Get(); return !a.settings.EQOn }
+	a.settingsCard("Sound", m3.IconVolumeUp, func() {
+		settingSwitchRow("Normalize loudness", "Adjust track gain to keep songs at a more consistent volume. Requires a signed-in YouTube session.", "Normalize loudness", normalize)
+		settingSwitchRow("Logarithmic volume", "Give the volume slider finer steps at low volumes.", "Logarithmic volume", logVolume)
+		settingSwitchRow("Equaliser", "Shape ten bands of the sound as you adjust them, without restarting the stream.", "Equaliser on", eqOn)
+		region(a, "the equaliser presets", func() int {
+			a.t.settings.Get()
+			selected := -1
+			for i, preset := range eqPresets {
+				if slices.Equal(a.settings.EQBands, preset.bands) {
+					selected = i
+					break
 				}
 			}
+			return selected
+		}, func(selected int) {
+			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+				for i, preset := range eqPresets {
+					m3.Button(m3.ButtonSpec{
+						Label: preset.name, Kind: m3.Tonal, Size: m3.ExtraSmall32,
+						Toggle: true, Selected: i == selected, Off: eqOff, Key: "eq-preset-" + preset.name,
+						OnClick: a.on(func() {
+							copy(a.settings.EQBands, preset.bands)
+							copy(a.eqApplied[:], preset.bands)
+							a.applyEQ()
+						}),
+					})
+				}
+			})
 		})
-		ui.Row(c).FillWidth().MaxWidth(640).Gap(4).Justify(ui.SpaceBetween).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(640), s.Gap(4), s.Justify(s.SpaceBetween)).Children(func() {
 			for i := range player.EQBandCount {
-				ui.Column(c).Gap(6).Width(m3.MinTarget).AlignItems(ui.Center).Children(func() {
-					m3.Slider(c, &a.settings.EQBands[i], -eqBoostRangeDB, eqBoostRangeDB, m3.SliderSpec{
+				ui.Column().Style(s.Gap(6), s.Width(m3.MinTarget), s.Align(s.Center)).Children(func() {
+					m3.Slider(bands[i], -eqBoostRangeDB, eqBoostRangeDB, m3.SliderSpec{
 						Label: eqLabels[i] + " dB", Key: "eq-" + strconv.Itoa(i),
-						Thickness: 6, Vertical: true, Disabled: !a.settings.EQOn,
-					}).Height(148).FillWidth()
-					if a.eqApplied[i] != a.settings.EQBands[i] {
-						copy(a.eqApplied[:], a.settings.EQBands)
-						a.player.SetEQ(a.eqBands())
-						a.scheduleEQ()
-					}
-					m3.Text(c, m3.LabelLarge, eqLabels[i]).TextColor(sc.OnSurfaceVariant)
+						Thickness: 6, Vertical: true, Off: eqOff,
+					}).Style(s.Height(148), s.Width(s.Fill))
+					m3.Text(m3.LabelLarge, eqLabels[i]).Style(s.TextColor(sc.OnSurfaceVariant))
 				})
 			}
 		})
 	})
 }
 
-func (a *app) playbackCard(c *ui.Context) {
-	a.settingsCard(c, "Playback", m3.IconMusicNote, func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Play audio as my account", "Gives YouTube Premium its higher bitrate. Needs sign-in; starting a song takes a few seconds longer.").Grow(1)
-			on := a.settings.AccountAudio
-			if m3.Switch(c, &on, "Play audio as my account").Changed() {
-				a.settings.AccountAudio = on
-				a.syncAudioAuth()
-				a.saveSettings()
-			}
-		})
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Auto-skip disliked songs", "Only songs known to be disliked are skipped.").Grow(1)
-			on := a.settings.AutoSkipDisliked
-			if m3.Switch(c, &on, "Skip disliked songs").Changed() {
-				a.settings.AutoSkipDisliked = on
-				a.saveSettings()
-			}
+func (a *app) playbackCard() {
+	accountAudio := settingSignal(a, func() bool { return a.settings.AccountAudio }, func(on bool) {
+		a.settings.AccountAudio = on
+		a.syncAudioAuth()
+		a.saveSettings()
+	})
+	skipDisliked := settingSignal(a, func() bool { return a.settings.AutoSkipDisliked }, func(on bool) {
+		a.settings.AutoSkipDisliked = on
+		a.saveSettings()
+	})
+	a.settingsCard("Playback", m3.IconMusicNote, func() {
+		settingSwitchRow("Play audio as my account", "Gives YouTube Premium its higher bitrate. Needs sign-in; starting a song takes a few seconds longer.", "Play audio as my account", accountAudio)
+		settingSwitchRow("Auto-skip disliked songs", "Only songs known to be disliked are skipped.", "Skip disliked songs", skipDisliked)
+	})
+}
+
+func (a *app) crossfadeCard() {
+	sc := m3.Live()
+	on := settingSignal(a, func() bool { return a.settings.Crossfade }, func(on bool) {
+		a.settings.Crossfade = on
+		a.applyCrossfade()
+		a.saveSettings()
+	})
+	seconds := settingSignal(a, func() float64 { return float64(settings.ClampCrossfade(a.settings.CrossfadeSeconds)) }, func(v float64) {
+		a.settings.CrossfadeSeconds = int(math.Round(v))
+		a.applyCrossfade()
+		a.saveSettings()
+	})
+	a.settingsCard("Crossfade", m3.IconMusicNote, func() {
+		settingSwitchRow("Fade between tracks", "", "Crossfade on", on)
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+			m3.Text(m3.LabelLarge, "Duration").Style(s.TextColor(sc.OnSurfaceVariant), s.Width(64), s.Shrink(0))
+			m3.Slider(seconds, settings.MinCrossfade, settings.MaxCrossfade, m3.SliderSpec{
+				Label: "Crossfade duration", Thickness: 16, Key: "crossfade-seconds",
+				Off: func() bool { a.t.settings.Get(); return !a.settings.Crossfade },
+			}).Style(s.Grow(1))
+			boundText(m3.TitleMedium, func() string { return strconv.Itoa(settings.ClampCrossfade(int(math.Round(seconds.Get())))) + " s" }, sc.OnSurface).
+				Style(s.Width(48), s.Shrink(0), s.TextAlign(s.End), s.FontWeight(s.Weight(m3.TitleMedium.Emphasis)))
 		})
 	})
 }
 
-func (a *app) crossfadeCard(c *ui.Context) {
-	sc := m3.Of(c).Scheme
-	a.settingsCard(c, "Crossfade", m3.IconMusicNote, func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Fade between tracks", "").Grow(1)
-			on := a.settings.Crossfade
-			if m3.Switch(c, &on, "Crossfade on").Changed() {
-				a.settings.Crossfade = on
-				a.applyCrossfade()
-				a.saveSettings()
-			}
-		})
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			m3.Text(c, m3.LabelLarge, "Duration").TextColor(sc.OnSurfaceVariant).Width(64).Shrink(0)
-			value := float64(settings.ClampCrossfade(a.settings.CrossfadeSeconds))
-			slider := m3.Slider(c, &value, settings.MinCrossfade, settings.MaxCrossfade, m3.SliderSpec{
-				Label: "Crossfade duration", Thickness: 16, Key: "crossfade-seconds", Disabled: !a.settings.Crossfade,
-			}).Grow(1)
-			if slider.Changed() {
-				a.settings.CrossfadeSeconds = int(math.Round(value))
-				a.applyCrossfade()
-				a.saveSettings()
-			}
-			m3.EmphasizedText(c, m3.TitleMedium, strconv.Itoa(settings.ClampCrossfade(a.settings.CrossfadeSeconds))+" s").
-				Width(48).Shrink(0).TextAlign(ui.End).TextColor(sc.OnSurface)
-		})
+func (a *app) aiFilterCard() {
+	exclude := settingSignal(a, func() bool { return a.settings.ExcludeAIGenerated }, a.setExcludeAIGenerated, a.t.settings, a.t.library)
+	a.settingsCard("AI-generated songs", m3.IconMusicNote, func() {
+		settingSwitchRow("Skip AI-generated songs",
+			"Skip songs YouTube marks as made with AI. Meiro checks before each song plays; unlabelled AI music may still play.",
+			"Exclude AI-generated songs", exclude)
 	})
 }
 
-func (a *app) aiFilterCard(c *ui.Context) {
-	a.settingsCard(c, "AI-generated songs", m3.IconMusicNote, func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Skip AI-generated songs",
-				"Skip songs YouTube marks as made with AI. Meiro checks before each song plays; unlabelled AI music may still play.").Grow(1)
-			on := a.settings.ExcludeAIGenerated
-			if m3.Switch(c, &on, "Exclude AI-generated songs").Changed() {
-				a.setExcludeAIGenerated(on)
-			}
-		})
-	})
-}
-
-func (a *app) swatch(c *ui.Context, name, hex string) bool {
-	th := m3.Of(c)
-	sc := th.Scheme
+// swatch is a colour to choose. Whether it is chosen is bound, so the
+// radius springs and the border follows as the choice changes.
+func (a *app) swatch(name, hex string) {
 	seed, _ := settings.ParseSeed(hex)
-	fill, on := seed, ui.RGB(255, 255, 255)
+	fill, on := seed, s.RGB(255, 255, 255)
 	if m3.Contrast(fill, on) < 3 {
-		on = ui.RGB(24, 24, 27)
+		on = s.RGB(24, 24, 27)
 	}
-	selected := !a.settings.Dynamic && !a.settings.Matugen && hex == a.settings.Seed
-	b := ui.ButtonBase(c.Key("swatch-" + hex))
-	rest := float32(28)
-	if selected {
-		rest = 16
-	}
-	radius := m3.Animate(b, "r", rest, m3.SpatialFast)
-	if b.Pressed() {
-		radius = 12
-	}
-	b.Size(56, 56).Radius(max(radius, 0)).Background(fill).Center().Cursor(ui.CursorPointer).Label(name).Tooltip(name)
-	border := ui.Transparent
-	if selected {
-		border = sc.Surface
-	} else if b.Hovered() {
-		border = sc.OnSurface.Alpha(0.16)
-	}
-	b.Border(3, border)
-	if selected {
-		m3.Elevation(c, b, 1)
-	}
-	b.Children(func() {
-		if selected {
-			ui.Icon(c, m3.IconCheck).FontSize(28).TextColor(on)
+	selected := derive(func() bool { return !a.settings.Dynamic && !a.settings.Matugen && hex == a.settings.Seed }, a.t.settings)
+	radius := m3.Animate(func() float32 {
+		if selected.Get() {
+			return 16
 		}
+		return 28
+	}, m3.SpatialFast)
+	hovered := ui.NewSignal(false)
+	b := ui.ButtonBase().Key("swatch-"+hex).
+		Style(s.Width(56), s.Height(56), s.Background(fill), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr { return s.Radius(max(radius.Get(), 0)) }), s.Pressed(s.Radius(12)),
+			s.BorderWidth(3),
+			s.BorderColor(func() s.Color {
+				switch {
+				case selected.Get():
+					return a.scheme().Surface
+				case hovered.Get():
+					return a.scheme().OnSurface.Alpha(0.16)
+				}
+				return s.Transparent
+			}),
+			s.Dynamic(func() s.Attr {
+				if selected.Get() {
+					return m3.ElevationOf(1)
+				}
+				return s.Attr{}
+			})).
+		Label(name).Tooltip(name).OnHover(func(in bool) { hovered.Set(in) }).
+		OnClick(a.on(func() {
+			a.settings.Seed, a.settings.Dynamic, a.settings.Matugen = hex, false, false
+			a.saveSettings()
+		}))
+	b.Children(func() {
+		ui.Show(selected, func() {
+			ui.Icon(m3.IconCheck).Style(s.FontSize(28), s.TextColor(on))
+		})
 	})
-	return b.Clicked()
 }
 
-func (a *app) stylePreview(seed ui.Color, dark bool, style m3.Style) m3.Scheme {
+func (a *app) stylePreview(seed s.Color, dark bool, style m3.Style) m3.Scheme {
 	t := &a.theme
 	if t.previews == nil || seed != t.previewSeed || dark != t.previewDark {
 		t.previews, t.previewSeed, t.previewDark = make(map[m3.Style]m3.Scheme, len(m3.Styles())), seed, dark
@@ -524,64 +638,90 @@ func (a *app) stylePreview(seed ui.Color, dark bool, style m3.Style) m3.Scheme {
 	return preview
 }
 
-func (a *app) styleTile(c *ui.Context, style m3.Style) bool {
-	th := m3.Of(c)
-	sc := th.Scheme
-	preview := a.stylePreview(th.Seed, th.Dark, style)
-	selected := th.Style == style
-	b := ui.ButtonBase(c.Key("style-" + style.String()))
-	b.Column().AlignItems(ui.Stretch).Width(138).MinHeight(120).Padding(14).Gap(10).Radius(m3.ExtraLarge - 4).Background(preview.PrimaryContainer).Cursor(ui.CursorPointer).
-		Label(style.String())
-	border := ui.Transparent
-	if selected {
-		border = sc.Primary
-	} else if b.Hovered() {
-		border = sc.OnSurface.Alpha(0.16)
+// styleTile is a palette to choose; like a swatch it shows whether it is
+// chosen as the theme changes.
+func (a *app) styleTile(style m3.Style) {
+	preview := ui.NewMemo(func() m3.Scheme {
+		th := a.th.Get()
+		return a.stylePreview(th.Seed, th.Dark, style)
+	})
+	selected := ui.NewMemo(func() bool { return a.th.Get().Style == style })
+	hovered := ui.NewSignal(false)
+	border := func() s.Color {
+		switch {
+		case selected.Get():
+			return a.scheme().Primary
+		case hovered.Get():
+			return a.scheme().OnSurface.Alpha(0.16)
+		}
+		return s.Transparent
 	}
-	b.Border(3, border)
+	b := ui.ButtonBase().Key("style-" + style.String())
+	b.Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Width(138), s.MinHeight(120), s.Padding(14), s.Gap(10), s.Radius(m3.ExtraLarge-4),
+		s.Background(func() s.Color { return preview.Get().PrimaryContainer }), s.Cursor(s.CursorPointer), s.BorderWidth(3), s.BorderColor(border)).
+		Label(style.String()).OnHover(func(in bool) { hovered.Set(in) }).
+		OnClick(a.on(func() {
+			a.settings.Style = int(style)
+			a.saveSettings()
+		}))
 	b.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			for _, dot := range []ui.Color{preview.Primary, preview.Secondary, preview.Tertiary} {
-				ui.Box(c).Size(22, 22).Radius(m3.Full).Background(dot)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			for _, dot := range []func(m3.Scheme) s.Color{
+				func(p m3.Scheme) s.Color { return p.Primary },
+				func(p m3.Scheme) s.Color { return p.Secondary },
+				func(p m3.Scheme) s.Color { return p.Tertiary },
+			} {
+				ui.Box().Style(s.Width(22), s.Height(22), s.Radius(m3.Full), s.Background(func() s.Color { return dot(preview.Get()) }))
 			}
-			ui.Spacer(c)
-			if selected {
-				ui.Icon(c, m3.IconCheck).FontSize(20).TextColor(preview.OnPrimaryContainer)
-			}
+			ui.Spacer()
+			ui.Show(selected, func() {
+				ui.Icon(m3.IconCheck).Style(s.FontSize(20), s.TextColor(func() s.Color { return preview.Get().OnPrimaryContainer }))
+			})
 		})
-		ui.Column(c).Gap(2).Children(func() {
-			m3.EmphasizedText(c, m3.TitleSmall, style.String()).TextColor(preview.OnPrimaryContainer)
-			m3.Text(c, m3.BodySmall, style.Blurb()).TextColor(preview.OnPrimaryContainer.Alpha(0.8)).MaxLines(2)
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			m3.EmphasizedText(m3.TitleSmall, style.String()).Style(s.TextColor(func() s.Color { return preview.Get().OnPrimaryContainer }))
+			m3.Text(m3.BodySmall, style.Blurb()).Style(s.TextColor(func() s.Color { return preview.Get().OnPrimaryContainer.Alpha(0.8) }), s.MaxLines(2))
 		})
 	})
-	return b.Clicked()
 }
 
-func (a *app) accountCard(c *ui.Context) {
-	sc := m3.Of(c).Scheme
-	a.settingsCard(c, "Account", m3.IconPerson, func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			if current := a.account.session; current != nil {
-				a.avatar(c, current.name(), current.details.Thumbnail, 128, 56)
-				ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-					m3.EmphasizedText(c, m3.TitleMedium, current.name()).SingleLine()
-					if current.details.Email != "" {
-						m3.Text(c, m3.BodyMedium, current.details.Email).SingleLine().TextColor(sc.OnSurfaceVariant)
-					}
-				})
-				if m3.Button(c, m3.ButtonSpec{Label: "Sign out", Icon: m3.IconLogout, Kind: m3.Tonal, Size: m3.Medium56, Key: "sign-out"}).Clicked() {
-					a.signOut()
-				}
-				return
+func (a *app) accountCard() {
+	sc := m3.Live()
+	type accountKey struct {
+		session *session
+		thumb   string
+		err     string
+	}
+	a.settingsCard("Account", m3.IconPerson, func() {
+		region(a, "the account settings", func() accountKey {
+			k := accountKey{session: a.account.session.Get()}
+			if k.session != nil {
+				k.thumb = k.session.details.Thumbnail
 			}
-			settingLabel(c, "Not signed in", "Sign in to see your library. Browsing and playing work without it.").Grow(1)
-			if m3.Button(c, m3.ButtonSpec{Label: "Sign in", Icon: m3.IconLogin, Size: m3.Medium56, Key: "sign-in"}).Clicked() {
-				a.openSignIn()
+			if s := &a.account.signIn; !s.open.Get() {
+				k.err = s.err.Get()
+			}
+			return k
+		}, func(k accountKey) {
+			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+				if current := k.session; current != nil {
+					a.avatar(current.name(), current.details.Thumbnail, 128, 56)
+					ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+						m3.EmphasizedText(m3.TitleMedium, current.name()).Style(s.SingleLine(true))
+						if current.details.Email != "" {
+							m3.Text(m3.BodyMedium, current.details.Email).Style(s.SingleLine(true), s.TextColor(sc.OnSurfaceVariant))
+						}
+					})
+					m3.Button(m3.ButtonSpec{Label: "Sign out", Icon: m3.IconLogout, Kind: m3.Tonal, Size: m3.Medium56, Key: "sign-out", OnClick: a.on(a.signOut)})
+					return
+				}
+				settingLabel("Not signed in", "Sign in to see your library. Browsing and playing work without it.").Style(s.Grow(1))
+				m3.Button(m3.ButtonSpec{Label: "Sign in", Icon: m3.IconLogin, Size: m3.Medium56, Key: "sign-in", OnClick: a.on(a.openSignIn)})
+			})
+			if k.err != "" {
+				m3.Text(m3.BodyMedium, k.err).Style(s.TextColor(sc.Error), s.MaxLines(3))
 			}
 		})
-		if s := &a.account.signIn; s.err != "" && !s.open {
-			m3.Text(c, m3.BodyMedium, s.err).TextColor(sc.Error).MaxLines(3)
-		}
 	})
 }
 
@@ -623,6 +763,7 @@ func (a *app) chooseAudioCacheDirectory() {
 	}, func(c chosen) {
 		if c.err != "" {
 			a.cacheDirError = c.err
+			a.touch(a.t.cache)
 			return
 		}
 		if c.root == "" {
@@ -644,72 +785,74 @@ func (a *app) chooseAudioCacheDirectory() {
 			a.settings.CacheDirectory = ""
 		}
 		a.cacheDirectoryText, a.cacheDirError = c.root, ""
+		a.touch(a.t.cache)
 		a.saveSettings()
 	})
 }
 
-func (a *app) desktopCard(c *ui.Context) {
-	a.settingsCard(c, "Desktop", m3.IconNotifications, func() {
-		ui.Column(c).Gap(4).Children(func() {
+func (a *app) desktopCard() {
+	a.settingsCard("Desktop", m3.IconNotifications, func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
 			if runtime.GOOS == "darwin" {
-				a.notchSetting(c)
-				ui.Row(c.Key("keep-running")).Gap(16).AlignItems(ui.Center).Padding(8, 0).Children(func() {
-					settingLabel(c, "Keep running when closed", "Hide the window and keep Meiro running. Reopen it from the Dock, notch or menu bar.").Grow(1)
-					choice := a.closeToBackgroundChoice()
-					on := choice != nil && *choice
-					if m3.Switch(c, &on, "Keep running in background").Changed() {
-						a.answerClose(on, true)
-					}
+				a.notchSetting()
+				keepRunning := settingSignal(a, func() bool { c := a.closeToBackgroundChoice(); return c != nil && *c }, func(on bool) {
+					a.answerClose(on, true)
+				})
+				ui.Row().Key("keep-running").Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
+					settingLabel("Keep running when closed", "Hide the window and keep Meiro running. Reopen it from the Dock, notch or menu bar.").Style(s.Grow(1))
+					m3.Switch(keepRunning, "Keep running in background")
 				})
 			} else {
-				a.desktopSwitch(c, "Track notifications", "Announce each new track. Clicking one brings Meiro back.",
-					a.settings.NotifyTrack, func(on bool) {
+				a.desktopSwitch("Track notifications", "Announce each new track. Clicking one brings Meiro back.",
+					func() bool { return a.settings.NotifyTrack }, func(on bool) {
 						a.settings.NotifyTrack = on
 						if !on {
 							a.notificationArtwork.stop()
 						}
 					})
-				a.desktopSwitch(c, "Menu bar icon", "Keep Meiro in the menu bar with play, next and quit.",
-					a.settings.ShowTray, func(on bool) {
+				a.desktopSwitch("Menu bar icon", "Keep Meiro in the menu bar with play, next and quit.",
+					func() bool { return a.settings.ShowTray }, func(on bool) {
 						a.settings.ShowTray = on
 						a.syncDesktop()
 					})
 				if trayMarkSupported(runtime.GOOS) {
-					ui.Row(c).Gap(16).AlignItems(ui.Center).Padding(8, 0).Children(func() {
-						settingLabel(c, "Tray icon", "Choose which icon appears in the system tray; the O mark is more subtle.").Grow(1)
-						mark := 0
+					mark := settingSignal(a, func() int {
 						if a.settings.TrayMark == settings.TrayMarkOMark {
-							mark = 1
+							return 1
 						}
-						if m3.ButtonGroup(c, "tray-mark", &mark, []string{"Wordmark", "O mark"}, nil) {
-							if mark == 1 {
-								a.settings.TrayMark = settings.TrayMarkOMark
-							} else {
-								a.settings.TrayMark = settings.TrayMarkWordmark
-							}
-							a.syncDesktop()
-							a.saveSettings()
+						return 0
+					}, func(v int) {
+						if v == 1 {
+							a.settings.TrayMark = settings.TrayMarkOMark
+						} else {
+							a.settings.TrayMark = settings.TrayMarkWordmark
 						}
+						a.syncDesktop()
+						a.saveSettings()
+					})
+					ui.Row().Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
+						settingLabel("Tray icon", "Choose which icon appears in the system tray; the O mark is more subtle.").Style(s.Grow(1))
+						m3.ButtonGroup("tray-mark", mark, []string{"Wordmark", "O mark"}, nil)
 					})
 				}
-				a.desktopSwitch(c, "Close to tray", "Closing the window keeps Meiro running in the tray instead of quitting.",
-					a.settings.CloseToTray != nil && *a.settings.CloseToTray, func(on bool) {
+				a.desktopSwitch("Close to tray", "Closing the window keeps Meiro running in the tray instead of quitting.",
+					func() bool { return a.settings.CloseToTray != nil && *a.settings.CloseToTray }, func(on bool) {
 						a.answerClose(on, true)
 					})
 			}
-			a.desktopSwitch(c, "Global shortcut", "Play or pause from anywhere with "+toggleShortcut+".",
-				a.settings.GlobalShortcut, func(on bool) {
+			a.desktopSwitch("Global shortcut", "Play or pause from anywhere with "+toggleShortcut+".",
+				func() bool { return a.settings.GlobalShortcut }, func(on bool) {
 					a.settings.GlobalShortcut = on
 					a.syncShortcut()
 				})
-			a.mcpSetting(c)
-			a.desktopSwitch(c, "Discord Rich Presence", "Share the track, artist, cover and elapsed time while music plays. The status clears when playback pauses or stops.",
-				a.settings.DiscordPresence, func(on bool) {
+			a.mcpSetting()
+			a.desktopSwitch("Discord Rich Presence", "Share the track, artist, cover and elapsed time while music plays. The status clears when playback pauses or stops.",
+				func() bool { return a.settings.DiscordPresence }, func(on bool) {
 					a.settings.DiscordPresence = on
 					a.syncSystemMedia()
 				})
-			a.desktopSwitch(c, "Open at login", "Start Meiro when you log in.",
-				a.settings.OpenAtLogin, func(on bool) {
+			a.desktopSwitch("Open at login", "Start Meiro when you log in.",
+				func() bool { return a.settings.OpenAtLogin }, func(on bool) {
 					a.settings.OpenAtLogin = on
 					a.desktop.setOpenAtLogin(on)
 				})
@@ -717,12 +860,13 @@ func (a *app) desktopCard(c *ui.Context) {
 	})
 }
 
-func (a *app) desktopSwitch(c *ui.Context, title, body string, on bool, apply func(bool)) {
-	ui.Row(c).Gap(16).AlignItems(ui.Center).Padding(8, 0).Children(func() {
-		settingLabel(c, title, body).Grow(1)
-		if m3.Switch(c, &on, title).Changed() {
-			apply(on)
-			a.saveSettings()
-		}
+func (a *app) desktopSwitch(title, body string, get func() bool, apply func(bool)) {
+	on := settingSignal(a, get, func(on bool) {
+		apply(on)
+		a.saveSettings()
+	})
+	ui.Row().Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
+		settingLabel(title, body).Style(s.Grow(1))
+		m3.Switch(on, title)
 	})
 }

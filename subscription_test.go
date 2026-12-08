@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -20,7 +18,7 @@ func TestSubscribingToAnArtistAndUnsubscribing(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
 	a.router.Push("/artist/UCartist")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	if !slices.Contains(tt.Texts(), "Subscribe") || slices.Contains(tt.Texts(), "Subscribed") {
@@ -46,8 +44,8 @@ func TestSubscribingToAnArtistAndUnsubscribing(t *testing.T) {
 
 	a.router.Push("/artist/UCartist")
 	tt.Frame()
-	if a.page.subscription != (youtube.Subscription{ChannelID: "UCartist", Subscribed: true}) || !slices.Contains(tt.Texts(), "Subscribed") {
-		t.Fatalf("the artist page did not read its state back: %+v %q", a.page.subscription, tt.Texts())
+	if a.page.Peek().subscription != (youtube.Subscription{ChannelID: "UCartist", Subscribed: true}) || !slices.Contains(tt.Texts(), "Subscribed") {
+		t.Fatalf("the artist page did not read its state back: %+v %q", a.page.Peek().subscription, tt.Texts())
 	}
 	if err := tt.Click("Subscribed"); err != nil {
 		t.Fatal(err)
@@ -67,7 +65,7 @@ func TestARejectedSubscriptionIsTakenBack(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := signedInApp(t)
 	a.router.Push("/artist/UCartist")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	var held []func()
@@ -92,7 +90,7 @@ func TestARejectedSubscriptionIsTakenBack(t *testing.T) {
 		work()
 	}
 	tt.Frame()
-	if !slices.Contains(tt.Texts(), "Subscribe") || a.page.subscription.Subscribed {
+	if !slices.Contains(tt.Texts(), "Subscribe") || a.page.Peek().subscription.Subscribed {
 		t.Fatalf("the button stayed flipped after a rejection: %q", tt.Texts())
 	}
 	if !tt.HasText("Could not subscribe to Aurora Vale") {
@@ -107,12 +105,12 @@ func TestSignedOutHasNoSubscribeButton(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/artist/UCartist")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if slices.Contains(tt.Texts(), "Subscribe") || slices.Contains(tt.Texts(), "Subscribed") || !tt.HasText("Artist Track") {
 		t.Fatalf("a signed-out artist page offers to subscribe, or did not load: %q", tt.Texts())
 	}
-	a.page.subscription = youtube.Subscription{ChannelID: "UCartist"}
+	a.page.Peek().subscription = youtube.Subscription{ChannelID: "UCartist"}
 	a.toggleSubscription()
 	if subscribeWrites.Load() != 0 {
 		t.Fatalf("a signed-out subscribe wrote %d times", subscribeWrites.Load())

@@ -80,7 +80,7 @@ func (a *app) syncThumbBar() {
 	if d == nil || d.win == nil || runtime.GOOS != "windows" {
 		return
 	}
-	state := thumbBarState{track: a.current.VideoID != "", playing: a.player.Playing()}
+	state := thumbBarState{track: a.current.Peek().VideoID != "", playing: a.player.Playing()}
 	if d.thumbSet && d.thumbShown == state {
 		return
 	}

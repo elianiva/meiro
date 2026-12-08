@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/keymap"
@@ -50,7 +51,7 @@ type route struct {
 	target       youtube.TargetKind
 	load         loader
 	open         func(a *app)
-	view         func(a *app, c *ui.Context)
+	view         func(a *app)
 	empty        emptyMessage
 	needsAccount *signInPrompt
 	grid         bool
@@ -146,9 +147,9 @@ func appRoutes() []route {
 
 var notFound = route{
 	id: routeNotFound, title: "Not found", heading: heading(""),
-	view: func(a *app, c *ui.Context) {
-		ui.Column(c).Fill().Center().Children(func() {
-			a.message(c, m3.IconError, "Not found", "That page does not exist.", "", nil)
+	view: func(a *app) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			a.message(m3.IconError, "Not found", "That page does not exist.", "", nil)
 		})
 	},
 }

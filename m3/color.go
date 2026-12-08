@@ -3,7 +3,7 @@ package m3
 import (
 	"math"
 
-	"github.com/egoist/mygo/ui"
+	mygostyle "github.com/egoist/mygo/style"
 )
 
 type Palette struct {
@@ -11,7 +11,7 @@ type Palette struct {
 	Chroma float64
 }
 
-func (p Palette) Tone(t float64) ui.Color {
+func (p Palette) Tone(t float64) mygostyle.Color {
 	t = math.Max(0, math.Min(100, t))
 	return oklchToColor(toneToLightness(t), p.Chroma, p.Hue)
 }
@@ -27,7 +27,7 @@ func toneToLightness(tone float64) float64 {
 	return math.Cbrt(y)
 }
 
-func HueOf(c ui.Color) (hue, chroma float64) {
+func HueOf(c mygostyle.Color) (hue, chroma float64) {
 	_, a, b := colorToOklab(c)
 	chroma = math.Hypot(a, b)
 	hue = math.Atan2(b, a) * 180 / math.Pi
@@ -37,7 +37,7 @@ func HueOf(c ui.Color) (hue, chroma float64) {
 	return hue, chroma
 }
 
-func FromHue(hue float64) ui.Color {
+func FromHue(hue float64) mygostyle.Color {
 	return Palette{Hue: hue, Chroma: 0.14}.Tone(55)
 }
 
@@ -55,7 +55,7 @@ func linearToSRGB(v float64) float64 {
 	return 1.055*math.Pow(v, 1/2.4) - 0.055
 }
 
-func colorToOklab(c ui.Color) (l, a, b float64) {
+func colorToOklab(c mygostyle.Color) (l, a, b float64) {
 	r := srgbToLinear(float64(c.R) / 255)
 	g := srgbToLinear(float64(c.G) / 255)
 	bl := srgbToLinear(float64(c.B) / 255)
@@ -84,12 +84,12 @@ func inGamut(r, g, b float64) bool {
 	return r >= -eps && r <= 1+eps && g >= -eps && g <= 1+eps && b >= -eps && b <= 1+eps
 }
 
-func oklchToColor(l, c, h float64) ui.Color {
+func oklchToColor(l, c, h float64) mygostyle.Color {
 	if l <= 0 {
-		return ui.RGB(0, 0, 0)
+		return mygostyle.RGB(0, 0, 0)
 	}
 	if l >= 1 {
-		return ui.RGB(255, 255, 255)
+		return mygostyle.RGB(255, 255, 255)
 	}
 	rad := h * math.Pi / 180
 	cos, sin := math.Cos(rad), math.Sin(rad)
@@ -110,7 +110,7 @@ func oklchToColor(l, c, h float64) ui.Color {
 		v = math.Max(0, math.Min(1, linearToSRGB(math.Max(0, math.Min(1, v)))))
 		return uint8(math.Round(v * 255))
 	}
-	return ui.RGB(to8(r), to8(g), to8(b))
+	return mygostyle.RGB(to8(r), to8(g), to8(b))
 }
 
 type Style int
@@ -178,7 +178,7 @@ type Palettes struct {
 	Primary, Secondary, Tertiary, Neutral, NeutralVariant, Error Palette
 }
 
-func NewPalettes(seed ui.Color, style Style) Palettes {
+func NewPalettes(seed mygostyle.Color, style Style) Palettes {
 	hue, _ := HueOf(seed)
 	r := style.recipe()
 	return Palettes{
@@ -194,18 +194,18 @@ func NewPalettes(seed ui.Color, style Style) Palettes {
 type Scheme struct {
 	Dark bool
 
-	Primary, OnPrimary, PrimaryContainer, OnPrimaryContainer         ui.Color
-	Secondary, OnSecondary, SecondaryContainer, OnSecondaryContainer ui.Color
-	Tertiary, OnTertiary, TertiaryContainer, OnTertiaryContainer     ui.Color
-	Error, OnError, ErrorContainer, OnErrorContainer                 ui.Color
+	Primary, OnPrimary, PrimaryContainer, OnPrimaryContainer         mygostyle.Color
+	Secondary, OnSecondary, SecondaryContainer, OnSecondaryContainer mygostyle.Color
+	Tertiary, OnTertiary, TertiaryContainer, OnTertiaryContainer     mygostyle.Color
+	Error, OnError, ErrorContainer, OnErrorContainer                 mygostyle.Color
 
-	Surface, OnSurface, OnSurfaceVariant                          ui.Color
-	SurfaceDim, SurfaceBright                                     ui.Color
-	SurfaceContainerLowest, SurfaceContainerLow, SurfaceContainer ui.Color
-	SurfaceContainerHigh, SurfaceContainerHighest                 ui.Color
-	Outline, OutlineVariant                                       ui.Color
-	InverseSurface, InverseOnSurface, InversePrimary              ui.Color
-	Scrim, Shadow                                                 ui.Color
+	Surface, OnSurface, OnSurfaceVariant                          mygostyle.Color
+	SurfaceDim, SurfaceBright                                     mygostyle.Color
+	SurfaceContainerLowest, SurfaceContainerLow, SurfaceContainer mygostyle.Color
+	SurfaceContainerHigh, SurfaceContainerHighest                 mygostyle.Color
+	Outline, OutlineVariant                                       mygostyle.Color
+	InverseSurface, InverseOnSurface, InversePrimary              mygostyle.Color
+	Scrim, Shadow                                                 mygostyle.Color
 }
 
 func NewScheme(p Palettes, dark bool) Scheme {
@@ -253,16 +253,16 @@ func NewScheme(p Palettes, dark bool) Scheme {
 	s.InverseSurface = p.Neutral.Tone(pick(20, 90))
 	s.InverseOnSurface = p.Neutral.Tone(pick(95, 20))
 	s.InversePrimary = p.Primary.Tone(pick(80, 40))
-	s.Scrim = ui.RGB(0, 0, 0)
-	s.Shadow = ui.RGB(0, 0, 0)
+	s.Scrim = mygostyle.RGB(0, 0, 0)
+	s.Shadow = mygostyle.RGB(0, 0, 0)
 	return s
 }
 
-func Layer(base, over ui.Color, opacity float32) ui.Color {
+func Layer(base, over mygostyle.Color, opacity float32) mygostyle.Color {
 	return over.Alpha(opacity).Over(base)
 }
 
-func Contrast(a, b ui.Color) float64 {
+func Contrast(a, b mygostyle.Color) float64 {
 	la, lb := luminance(a), luminance(b)
 	if la < lb {
 		la, lb = lb, la
@@ -270,7 +270,7 @@ func Contrast(a, b ui.Color) float64 {
 	return (la + 0.05) / (lb + 0.05)
 }
 
-func luminance(c ui.Color) float64 {
+func luminance(c mygostyle.Color) float64 {
 	return 0.2126*srgbToLinear(float64(c.R)/255) + 0.7152*srgbToLinear(float64(c.G)/255) + 0.0722*srgbToLinear(float64(c.B)/255)
 }
 
@@ -322,10 +322,10 @@ func (s Scheme) Mix(o Scheme, t float32) Scheme {
 }
 
 type Colors struct {
-	Light, Dark map[string]ui.Color
+	Light, Dark map[string]mygostyle.Color
 }
 
-func (s *Scheme) Role(name string) *ui.Color {
+func (s *Scheme) Role(name string) *mygostyle.Color {
 	switch name {
 	case "primary":
 		return &s.Primary

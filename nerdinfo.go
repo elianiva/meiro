@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/ytdlp"
@@ -64,8 +65,6 @@ type playingAudio struct {
 	file    bool
 }
 
-type nerdState struct{ open bool }
-
 var audioFormats = map[string]string{
 	"139": "AAC, 48 kbps", "140": "AAC, 128 kbps", "141": "AAC, 256 kbps (Premium)",
 	"249": "Opus, ~50 kbps", "250": "Opus, ~70 kbps", "251": "Opus, ~130 kbps", "774": "Opus, ~256 kbps (Premium)",
@@ -74,13 +73,13 @@ var audioFormats = map[string]string{
 type detailRow struct{ label, value string }
 
 func (a *app) streamAddress() string {
-	if a.playing.videoID == a.current.VideoID {
+	if a.playing.videoID == a.current.Peek().VideoID {
 		if a.playing.file {
 			return ""
 		}
 		return a.playing.url
 	}
-	trace, _ := a.traces.get(a.current.VideoID)
+	trace, _ := a.traces.get(a.current.Peek().VideoID)
 	return trace.URL
 }
 
@@ -91,10 +90,10 @@ func (a *app) playbackDetails() []detailRow {
 			rows = append(rows, detailRow{label, value})
 		}
 	}
-	add("Track", a.current.Title+" ("+a.current.VideoID+")")
-	trace, traced := a.traces.get(a.current.VideoID)
+	add("Track", a.current.Peek().Title+" ("+a.current.Peek().VideoID+")")
+	trace, traced := a.traces.get(a.current.Peek().VideoID)
 	stream := a.streamAddress()
-	if a.playing.videoID == a.current.VideoID && a.playing.file {
+	if a.playing.videoID == a.current.Peek().VideoID && a.playing.file {
 		add("Source", "File on disk")
 		add("File", a.playing.url)
 	} else if traced {
@@ -118,7 +117,7 @@ func (a *app) playbackDetails() []detailRow {
 	add("Output", player.OutputFormat())
 	add("Speed", strconv.FormatFloat(a.player.Speed(), 'f', -1, 64)+"×")
 	add("Volume", strconv.Itoa(int(a.player.Volume()*100+0.5))+"%")
-	if a.loudnessOK {
+	if a.loudnessOK.Peek() {
 		add("Loudness", fmt.Sprintf("%.1f dB", a.loudness))
 	}
 	add("Equaliser", map[bool]string{true: "On", false: "Off"}[a.settings.EQOn])
@@ -154,41 +153,55 @@ func streamRows(stream string) []detailRow {
 	return rows
 }
 
-func (a *app) nerdDialog(c *ui.Context) {
-	d := a.nerd
-	if d == nil {
-		return
+// nerdDialog shows the playback details while a.nerd is open. It is made
+// once per theme: a.nerd is its open signal, which the dialog clears when it
+// closes. The rows are made as the dialog opens and follow what
+// plays and the settings while it shows.
+func (a *app) nerdDialog() {
+	c := ui.Current()
+	sc := m3.Live()
+	open := a.nerd
+	details := func() string {
+		var out strings.Builder
+		for _, row := range a.playbackDetails() {
+			fmt.Fprintf(&out, "%s\x00%s\x00", row.label, row.value)
+		}
+		return out.String()
 	}
-	if !d.open {
-		a.nerd = nil
-		return
-	}
-	sc := m3.Of(c).Scheme
-	rows := a.playbackDetails()
-	m3.Dialog(c, &d.open, 560, func() {
-		m3.EmphasizedText(c, m3.HeadlineSmall, "Playback details")
-		ui.Column(c).Padding(12, 16).Gap(8).Radius(m3.Large).Background(sc.SurfaceContainerHighest).Children(func() {
-			for i, row := range rows {
-				ui.Column(c).Gap(0).Key(c.Key("nerd-" + strconv.Itoa(i))).Children(func() {
-					m3.Text(c, m3.LabelSmall, row.label).TextColor(sc.OnSurfaceVariant)
-					m3.Text(c, m3.BodyMedium, row.value).TextColor(sc.OnSurface)
-				})
-			}
+	m3.Dialog(open, 560, func() {
+		// The body is made as the dialog opens. The rows follow the player
+		// (volume, speed, loudness) and what plays, frame by frame, as long
+		// as it shows.
+		shown := ui.NewSignal(details())
+		ui.OnFrame(func(ui.Frame) bool {
+			shown.Set(details())
+			return true
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			if stream := a.streamAddress(); stream != "" && m3.Button(c, m3.ButtonSpec{Label: "Copy URL", Kind: m3.TextOnly, Key: "copy-nerd-url"}).Clicked() {
-				c.WriteClipboard(stream)
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Copy", Kind: m3.TextOnly, Key: "copy-nerd"}).Clicked() {
+		m3.EmphasizedText(m3.HeadlineSmall, "Playback details")
+		region(a, "the playback details", shown.Get, func(string) {
+			ui.Column().Style(s.Padding(12, 16), s.Gap(8), s.Radius(m3.Large), s.Background(sc.SurfaceContainerHighest)).Children(func() {
+				for i, row := range a.playbackDetails() {
+					ui.Column().Style(s.Gap(0)).Key("nerd-" + strconv.Itoa(i)).Children(func() {
+						m3.Text(m3.LabelSmall, row.label).Style(s.TextColor(sc.OnSurfaceVariant))
+						m3.Text(m3.BodyMedium, row.value).Style(s.TextColor(sc.OnSurface))
+					})
+				}
+			})
+		})
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			region(a, "the copy URL button", func() string { shown.Get(); return a.streamAddress() }, func(stream string) {
+				if stream != "" {
+					m3.Button(m3.ButtonSpec{Label: "Copy URL", Kind: m3.TextOnly, Key: "copy-nerd-url", OnClick: func() { c.Clipboard().SetText(stream) }})
+				}
+			})
+			m3.Button(m3.ButtonSpec{Label: "Copy", Kind: m3.TextOnly, Key: "copy-nerd", OnClick: func() {
 				var out strings.Builder
-				for _, row := range rows {
+				for _, row := range a.playbackDetails() {
 					fmt.Fprintf(&out, "%s: %s\n", row.label, row.value)
 				}
-				c.WriteClipboard(out.String())
-			}
-			if m3.Button(c, m3.ButtonSpec{Label: "Close", Key: "close-nerd"}).Clicked() {
-				a.nerd = nil
-			}
+				c.Clipboard().SetText(out.String())
+			}})
+			m3.Button(m3.ButtonSpec{Label: "Close", Key: "close-nerd", OnClick: func() { open.Set(false) }})
 		})
 	})
 }

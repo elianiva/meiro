@@ -6,15 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/settings"
 )
 
 func TestTheSoundCardSwitchAndPreset(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 4400)
+	tt := newTester(t, a.view, 1000, 4400)
 	tt.Frame()
 
 	if err := tt.Click("Equaliser on"); err != nil {
@@ -59,7 +57,7 @@ func TestCrossfadeSwitchAndSliderReachThePlayerAndSurviveARestart(t *testing.T) 
 	a := newTestApp(t)
 	a.saver.Path = path
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 4400)
+	tt := newTester(t, a.view, 1000, 4400)
 	tt.Frame()
 	if got := a.player.Crossfade(); got != 0 {
 		t.Fatalf("crossfade starts at %v, want off", got)

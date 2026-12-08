@@ -1,20 +1,24 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
 
 	"github.com/elianiva/meiro/internal/keymap"
 )
 
 // commandPalette lists every shortcut action with the key the user bound to
-// it. Choosing one runs the same action the key does.
-func (a *app) commandPalette(c *ui.Context) {
-	var items []command.Item
-	if a.palette.Open {
+// it. Choosing one runs the same action the key does. Call it once in the
+// view: the items follow the palette's Open signal, the key map and the
+// open player.
+func (a *app) commandPalette() {
+	items := deriveFunc(func() []command.Item {
+		var items []command.Item
+		if !a.palette.Open.Get() {
+			return items
+		}
 		keys := a.keyMap()
 		for _, info := range keymap.Actions {
-			if info.Action == keymap.Palette || info.Action == keymap.ClosePlayer && !a.nowPlaying.open {
+			if info.Action == keymap.Palette || info.Action == keymap.ClosePlayer && !a.nowPlaying.open.Get() {
 				continue
 			}
 			item := command.Item{ID: string(info.Action), Title: info.Title, Detail: info.Group, Keywords: info.Group}
@@ -23,9 +27,11 @@ func (a *app) commandPalette(c *ui.Context) {
 			}
 			items = append(items, item)
 		}
-	}
+		return items
+	}, nil, a.t.keyboard)
 	a.palette.Label, a.palette.Placeholder = "Commands", "Type a command"
-	if id, ok := command.Palette(c, &a.palette, items); ok {
+	command.Palette(a.palette, items, func(id string) {
 		a.perform(keymap.Action(id))
-	}
+		a.sync()
+	})
 }

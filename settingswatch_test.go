@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/settings"
@@ -133,10 +134,9 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 	a.keyMap()
 
 	var shown m3.Scheme
-	tt := ui.NewTester(func(c *ui.Context) {
-		m3.Provide(c, a.resolveTheme(c))
-		shown = m3.Of(c).Scheme
-		ui.Box(c).Size(10, 10).Background(shown.Primary)
+	tt := newTester(t, func() {
+		a.openTheme(ui.Current(), true)
+		ui.Box().Style(style.Width(10), style.Height(10), style.Background(func() style.Color { shown = a.scheme(); return shown.Primary }))
 	}, 100, 100)
 	tt.Frame()
 	before := shown.Primary
@@ -181,7 +181,7 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 	}
 
 	tt.Frame()
-	tt.Advance(themeGlide + 20*time.Millisecond)
+	tt.Advance(time.Second)
 	want := m3.New(a.settings.Theme(uiFont), true).Scheme.Primary
 	if shown.Primary != want {
 		t.Errorf("primary = %v, want %v", shown.Primary, want)
@@ -225,7 +225,7 @@ func TestSettingsFileChangesSwitchTheMacDesktopPlayer(t *testing.T) {
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 	writeSettingsFile(t, a.saver.Path, a.settings)
 	a.settingsSeen, _ = os.ReadFile(a.saver.Path)
-	panel := ui.NewTester(a.notchView, 284, 38)
+	panel := newTester(t, a.notchView, 284, 38)
 	if err := panel.Click("Open notch lyrics"); err != nil {
 		t.Fatal(err)
 	}
@@ -234,17 +234,17 @@ func TestSettingsFileChangesSwitchTheMacDesktopPlayer(t *testing.T) {
 	writeSettingsFile(t, a.saver.Path, next)
 	a.checkSettings()
 	panel.Frame()
-	if !a.trayEnabled() || a.notch.expanded || a.notch.transitioning || panel.HasText("Notch panel") {
+	if !a.trayEnabled() || a.notch.expanded.Peek() || a.notch.transitioning.Peek() || panel.HasText("Notch panel") {
 		t.Fatal("editing showNotch did not immediately replace the expanded notch")
 	}
 	next.ShowNotch = true
 	writeSettingsFile(t, a.saver.Path, next)
 	a.checkSettings()
 	panel.Frame()
-	if a.trayEnabled() || !panel.HasText("Open notch lyrics") || a.notch.expanded {
+	if a.trayEnabled() || !panel.HasText("Open notch lyrics") || a.notch.expanded.Peek() {
 		t.Fatal("editing showNotch did not restore the compact notch")
 	}
-	if a.current.VideoID != "a" || a.player.Playing() || a.settings.NotifyTrack || a.saver.Pending() {
+	if a.current.Peek().VideoID != "a" || a.player.Playing() || a.settings.NotifyTrack || a.saver.Pending() {
 		t.Fatal("reloading the desktop choice changed playback, banners or wrote the file")
 	}
 }
@@ -276,7 +276,7 @@ func TestAutoSkipDislikedSettingPersists(t *testing.T) {
 	a := newTestApp(t)
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	if err := tt.Click("Search settings"); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestWavyProgressSettingCanBeTurnedOff(t *testing.T) {
 	a := newTestApp(t)
 	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if !a.settings.WavyProgress {
 		t.Fatal("the wave should be on by default")
@@ -335,7 +335,7 @@ func TestSettingsFileChangesApplyTheAIFilterToTheQueue(t *testing.T) {
 	current := youtube.MusicItem{VideoID: "current", Title: "Current"}
 	ai := youtube.MusicItem{VideoID: "ai", Title: "AI", AIDisclosure: youtube.AIAlteredOrGenerated}
 	a.queue.replace(current, []youtube.MusicItem{current, ai}, 0, "Album")
-	a.current = current
+	a.current.Set(current)
 
 	next := a.settings
 	next.ExcludeAIGenerated = true
@@ -348,8 +348,8 @@ func TestSettingsFileChangesApplyTheAIFilterToTheQueue(t *testing.T) {
 	if a.queue.find("ai") >= 0 {
 		t.Error("the marked future track survived the filter change")
 	}
-	if a.current.VideoID != "current" {
-		t.Errorf("the track playing changed to %q", a.current.VideoID)
+	if a.current.Peek().VideoID != "current" {
+		t.Errorf("the track playing changed to %q", a.current.Peek().VideoID)
 	}
 }
 
@@ -383,9 +383,12 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 	shown := func(mode string) m3.Scheme {
 		a.settings.Mode = mode
 		var s m3.Scheme
-		tt := ui.NewTester(func(c *ui.Context) { s = a.resolveTheme(c).Scheme; ui.Box(c).Size(10, 10) }, 100, 100)
+		tt := newTester(t, func() {
+			a.openTheme(ui.Current(), true)
+			ui.Box().Style(style.Width(10), style.Height(10), style.Background(func() style.Color { s = a.scheme(); return s.Primary }))
+		}, 100, 100)
 		tt.Frame()
-		tt.Advance(themeGlide + 20*time.Millisecond)
+		tt.Advance(time.Second)
 		return s
 	}
 	if got := shown("dark"); got.Primary != derived.Primary {
@@ -393,7 +396,7 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 	}
 	a.settings.Matugen = true
 	got := shown("dark")
-	if got.Primary != ui.Hex("#00e63a") || got.Surface != ui.Hex("#101510") {
+	if got.Primary != style.Hex("#00e63a") || got.Surface != style.Hex("#101510") {
 		t.Errorf("colours did not apply: primary %v, surface %v", got.Primary, got.Surface)
 	}
 	if got.Secondary != derived.Secondary {
@@ -407,7 +410,7 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.checkColors()
-	if got := shown("dark"); got.Primary != ui.Hex("#00e63a") {
+	if got := shown("dark"); got.Primary != style.Hex("#00e63a") {
 		t.Errorf("a half-written file changed the colours: %v", got.Primary)
 	}
 
@@ -423,7 +426,7 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 func TestColourSourceSwitchesBetweenFixedArtworkAndMatugen(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if !tt.HasText("Violet") || !tt.HasText("Palette") {
 		t.Fatal("the fixed source did not show the colour and palette pickers")
@@ -451,5 +454,67 @@ func TestColourSourceSwitchesBetweenFixedArtworkAndMatugen(t *testing.T) {
 		if got := tt.HasText("Violet"); got == (tc.dynamic || tc.matugen) {
 			t.Errorf("after %q: colour swatches shown = %v", tc.click, got)
 		}
+	}
+}
+
+func TestSystemModeFollowsTheSystemAppearance(t *testing.T) {
+	a := newTestApp(t)
+	a.settings.Seed, a.settings.Mode = "#6750a4", "system"
+	var shown m3.Scheme
+	tt := ui.NewTesterWith(func() {
+		a.openTheme(ui.Current(), true)
+		ui.Box().Style(style.Width(10), style.Height(10), style.Background(func() style.Color { shown = a.scheme(); return shown.Surface }))
+	}, 100, 100, ui.TesterOptions{})
+	t.Cleanup(func() {
+		if u := tt.Untracked(); len(u) > 0 {
+			t.Errorf("signals read outside a binding: %v", u)
+		}
+	})
+	tt.Frame()
+	tt.Advance(time.Second)
+	light, dark := m3.New(a.settings.Theme(uiFont), false).Scheme, m3.New(a.settings.Theme(uiFont), true).Scheme
+	if shown.Surface != light.Surface {
+		t.Fatalf("surface = %v in the light appearance, want %v", shown.Surface, light.Surface)
+	}
+
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	if mid := shown.Surface; mid == light.Surface || mid == dark.Surface {
+		t.Errorf("surface = %v a moment after the system went dark: it did not glide between %v and %v", mid, light.Surface, dark.Surface)
+	}
+	tt.Advance(time.Second)
+	if shown.Surface != dark.Surface || shown.Primary != dark.Primary {
+		t.Errorf("surface %v, primary %v after the system went dark, want %v and %v", shown.Surface, shown.Primary, dark.Surface, dark.Primary)
+	}
+
+	tt.SetDark(false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if shown.Surface != light.Surface {
+		t.Errorf("surface = %v after the system went light again, want %v", shown.Surface, light.Surface)
+	}
+
+	a.settings.Mode = "dark"
+	a.touch(a.t.settings)
+	tt.SetDark(false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if shown.Surface != dark.Surface {
+		t.Errorf("surface = %v in the dark mode, want %v", shown.Surface, dark.Surface)
+	}
+	a.settings.Mode = "system"
+	a.touch(a.t.settings)
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if shown.Surface != dark.Surface {
+		t.Errorf("surface = %v back in system mode with a dark system, want %v", shown.Surface, dark.Surface)
+	}
+	tt.SetDark(false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if shown.Surface != light.Surface {
+		t.Errorf("surface = %v back in system mode with a light system, want %v", shown.Surface, light.Surface)
 	}
 }

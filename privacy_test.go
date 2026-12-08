@@ -4,8 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/sentry"
 	"github.com/elianiva/meiro/internal/settings"
 )
@@ -37,11 +35,11 @@ func TestFirstRunAsksBeforeTheInstallPing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	a.saver.Path = path
 	a.startPrivacy()
-	if !a.privacy.ask {
+	if !a.privacy.ask.Peek() {
 		t.Fatal("the first run does not ask about the install ping")
 	}
 
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	for _, want := range []string{"Send one anonymous ping?", "No thanks", "Just ping", "Send details"} {
 		if !tt.HasText(want) {
@@ -67,7 +65,7 @@ func TestFirstRunAsksBeforeTheInstallPing(t *testing.T) {
 	if a.settings.UsagePing == nil || !*a.settings.UsagePing || !a.settings.UsagePingDetails || !a.settings.UsagePingSent {
 		t.Errorf("the answer came back as %+v", a.settings)
 	}
-	if a.privacy.ask {
+	if a.privacy.ask.Peek() {
 		t.Error("the notice stayed up after the answer")
 	}
 	a.saver.Wait()
@@ -76,8 +74,8 @@ func TestFirstRunAsksBeforeTheInstallPing(t *testing.T) {
 	next.settings = settings.Load(path)
 	next.capture = r.capture
 	next.startPrivacy()
-	if next.privacy.ask || len(r.events) != 1 {
-		t.Errorf("the next launch asked again (%v) or sent again (%v)", next.privacy.ask, r.events)
+	if next.privacy.ask.Peek() || len(r.events) != 1 {
+		t.Errorf("the next launch asked again (%v) or sent again (%v)", next.privacy.ask.Peek(), r.events)
 	}
 }
 
@@ -86,7 +84,7 @@ func TestJustPingSendsNoDetails(t *testing.T) {
 	r := &pingRecorder{}
 	a.capture = r.capture
 	a.startPrivacy()
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if err := tt.Click("Just ping"); err != nil {
 		t.Fatal(err)
@@ -110,7 +108,7 @@ func TestDecliningTheInstallPingSendsNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	a.saver.Path = path
 	a.startPrivacy()
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if err := tt.Click("No thanks"); err != nil {
 		t.Fatal(err)
@@ -128,8 +126,8 @@ func TestDecliningTheInstallPingSendsNothing(t *testing.T) {
 	next.settings = settings.Load(path)
 	next.capture = r.capture
 	next.startPrivacy()
-	if next.privacy.ask || len(r.events) != 0 {
-		t.Errorf("the next launch asked again (%v) or sent (%v)", next.privacy.ask, r.events)
+	if next.privacy.ask.Peek() || len(r.events) != 0 {
+		t.Errorf("the next launch asked again (%v) or sent (%v)", next.privacy.ask.Peek(), r.events)
 	}
 }
 
@@ -140,20 +138,20 @@ func TestCrashReportsFollowTheSwitch(t *testing.T) {
 
 	a.settings.CrashReports = false
 	a.crashed("loading a thing", "boom", []byte("goroutine 1 [running]"), false)
-	if a.crash.reported || len(r.crashes) != 0 {
-		t.Fatalf("a crash was sent with reports off: reported=%v crashes=%v", a.crash.reported, r.crashes)
+	if a.crash.Peek().reported || len(r.crashes) != 0 {
+		t.Fatalf("a crash was sent with reports off: reported=%v crashes=%v", a.crash.Peek().reported, r.crashes)
 	}
-	a.crash = nil
+	a.crash.Set(nil)
 
 	a.settings.CrashReports = true
 	a.crashed("loading a thing", "boom", []byte("goroutine 1 [running]"), false)
-	if !a.crash.reported || len(r.crashes) != 1 {
-		t.Fatalf("reported=%v crashes=%v, want one crash report", a.crash.reported, r.crashes)
+	if !a.crash.Peek().reported || len(r.crashes) != 1 {
+		t.Fatalf("reported=%v crashes=%v, want one crash report", a.crash.Peek().reported, r.crashes)
 	}
 	if got := r.crashes[0]; got.Where != "loading a thing" || got.Message != "boom" {
 		t.Errorf("report = %+v", got)
 	}
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if !tt.HasText("Crash reports are on") || !tt.HasText("to Sentry") {
 		t.Errorf("the crash dialog does not say the report was sent: %q", tt.Texts())
@@ -169,7 +167,7 @@ func TestPrivacyCardControlsBothMessages(t *testing.T) {
 	no := false
 	a.settings.UsagePing = &no
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if err := tt.Click("Search settings"); err != nil {
 		t.Fatal(err)
@@ -214,11 +212,11 @@ func TestABuildWithNoKeysIsSilent(t *testing.T) {
 	a := newTestApp(t)
 	a.capture, a.sendCrash = nil, nil
 	a.startPrivacy()
-	if a.privacy.ask {
+	if a.privacy.ask.Peek() {
 		t.Fatal("a build that cannot send asked anyway")
 	}
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	if tt.HasText("Anonymous ping") || tt.HasText("Crash reports") {
 		t.Errorf("a build that cannot send shows the privacy card: %q", tt.Texts())
