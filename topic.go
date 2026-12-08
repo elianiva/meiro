@@ -235,7 +235,7 @@ func (a *app) openTheme(c *ui.Context, fresh bool) {
 	ui.Watch(shown, func(th, _ *m3.Theme) {
 		u := th.UI(c.Theme())
 		light, dark := *u, *u
-		if th.Config.Mode == m3.System {
+		if th.Mode == m3.System {
 			// What a Tester picks by (a window asks the system), and
 			// the same as the theme's own Dark.
 			light.Dark, dark.Dark = false, true
