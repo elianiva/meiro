@@ -150,6 +150,8 @@ go_library(
         "loudness.go",
         "lyrics.go",
         "main.go",
+        "malloc_linux.go",
+        "malloc_other.go",
         "mcp.go",
         "mcpsettings.go",
         "mediasession.go",
@@ -238,6 +240,9 @@ go_library(
         "@rules_go//go/platform:ios": [
             "@com_github_go_macos_objc//:objc",
         ],
+        "@rules_go//go/platform:linux": [
+            "@com_github_ebitengine_purego//:purego",
+        ],
         "//conditions:default": [],
     }),
 )
@@ -279,6 +284,7 @@ go_test(
         "swipe_test.go",
         "theme_focus_test.go",
         "zoom_test.go",
+        "zz_proof_mem_test.go",
     ],
     embed = [":meiro_lib"],
     # The app's tests share the fake YouTube's state, so they cannot run in

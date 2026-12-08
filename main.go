@@ -64,6 +64,7 @@ func main() {
 		}
 		return
 	}
+	mmapLargeAllocations()
 	debug.SetGCPercent(gcPercentForArtworkHeavyHeap)
 	stopMemprof := memprof.Start(15 * time.Second)
 	proc.ExtendPath()
