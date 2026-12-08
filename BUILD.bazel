@@ -284,7 +284,6 @@ go_test(
         "swipe_test.go",
         "theme_focus_test.go",
         "zoom_test.go",
-        "zz_proof_mem_test.go",
     ],
     embed = [":meiro_lib"],
     # The app's tests share the fake YouTube's state, so they cannot run in
