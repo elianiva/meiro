@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/artwork"
@@ -670,6 +671,26 @@ func TestSearchLoadsTheNextPageItself(t *testing.T) {
 		if r.kind == rowMore {
 			t.Fatalf("a search offers the button that asks: %q", tt.Texts())
 		}
+	}
+}
+
+// The results land on another goroutine while the window keeps drawing, as
+// in the app: all of them fit in view, and the next page is asked for
+// without any scrolling or revisiting.
+func TestSearchLoadsTheNextPageWhenResultsLandLater(t *testing.T) {
+	a := newTestApp(t)
+	a.run = func(work func()) { go work() }
+	a.router.Push("/search")
+	a.runSearch("yor", "")
+	searchesMore.Store(0)
+	tt := newTester(t, a.view, 1000, 700)
+	deadline := time.Now().Add(5 * time.Second)
+	for !tt.HasText("Later Song") {
+		if time.Now().After(deadline) {
+			t.Fatalf("the next page never arrived (asked %d times): %q", searchesMore.Load(), tt.Texts())
+		}
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
@@ -2618,5 +2639,46 @@ func TestSortingAPlaylistGlidesItsRowsToTheirNewPlaces(t *testing.T) {
 	tt.Frame()
 	if got := top("Ameiro"); got != last {
 		t.Fatalf("the row settled at %v, want %v", got, last)
+	}
+}
+
+func TestSignInDialogFollowsATheme(t *testing.T) {
+	a := newTestApp(t)
+	a.settings.Seed, a.settings.Mode = "#6750a4", "light"
+	a.openSignIn()
+	tt := newTester(t, a.view, 800, 700)
+	tt.Frame()
+	tt.Advance(time.Second)
+	panel, ok := tt.Find("dialog-panel")
+	if !ok {
+		t.Fatal("the sign in dialog is not open")
+	}
+	badge := func() style.Color { // the 56 DIP badge at the dialog's top left
+		c := tt.Image().RGBAAt(int(panel.X)+40, int(panel.Y)+40)
+		return style.RGB(c.R, c.G, c.B)
+	}
+	near := func(a, b style.Color) bool {
+		d := func(x, y uint8) int { return max(int(x)-int(y), int(y)-int(x)) }
+		return d(a.R, b.R) <= 1 && d(a.G, b.G) <= 1 && d(a.B, b.B) <= 1
+	}
+	was := a.scheme().PrimaryContainer
+	if got := badge(); !near(got, was) {
+		t.Fatalf("the badge is %v, want the theme's %v", got, was)
+	}
+	button, _ := tt.Find("Sign in with a browser window")
+
+	a.settings.Seed = "#006a60"
+	a.touch(a.t.settings, a.t.theme)
+	tt.Frame()
+	tt.Advance(time.Second)
+	now := a.scheme().PrimaryContainer
+	if now == was {
+		t.Fatal("the seed did not change the colours")
+	}
+	if got := badge(); !near(got, now) {
+		t.Errorf("the badge is %v after the theme changed, want %v", got, now)
+	}
+	if again, _ := tt.Find("Sign in with a browser window"); again != button {
+		t.Errorf("the dialog moved: %+v, was %+v", again, button)
 	}
 }
