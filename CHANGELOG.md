@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Changed
 
 - **Faster, lighter window.** Meiro now runs on the new MyGo 1.0 engine, which redraws only what changed. Idle windows use almost no CPU and scrolling and typing stay smooth. Linux builds move to GTK 4.
