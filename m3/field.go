@@ -45,7 +45,15 @@ type TextFieldSpec struct {
 	Error      func() string
 	// Secret hides the text and adds a button that shows it.
 	Secret bool
-	Key    any
+	// Suffix follows the text, such as a unit; it shows once the label is
+	// in the outline.
+	Suffix string
+	// Lines above 1 make the field a text area that tall.
+	Lines int
+	// Width fixes the field's width; 0 grows it to fill its row.
+	Width     float32
+	AutoFocus bool
+	Key       any
 	// Container is the surface behind the field, which the label cuts the
 	// outline with. Default: SurfaceContainerLow.
 	Container Source
@@ -63,9 +71,16 @@ func TextField(spec TextFieldSpec) ui.Element {
 	failed := func() bool { return spec.Error != nil && spec.Error() != "" }
 	shown := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
-	col := ui.Column().Key(spec.Key).Style(s.Gap(4), s.MinWidth(0), s.Grow(1))
+	col := ui.Column().Key(spec.Key).Style(s.Gap(4), s.MinWidth(0))
+	if spec.Width > 0 {
+		col.Style(s.Width(spec.Width), s.NoShrink(true))
+	} else {
+		col.Style(s.Grow(1))
+	}
+	lines := max(spec.Lines, 1)
 	col.Children(func() {
-		box := ui.Row().Key("box").Style(s.Height(56), s.Radius(ExtraSmall), s.Cursor(s.CursorText), s.Align(s.Center))
+		box := ui.Row().Key("box").Style(s.Height(float32(lines)*BodyLarge.Line+32), s.Radius(ExtraSmall), s.Cursor(s.CursorText),
+			s.Align(pick(lines > 1, s.Start, s.Center)))
 		box.OnHover(func(in bool) { hovered.Set(in) })
 		focused := box.FocusWithin
 		floated := func() bool { return focused() || spec.Value.Get() != "" }
@@ -90,13 +105,39 @@ func TextField(spec TextFieldSpec) ui.Element {
 				return sc().Outline
 			}))
 		box.Children(func() {
-			field := ui.TextInputBase(spec.Value)
-			field.Password(func() bool { return spec.Secret && !shown.Get() })
-			field.OnSubmit(func() { call(spec.OnSubmit) })
-			field.OnChange(func() { call(spec.OnChange) })
-			field.Key("input").Label(spec.Label).FocusRing(false).
-				Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(16, pick(spec.Secret, float32(0), 16), 16, 16),
-					s.FontSize(BodyLarge.Size), s.TextColor(func() s.Color { return sc().OnSurface }))
+			text := s.Of(s.FontSize(BodyLarge.Size), s.TextColor(func() s.Color { return sc().OnSurface }))
+			if lines > 1 {
+				// A text area scrolls inside its own box; the clipped box
+				// around it keeps lines that scroll away off the outline.
+				ui.Box().Key("area").Style(s.Grow(1), s.MinWidth(0), s.Padding(16), s.Overflow(s.Clip)).Children(func() {
+					area := ui.TextAreaBase(spec.Value).Lines(lines, lines)
+					area.OnChange(func() { call(spec.OnChange) })
+					area.Key("input").Label(spec.Label).FocusRing(false).Style(s.Width(s.Fill), s.FixedLineHeight(BodyLarge.Line), text)
+					if spec.AutoFocus {
+						area.AutoFocus()
+					}
+				})
+			} else {
+				field := ui.TextInputBase(spec.Value)
+				field.Password(func() bool { return spec.Secret && !shown.Get() })
+				field.OnSubmit(func() { call(spec.OnSubmit) })
+				field.OnChange(func() { call(spec.OnChange) })
+				right := float32(16)
+				if spec.Suffix != "" || spec.Secret {
+					right = 0
+				}
+				field.Key("input").Label(spec.Label).FocusRing(false).
+					Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(16, right, 16, 16), text)
+				if spec.AutoFocus {
+					field.AutoFocus()
+				}
+			}
+			if spec.Suffix != "" {
+				BodyLarge.Style(ui.Text(spec.Suffix), false).Key("suffix").PassThrough(true).
+					Style(s.Padding(0, pick(spec.Secret, float32(0), 16), 0, 4), s.NoShrink(true), s.TextColor(func() s.Color {
+						return pick(floated(), sc().OnSurfaceVariant, s.Transparent)
+					}))
+			}
 			y := Animate(func() float32 { return pick(floated(), float32(-28), 0) }, EffectsDefault)
 			scale := Animate(func() float32 { return pick(floated(), float32(0.75), 1) }, EffectsDefault)
 			Text(BodyLarge, spec.Label).Key("label").PassThrough(true).

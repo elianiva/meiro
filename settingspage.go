@@ -415,29 +415,23 @@ func (a *app) playbackCacheCard() {
 		return a.cacheDirectoryText
 	}, a.t.cache)
 	dirError := derive(func() string { return a.cacheDirError }, a.t.cache)
-	hasLimitError := ui.NewMemo(func() bool { return limitError.Get() != "" })
 	hasDirError := ui.NewMemo(func() bool { return dirError.Get() != "" })
 	a.settingsCard("Playback cache", m3.IconFolder, func() {
 		ui.Column().Style(s.Gap(12)).Children(func() {
 			settingLabel("Keep recent songs", "Enter any non-negative whole number and press Enter to apply. Set 0 to turn the cache off. Older songs are removed first; each is kept in the format YouTube serves it, in a private Meiro cache folder.")
-			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-				input := ui.TextInputBase(text).
-					Placeholder("10")
-				input.OnSubmit(a.on(func() {
-					if limit, err := strconv.Atoi(strings.TrimSpace(a.cacheSongsText)); err == nil && limit >= 0 {
-						a.setAudioCacheLimit(limit)
-						a.cacheLimitError = ""
-					} else {
-						a.cacheLimitError = "Enter a whole number of 0 or more."
-					}
-					a.touch(a.t.cache)
-				}))
-				input.Key("audio-cache-limit").
-					Style(s.Width(128), s.Height(48), s.NoShrink(true), s.Padding(12), s.Radius(m3.Medium), s.Background(sc.SurfaceContainerHigh), s.TextColor(sc.OnSurface), s.FontSize(16)).Label("Songs to cache")
-				m3.Text(m3.BodyMedium, "songs").Style(s.Width(48), s.Shrink(0), s.TextColor(sc.OnSurfaceVariant))
-			})
-			ui.Show(hasLimitError, func() {
-				boundText(m3.BodyMedium, limitError.Get, sc.Error)
+			ui.Row().Children(func() {
+				m3.TextField(m3.TextFieldSpec{
+					Value: text, Label: "Songs to cache", Suffix: "songs", Width: 240, Key: "audio-cache-limit", Error: limitError.Get,
+					OnSubmit: a.on(func() {
+						if limit, err := strconv.Atoi(strings.TrimSpace(a.cacheSongsText)); err == nil && limit >= 0 {
+							a.setAudioCacheLimit(limit)
+							a.cacheLimitError = ""
+						} else {
+							a.cacheLimitError = "Enter a whole number of 0 or more"
+						}
+						a.touch(a.t.cache)
+					}),
+				})
 			})
 			settingLabel("Cache folder", "Meiro creates a private ‘Meiro Audio Cache’ folder inside this location. Changing folders removes the songs Meiro cached in the old one.")
 			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
