@@ -58,6 +58,7 @@ var settingsRows = []settingsRow{
 	{key: "h-account", heading: "Account"},
 	{key: "account", search: "sign in profile account session", card: (*app).accountCard},
 	{key: "lastfm", search: "last.fm scrobbling music service", card: (*app).lastFMCard},
+	{key: "listenbrainz", search: "listenbrainz scrobbling music service token server self-hosted koito", card: (*app).listenBrainzCard},
 
 	{key: "h-look", heading: "Appearance and sound"},
 	{key: "appearance", search: "theme appearance system light dark colour color colours colors violet indigo blue sky teal green lime amber orange red rose orchid hue palette tonal spot vibrant expressive neutral monochrome artwork dynamic matugen source wavy progress wave flat bar", card: (*app).appearanceCard},

@@ -30,6 +30,8 @@ func TestComponentsMount(t *testing.T) {
 			Slider(val2, 0, 10, SliderSpec{Label: "s", Wavy: true, Waving: true})
 			SearchBar(SearchSpec{Value: val, Placeholder: "p", Dismiss: true})
 			SearchBar(SearchSpec{Value: val, Placeholder: "p", Underline: true})
+			TextField(TextFieldSpec{Value: val, Label: "Token", Supporting: "s", Secret: true})
+			TextField(TextFieldSpec{Value: val, Label: "Server", Error: func() string { return "e" }})
 			Rail(RailSpec{Items: []NavItem{{ID: "a", Label: "A", Icon: IconHome, Hint: []KeyPart{{Text: "1"}}}, {ID: "b", Label: "B", Icon: IconHome}}, Selected: cur, Expanded: exp})
 			Menu(a, menu, 200, func() { MenuItem("one", IconPlay) })
 			Carousel(cs, "c", 8, 8, func() { ui.Text("x") })

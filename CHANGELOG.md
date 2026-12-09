@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **ListenBrainz scrobbling, also to your own server.** In Settings, enter your ListenBrainz user token, or the address of any server that speaks the ListenBrainz API, such as Koito. Meiro sends what is playing and each play by the same rules as Last.fm, and you can use both at once. Plays that could not be sent are kept and retried, also after a restart, and the token is encrypted on disk.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed
