@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Now Playing in a tall window.** In a portrait window the artwork and playback controls take the top half and Up next, Lyrics and Related the bottom half, across the full width, instead of squeezing the panel beside the artwork.
+
 ### Added
 
 - **Like and dislike from the mini player.** When you are signed in, the mini player shows the heart and thumbs down beside the song, as Now Playing does.
