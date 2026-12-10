@@ -426,7 +426,7 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 func TestColourSourceSwitchesBetweenFixedArtworkAndMatugen(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 1400)
 	tt.Frame()
 	if !tt.HasText("Violet") || !tt.HasText("Palette") {
 		t.Fatal("the fixed source did not show the colour and palette pickers")

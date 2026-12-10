@@ -294,10 +294,9 @@ func (a *app) signInForm(k signInKey) {
 		m3.Text(m3.BodyMedium, "To paste it: open music.youtube.com while signed in, open your browser's developer tools (F12) and go to the Network tab, reload, pick a request to music.youtube.com, and copy the value of its Cookie request header.").Style(style.TextColor(sc.OnSurfaceVariant))
 		cookie := s.cookieSignal()
 		ui.Watch(cookie.Get, func(v, _ string) { s.cookie = v })
-		ui.Column().Key("cookie-box").Style(style.Padding(12, 16), style.Radius(m3.Large), style.Background(sc.SurfaceContainerHighest),
-			style.FocusWithin(style.BorderWidth(2), style.BorderColor(style.Palette.Accent))).Children(func() {
-			ui.TextAreaBase(cookie).Placeholder("Paste the Cookie header").Key("cookie").Label("Cookie header").
-				Style(style.Height(96), style.FontSize(14), style.TextColor(sc.OnSurface)).AutoFocus()
+		m3.TextField(m3.TextFieldSpec{
+			Value: cookie, Label: "Cookie header", Lines: 3, Key: "cookie", AutoFocus: true,
+			Container: sc.SurfaceContainerHigh,
 		})
 	}
 	m3.Text(m3.BodyMedium, "Meiro saves the session in a file in its data folder that only your user can read. Sign out to remove Meiro's saved copy.").Style(style.TextColor(sc.OnSurfaceVariant))

@@ -305,16 +305,17 @@ func (a *app) syncedLyrics() {
 			return true
 		}
 		off := (b.Y + b.H/2) - (v.Y + v.H/2)
+		target := max(scroll.Y()+off, 0)
 		switch {
 		case !l.settled:
-			if max(off, -off) > centeredWithinDIPs {
-				scroll.ScrollTo(0, scroll.Y()+off)
+			if max(target-scroll.Y(), scroll.Y()-target) > centeredWithinDIPs {
+				scroll.ScrollTo(0, target)
 			} else {
 				l.settled, l.centerPending = true, false
 			}
 		default:
 			l.centerPending = false
-			scroll.ScrollTo(0, scroll.Y()+off, lyricScroll)
+			scroll.ScrollTo(0, target, lyricScroll)
 		}
 		return l.centerPending
 	})
@@ -322,11 +323,11 @@ func (a *app) syncedLyrics() {
 		view = ui.ScrollView().Key("lyrics").TrackScroll(scroll).Style(s.Grow(1))
 		vsize := view.Size()
 		view.Style(s.Dynamic(func() s.Attr {
-			pad := max(vsize.Get().Height/2-40, 40)
+			end := max(vsize.Get().Height/2-40, 40)
 			if now.Get() <= 0 {
-				pad = 16
+				end = 16
 			}
-			return s.Padding(pad, 16, pad)
+			return s.Padding(16, 16, end)
 		}))
 		view.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(lyricMeasure), s.AlignSelf(s.Center)).Children(func() {

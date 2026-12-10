@@ -8,8 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/elianiva/meiro/internal/credits"
 	"github.com/elianiva/meiro/internal/lastfm"
+	"github.com/elianiva/meiro/internal/listenbrainz"
 	"github.com/elianiva/meiro/internal/secretfile"
 	"github.com/elianiva/meiro/youtube"
 )
@@ -53,14 +56,43 @@ type scrobbler struct {
 
 	listen *lastfm.Listen
 	queued map[string]struct{}
+
+	lb listenBrainz
+}
+
+// listenBrainz is the ListenBrainz side of the scrobbler: the server is
+// a.settings.ListenBrainzURL and the user's token is in store.
+type listenBrainz struct {
+	store     secretfile.File
+	outbox    *lastfm.Outbox
+	version   string
+	token     string
+	reconnect bool
+	connect   task
+	load      task
+	flush     task
+	// serverErr and tokenErr say what is wrong with the form's fields.
+	serverErr, tokenErr string
+
+	// urlText and tokenText are the settings form's fields.
+	urlText, tokenText *ui.Signal[string]
 }
 
 func newScrobbler() scrobbler {
-	return scrobbler{client: lastFMClient(), outbox: &lastfm.Outbox{}, credits: &credits.Cache{}, now: time.Now, queued: map[string]struct{}{}}
+	return scrobbler{client: lastFMClient(), outbox: &lastfm.Outbox{}, credits: &credits.Cache{}, now: time.Now, queued: map[string]struct{}{}, lb: listenBrainz{outbox: &lastfm.Outbox{}, urlText: ui.NewSignal(listenbrainz.DefaultRoot), tokenText: ui.NewSignal("")}}
 }
 
-func (a *app) scrobbling() bool {
-	return a.settings.LastFMUser != "" && !a.settings.LastFMPaused
+func (a *app) lastFMOn() bool { return a.settings.LastFMUser != "" && !a.settings.LastFMPaused }
+
+func (a *app) listenBrainzOn() bool {
+	return a.settings.ListenBrainzUser != "" && !a.settings.ListenBrainzPaused
+}
+
+// scrobbling reports whether any service takes plays now.
+func (a *app) scrobbling() bool { return a.lastFMOn() || a.listenBrainzOn() }
+
+func (a *app) listenBrainzClient() *listenbrainz.Client {
+	return &listenbrainz.Client{Root: a.settings.ListenBrainzURL, Version: a.scrobble.lb.version}
 }
 
 func scrobbleTrack(item youtube.MusicItem) lastfm.Track {
@@ -99,7 +131,7 @@ func (a *app) withKnownCredits(item youtube.MusicItem) youtube.MusicItem {
 }
 
 func (a *app) learnCredits(items ...youtube.MusicItem) {
-	if a.settings.LastFMUser == "" {
+	if a.settings.LastFMUser == "" && a.settings.ListenBrainzUser == "" {
 		return
 	}
 	for _, item := range items {
@@ -148,8 +180,10 @@ func (a *app) lookupCredits(item youtube.MusicItem) {
 	})
 }
 
+// followCurrent starts following the current track for a service that has
+// just turned on. A listen another service follows already goes on.
 func (a *app) followCurrent() {
-	if a.current.Peek().VideoID != "" && a.player.Active() {
+	if a.scrobble.listen == nil && a.current.Peek().VideoID != "" && a.player.Active() {
 		a.beginListen(a.current.Peek(), false)
 	}
 }
@@ -176,16 +210,24 @@ func (a *app) observe(at time.Time, position, total time.Duration) {
 	case lastfm.Started:
 		a.sendNowPlaying(l.Track)
 	case lastfm.Qualified:
-		s.outbox.Add(l.Scrobble(total))
-		a.touch(a.t.lastfm)
+		play := l.Scrobble(total)
+		if a.lastFMOn() {
+			s.outbox.Add(play)
+			a.touch(a.t.lastfm)
+		}
+		if a.listenBrainzOn() {
+			s.lb.outbox.Add(play)
+			a.touch(a.t.listenbrainz)
+		}
 		a.flushScrobbles()
 	case lastfm.Nothing:
 	}
 }
 
 func (a *app) sendNowPlaying(track lastfm.Track) {
+	a.sendListenBrainzNowPlaying(track)
 	s := &a.scrobble
-	if s.session == "" || s.reconnect || !s.client.Configured() {
+	if !a.lastFMOn() || s.session == "" || s.reconnect || !s.client.Configured() {
 		return
 	}
 	client, key := s.client, s.session
@@ -211,14 +253,21 @@ func (a *app) scrobbleFailed(err error) {
 	}
 }
 
+// flushScrobbles sends the plays waiting for each service.
 func (a *app) flushScrobbles() {
+	a.flushLastFM()
+	a.flushListenBrainz()
+}
+
+func (a *app) flushLastFM() {
 	s := &a.scrobble
 	if s.session == "" || s.reconnect || !s.client.Configured() || s.flush.busy() || s.outbox.Len() == 0 {
 		return
 	}
 	client, key, outbox, now, sleep := s.client, s.session, s.outbox, s.now, a.sleep
 	startTask(a, &s.flush, noTimeout, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, deliver(ctx, client, key, outbox, now, sleep)
+		send := func(ctx context.Context, batch []lastfm.Scrobble) error { return client.Scrobble(ctx, key, batch) }
+		return struct{}{}, deliver(ctx, send, lastfm.InvalidSession, lastfm.Transient, outbox, now, sleep)
 	}, func(_ struct{}, failure error) {
 		a.touch(a.t.lastfm)
 		if failure != nil {
@@ -226,11 +275,15 @@ func (a *app) flushScrobbles() {
 			a.scrobbleFailed(failure)
 			return
 		}
-		a.flushScrobbles()
+		a.flushLastFM()
 	})
 }
 
-func deliver(ctx context.Context, client *lastfm.Client, key string, outbox *lastfm.Outbox, now func() time.Time, sleep func(context.Context, time.Duration) error) error {
+// deliver sends the outbox's plays in batches with send. A refused
+// account stops it, a transient failure is retried with backoff, and a
+// batch rejected otherwise is retried one play at a time, dropping the
+// plays the service will never take.
+func deliver(ctx context.Context, send func(context.Context, []lastfm.Scrobble) error, refused, transient func(error) bool, outbox *lastfm.Outbox, now func() time.Time, sleep func(context.Context, time.Duration) error) error {
 	limit, failures := lastfm.MaxBatch, 0
 	for {
 		batch := outbox.Batch(now())
@@ -239,7 +292,7 @@ func deliver(ctx context.Context, client *lastfm.Client, key string, outbox *las
 		}
 		batch = batch[:min(len(batch), limit)]
 		callCtx, cancel := context.WithTimeout(ctx, scrobbleCallTimeout)
-		err := client.Scrobble(callCtx, key, batch)
+		err := send(callCtx, batch)
 		cancel()
 		switch {
 		case err == nil:
@@ -247,9 +300,9 @@ func deliver(ctx context.Context, client *lastfm.Client, key string, outbox *las
 			limit, failures = lastfm.MaxBatch, 0
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case lastfm.InvalidSession(err):
+		case refused(err):
 			return err
-		case lastfm.Transient(err):
+		case transient(err):
 			failures++
 			if failures >= flushAttempts {
 				return err
@@ -260,7 +313,7 @@ func deliver(ctx context.Context, client *lastfm.Client, key string, outbox *las
 		case len(batch) > 1:
 			limit = 1
 		default:
-			log.Printf("last.fm: dropping %q by %q: %v", batch[0].Title, batch[0].Artist, err)
+			log.Printf("scrobble: dropping %q by %q: %v", batch[0].Title, batch[0].Artist, err)
 			outbox.Done(1)
 		}
 	}
@@ -276,6 +329,7 @@ func (a *app) openScrobbler(session secretfile.File, outboxPath string) {
 func (a *app) openCredits(path string) { a.scrobble.credits = credits.Open(path) }
 
 func (a *app) loadScrobbleSession() {
+	a.loadListenBrainzToken()
 	s := &a.scrobble
 	if a.settings.LastFMUser == "" || s.session != "" || s.load.busy() || s.store.Path == "" {
 		return

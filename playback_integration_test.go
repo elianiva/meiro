@@ -2199,6 +2199,38 @@ func TestRemovingAQueuedTrackGlidesTheRowsBelowIntoPlace(t *testing.T) {
 	}
 }
 
+func TestNowPlayingStacksThePanelBelowInATallWindow(t *testing.T) {
+	a := newTestApp(t)
+	a.queue.restore(playstate.State{Items: tracks("a", "b"), Index: 0, RecStart: -1})
+	a.current.Set(a.queue.current())
+	tt := newTester(t, a.view, 1080, 1880)
+	tt.Frame()
+	a.openPlayer(tabQueue, false)
+	for range 5 {
+		tt.Frame()
+	}
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	volume, ok := tt.Find("Volume")
+	if !ok {
+		t.Fatalf("no volume control: %q", tt.Texts())
+	}
+	upNext, okUp := tt.Find("Up next")
+	related, okRelated := tt.Find("Related")
+	if !okUp || !okRelated {
+		t.Fatalf("a tall window hides the side panel: %q", tt.Texts())
+	}
+	if upNext.Y < volume.Y+volume.H {
+		t.Fatalf("the panel's tabs at %.0f are not below the playback controls ending at %.0f", upNext.Y, volume.Y+volume.H)
+	}
+	if upNext.Y > 1880*0.6 {
+		t.Fatalf("the panel starts at %.0f, far below the middle of a 1880 tall window", upNext.Y)
+	}
+	if span := related.X + related.W - upNext.X; span < 900 {
+		t.Fatalf("the panel's tabs span %.0f of a 1080 wide window, want the full width", span)
+	}
+}
+
 func TestNowPlayingGrowsWithALargeWindow(t *testing.T) {
 	measure := func(w, h int) (controls, play, side, panel float32) {
 		a := newTestApp(t)

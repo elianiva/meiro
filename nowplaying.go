@@ -181,6 +181,7 @@ const riseDistance = 80
 // that remake it.
 type panelLayout struct {
 	wide, short bool
+	portrait    bool
 	queueOnly   bool
 }
 
@@ -229,15 +230,20 @@ func (a *app) nowPlayingView() {
 	panel.Children(func() {
 		layout := func() panelLayout {
 			sz := size.Get()
-			return panelLayout{wide: sz.Width > 1040 && (sz.Height >= 700 || sz.Width > 1320), short: sz.Height < 700, queueOnly: np.queueOnly.Get()}
+			portrait := sz.Height > sz.Width*1.2 && sz.Height >= 900
+			wide := !portrait && sz.Width > 1040 && (sz.Height >= 700 || sz.Width > 1320)
+			return panelLayout{wide: wide, short: sz.Height < 700, portrait: portrait, queueOnly: np.queueOnly.Get()}
 		}
-		region(a, "the player header", func() panelLayout { l := layout(); return panelLayout{wide: l.wide, queueOnly: l.queueOnly} }, func(l panelLayout) {
+		region(a, "the player header", func() panelLayout {
+			l := layout()
+			return panelLayout{wide: l.wide, portrait: l.portrait, queueOnly: l.queueOnly}
+		}, func(l panelLayout) {
 			ui.Row().Style(s.Height(76), s.Padding(0, pageGutter-8, 0, pageGutter-8), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				a.hinted(func() {
 					m3.IconButton(m3.IconButtonSpec{Icon: m3.IconExpandMore, Label: "Close the player", Key: "np-close", OnClick: a.on(func() { np.closing.Set(true) })})
 				}, keymap.ClosePlayer)
 				m3.EmphasizedText(m3.TitleMedium, "Now playing").Style(s.TextColor(sc.OnSurfaceVariant), s.Grow(1))
-				if !l.wide {
+				if !l.wide && !l.portrait {
 					m3.IconButton(m3.IconButtonSpec{
 						Icon: m3.IconQueue, Label: "Up next", Toggle: true, Selected: l.queueOnly, Kind: m3.TonalIcon, Key: "np-queue",
 						OnClick: a.on(func() { np.queueOnly.Set(!np.queueOnly.Peek()) }),
@@ -245,43 +251,49 @@ func (a *app) nowPlayingView() {
 				}
 			})
 		})
-		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(nowPlayingGap), s.Align(s.Stretch), s.Padding(0, pageGutter, pageGutter)).Children(func() {
-			type mainKey struct {
-				show, short bool
-				art         float32
+		region(a, "the player body", func() bool { return layout().portrait }, func(portrait bool) {
+			if portrait {
+				a.nowPlayingPortrait()
+				return
 			}
-			region(a, "the player main", func() mainKey {
-				l := layout()
-				if !l.wide && l.queueOnly {
-					return mainKey{}
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(nowPlayingGap), s.Align(s.Stretch), s.Padding(0, pageGutter, pageGutter)).Children(func() {
+				type mainKey struct {
+					show, short bool
+					art         float32
 				}
-				w, h := size.Get().Width, size.Get().Height
-				room := panelSize.Get().Width
-				if room <= 0 {
-					room = w
-				}
-				room -= 2 * pageGutter
-				if l.wide {
-					room -= sidePanelWidth(w) + nowPlayingGap
-				}
-				art := min(max(h-420, 300), 640, max(room-40, 300))
-				if l.short {
-					art = min(max(h-200, 160), 320)
-				}
-				return mainKey{true, l.short, art}
-			}, func(k mainKey) {
-				if k.show {
-					a.nowPlayingMain(k.short, k.art)
-				}
-			})
-			type sideKey struct{ show, wide bool }
-			region(a, "the player side", func() sideKey {
-				l := layout()
-				return sideKey{l.wide || l.queueOnly, l.wide}
-			}, func(k sideKey) {
-				if k.show {
-					a.sidePanel(k.wide, false)
-				}
+				region(a, "the player main", func() mainKey {
+					l := layout()
+					if !l.wide && l.queueOnly {
+						return mainKey{}
+					}
+					w, h := size.Get().Width, size.Get().Height
+					room := panelSize.Get().Width
+					if room <= 0 {
+						room = w
+					}
+					room -= 2 * pageGutter
+					if l.wide {
+						room -= sidePanelWidth(w) + nowPlayingGap
+					}
+					art := min(max(h-420, 300), 640, max(room-40, 300))
+					if l.short {
+						art = min(max(h-200, 160), 320)
+					}
+					return mainKey{true, l.short, art}
+				}, func(k mainKey) {
+					if k.show {
+						a.nowPlayingMain(k.short, k.art)
+					}
+				})
+				type sideKey struct{ show, wide bool }
+				region(a, "the player side", func() sideKey {
+					l := layout()
+					return sideKey{l.wide || l.queueOnly, l.wide}
+				}, func(k sideKey) {
+					if k.show {
+						a.sidePanel(k.wide, false)
+					}
+				})
 			})
 		})
 	})
@@ -293,26 +305,49 @@ func sidePanelWidth(windowWidth float32) float32 {
 	return min(max(windowWidth*0.34, 480), 680)
 }
 
+// nowPlayingControls are the title, seek bar, transport and volume. scale
+// grows the buttons beside play and the volume slider with the artwork.
+func (a *app) nowPlayingControls(scale float32) {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		a.trackLine(m3.HeadlineSmall, m3.TitleMedium, true).Style(s.Grow(1))
+		a.likeButton()
+		a.dislikeButton()
+	})
+	a.scrubber()
+	ui.Row().Style(s.Justify(s.Center)).Children(func() {
+		a.transport(72, min(40*scale, 56), 10*scale)
+	})
+	ui.Row().Style(s.Justify(s.Center), s.Align(s.Center), s.Gap(8)).Children(func() {
+		a.volumeControl(200 * scale)
+		a.speedButton("np-speed")
+	})
+}
+
+// nowPlayingPortrait is the player of a tall window: the artwork and its
+// controls on top, the side panel across the width below.
+func (a *app) nowPlayingPortrait() {
+	size := ui.Current().Size()
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, pageGutter, pageGutter), s.Gap(24)).Children(func() {
+		region(a, "the portrait player main", func() float32 {
+			sz := size.Get()
+			half := (sz.Height - 76 - pageGutter) / 2
+			return min(max(half-280, 200), sz.Width-2*pageGutter, 640)
+		}, func(art float32) {
+			ui.Column().Style(s.Shrink(0), s.Align(s.Center), s.Gap(20)).Children(func() {
+				a.nowPlayingArtwork(640, art, m3.ExtraLargeInc+8)
+				ui.Column().Style(s.Width(max(art, 320)), s.Gap(14)).Children(func() { a.nowPlayingControls(1) })
+			})
+		})
+		a.sidePanel(false, false)
+	})
+}
+
 func (a *app) nowPlayingMain(short bool, art float32) {
 	scale := float32(1)
 	if !short {
 		scale = max(art/440, 1)
 	}
-	controls := func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			a.trackLine(m3.HeadlineSmall, m3.TitleMedium, true).Style(s.Grow(1))
-			a.likeButton()
-			a.dislikeButton()
-		})
-		a.scrubber()
-		ui.Row().Style(s.Justify(s.Center)).Children(func() {
-			a.transport(72, min(40*scale, 56), 10*scale)
-		})
-		ui.Row().Style(s.Justify(s.Center), s.Align(s.Center), s.Gap(8)).Children(func() {
-			a.volumeControl(200 * scale)
-			a.speedButton("np-speed")
-		})
-	}
+	controls := func() { a.nowPlayingControls(scale) }
 	if short {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(28)).Children(func() {
 			a.nowPlayingArtwork(512, art, m3.ExtraLarge)
