@@ -88,14 +88,15 @@ func main() {
 		a.displayScale = displayScale()
 		mygo.Screen.OnDisplaysChanged(func() { a.update(func() { a.displayScale = displayScale() }) })
 		a.desktop = &desktop{win: mygo.NewWindow(mygo.WindowOptions{
-			Title:         "Meiro",
-			Width:         1180,
-			Height:        760,
-			MinWidth:      860,
-			MinHeight:     560,
-			StateKey:      "meiro",
-			TitleBarStyle: mygo.TitleBarHidden,
-			Content:       ui.View(a.frame),
+			Title:          "Meiro",
+			Width:          1180,
+			Height:         760,
+			MinWidth:       860,
+			MinHeight:      560,
+			StateKey:       "meiro",
+			TitleBarStyle:  mygo.TitleBarHidden,
+			TitleBarHeight: titleBarHeight(runtime.GOOS),
+			Content:        ui.View(a.frame),
 		})}
 		controls := a.systemMediaControls()
 		controls.Window = a.desktop.win.NativeHandle()
@@ -139,6 +140,22 @@ func main() {
 func (a *app) releaseArtwork() {
 	a.thumbs.Purge()
 	a.run(debug.FreeOSMemory)
+}
+
+// linuxTitleBarHeight is the height of the band GTK's window buttons sit
+// in on Linux, Breeze's header bar height. Without it MyGo takes the
+// height GTK measures for the buttons, which some GTK and theme pairs get
+// wrong: GTK 4.22 with Breeze measures 4 px, the sheet then covered the
+// buttons and they were cut at the top edge (issue #350).
+const linuxTitleBarHeight = 46
+
+// titleBarHeight is WindowOptions.TitleBarHeight for an OS: zero keeps
+// MyGo's own height elsewhere.
+func titleBarHeight(goos string) int {
+	if goos == "linux" {
+		return linuxTitleBarHeight
+	}
+	return 0
 }
 
 func displayScale() float32 {
