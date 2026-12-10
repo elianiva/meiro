@@ -32,7 +32,7 @@ type queueMark struct {
 	dislikes     uint64
 }
 
-func (q *queue) mark() queueMark {
+func (q *queueData) mark() queueMark {
 	h, d := fnv.New64a(), fnv.New64a()
 	for _, item := range q.items {
 		_, _ = h.Write([]byte(item.VideoID))
@@ -45,7 +45,7 @@ func (q *queue) mark() queueMark {
 	return queueMark{h.Sum64(), q.index, q.recStart, q.playNext, q.source, q.playlistMore, d.Sum64()}
 }
 
-func (q *queue) dislikes() []string {
+func (q *queueData) dislikes() []string {
 	var ids []string
 	for _, item := range q.items {
 		if item.Like == youtube.Disliked && !slices.Contains(ids, item.VideoID) {
@@ -55,7 +55,7 @@ func (q *queue) dislikes() []string {
 	return ids
 }
 
-func (q *queue) state(position time.Duration) playstate.State {
+func (q *queueData) state(position time.Duration) playstate.State {
 	return playstate.State{
 		Items: q.items, Index: q.index, RecStart: q.recStart,
 		PlayNext: q.playNext, Source: q.source, Position: position, PlaylistMore: q.playlistMore,
@@ -63,8 +63,8 @@ func (q *queue) state(position time.Duration) playstate.State {
 	}.Window()
 }
 
-func (q *queue) restore(s playstate.State) {
-	*q = newQueue()
+func (q *queueData) restore(s playstate.State) {
+	*q = newQueueData()
 	q.items = slices.Clone(s.Items)
 	for i := range q.items {
 		if slices.Contains(s.Dislikes, q.items[i].VideoID) {
@@ -95,10 +95,10 @@ func (a *app) restorePlayback(path string) {
 		a.queue.dropMarkedAI(a.excludesItem)
 	}
 	item := a.queue.current()
-	a.current = item
-	a.total = parseDuration(item.Duration)
+	a.current.Set(item)
+	a.total.Set(parseDuration(item.Duration))
 	position := s.Position
-	if a.total > 0 && position >= a.total-restoreEndGuard {
+	if a.total.Peek() > 0 && position >= a.total.Peek()-restoreEndGuard {
 		position = 0
 	}
 	a.scrub, a.resumeID = position.Seconds(), item.VideoID
@@ -110,7 +110,7 @@ func (a *app) playbackPosition() time.Duration {
 	switch {
 	case a.player.Active():
 		return a.player.Position()
-	case a.resumeID != "" && a.resumeID == a.current.VideoID:
+	case a.resumeID != "" && a.resumeID == a.current.Peek().VideoID:
 		return time.Duration(a.scrub * float64(time.Second))
 	}
 	return 0
@@ -119,7 +119,7 @@ func (a *app) playbackPosition() time.Duration {
 func (a *app) persistPlayback() { a.savePlayback(positionStep) }
 
 func (a *app) savePlayback(step time.Duration) {
-	if a.current.VideoID == "" || a.queue.len() == 0 {
+	if a.current.Peek().VideoID == "" || a.queue.len() == 0 {
 		return
 	}
 	s := &a.playSave

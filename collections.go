@@ -13,9 +13,9 @@ func (a *app) artistSongs() (youtube.MusicItem, bool) {
 	if r, _ := a.route(); r.target != youtube.TargetArtist {
 		return youtube.MusicItem{}, false
 	}
-	for _, section := range a.page.feed.sections {
+	for _, section := range a.page.Peek().feed.sections {
 		if section.MoreID != "" {
-			return youtube.MusicItem{PlaylistID: section.MoreID, Title: a.page.detail.title}, true
+			return youtube.MusicItem{PlaylistID: section.MoreID, Title: a.page.Peek().detail.title}, true
 		}
 	}
 	return youtube.MusicItem{}, false
@@ -37,11 +37,11 @@ func (a *app) playAll() {
 		a.playCollection(list, "hero-play", false)
 		return
 	}
-	if len(a.page.playable) == 0 {
+	if len(a.page.Peek().playable) == 0 {
 		return
 	}
 	options, source := a.queueContext(0)
-	a.playFrom(a.page.playable[0], a.page.playable, 0, options, source)
+	a.playFrom(a.page.Peek().playable[0], a.page.Peek().playable, 0, options, source)
 }
 
 func (a *app) shufflePage() {
@@ -49,20 +49,20 @@ func (a *app) shufflePage() {
 		a.playCollection(list, "hero-shuffle", true)
 		return
 	}
-	if len(a.page.playable) == 0 {
+	if len(a.page.Peek().playable) == 0 {
 		return
 	}
-	a.shuffle = true
-	start, tracks := drawFirst(a.page.playable)
+	a.shuffle.Set(true)
+	start, tracks := drawFirst(a.page.Peek().playable)
 	options, source := a.queueContext(start)
 	a.playFrom(tracks[0], tracks, 0, options, source)
 }
 
 func (a *app) startRadioPage() {
-	if len(a.page.playable) == 0 {
+	if len(a.page.Peek().playable) == 0 {
 		return
 	}
-	seed := a.page.playable[rand.IntN(len(a.page.playable))]
+	seed := a.page.Peek().playable[rand.IntN(len(a.page.Peek().playable))]
 	_, source := a.queueContext(0)
 	a.playFrom(seed, nil, 0, youtube.UpNextOptions{}, source)
 }
@@ -85,7 +85,7 @@ func (a *app) queueContext(index int) (youtube.UpNextOptions, string) {
 		playlistIndex := index
 		options.PlaylistID, options.PlaylistIndex = id, &playlistIndex
 	}
-	source := a.page.detail.title
+	source := a.page.Peek().detail.title
 	if source == "" {
 		source = r.source
 	}
@@ -96,7 +96,7 @@ const openTimeout = time.Minute
 
 func (a *app) playCollection(item youtube.MusicItem, key string, shuffle bool) {
 	if shuffle {
-		a.shuffle = true
+		a.shuffle.Set(true)
 	}
 	a.playCollectionResult(nil, item, key, shuffle, nil)
 }
@@ -114,7 +114,7 @@ func (a *app) playCollectionResult(active func() bool, item youtube.MusicItem, k
 			}
 			done(err)
 			if err == nil {
-				a.shuffle = shuffle
+				a.shuffle.Set(shuffle)
 			}
 		}
 		if err != nil {
@@ -208,7 +208,7 @@ func (a *app) withCollectionTracksResult(item youtube.MusicItem, key string, all
 			result, err = downloaded, nil
 		}
 		if err != nil {
-			a.notice = "Could not open “" + item.Title + "”: " + firstLine(err.Error())
+			a.say("Could not open “" + item.Title + "”: " + firstLine(err.Error()))
 			then(nil, "", errors.New("could not open the collection; check that it opens in Meiro"))
 			return
 		}
@@ -249,7 +249,7 @@ func tracksOf(result *youtube.BrowseResult, art string) []youtube.MusicItem {
 }
 
 func (a *app) loadPlayingPlaylistRest() {
-	token := a.queue.playlistMore
+	token := a.queue.playlistMore()
 	if token == "" || a.queueRest.busy() {
 		return
 	}
@@ -257,13 +257,13 @@ func (a *app) loadPlayingPlaylistRest() {
 	startTask(a, &a.queueRest, openTimeout, func(ctx context.Context) (moreItems, error) {
 		return readPlaylistRest(ctx, token, client.ContinueBrowse)
 	}, func(more moreItems, err error) {
-		a.queue.playlistMore = ""
+		a.queue.setPlaylistMore("")
 		if err != nil {
-			a.notice = "Could not load the rest of the playlist: " + firstLine(err.Error())
+			a.say("Could not load the rest of the playlist: " + firstLine(err.Error()))
 			a.ensureUpNext()
 			return
 		}
-		a.queue.appendPlaylist(a.visibleItems(more.items), a.shuffle)
+		a.queue.appendPlaylist(a.visibleItems(more.items), a.shuffle.Peek())
 		a.clearQueueSelection()
 		a.warmNext()
 		a.ensureUpNext()

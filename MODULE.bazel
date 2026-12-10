@@ -1,6 +1,6 @@
 module(
     name = "meiro",
-    version = "0.8.4",
+    version = "0.9.2",
 )
 
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
@@ -36,6 +36,7 @@ use_repo(
     go_deps,
     "com_github_duxlabs_dev_dux_go",
     "com_github_ebitengine_oto_v3",
+    "com_github_ebitengine_purego",
     "com_github_egoist_mygo",
     "com_github_fsnotify_fsnotify",
     "com_github_getsentry_sentry_go",

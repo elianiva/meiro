@@ -17,18 +17,18 @@ log() {
 	printf '[meiro setup] %s %s\n' "$(date --iso-8601=seconds)" "$*"
 }
 
-log "Checking GTK 3 runtime"
-if ! dpkg-query -W -f='${Status}' libgtk-3-0 2>/dev/null | grep -q 'install ok installed'; then
+log "Checking GTK 4 runtime"
+if ! dpkg-query -W -f='${Status}' libgtk-4-1 2>/dev/null | grep -q 'install ok installed'; then
 	if [[ "$(id -u)" -eq 0 ]]; then
 		APT=(apt-get)
 	elif command -v sudo >/dev/null 2>&1; then
 		APT=(sudo -n apt-get)
 	else
-		printf 'GTK 3 is missing and neither root nor sudo is available.\n' >&2
+		printf 'GTK 4 is missing and neither root nor sudo is available.\n' >&2
 		exit 1
 	fi
 	"${APT[@]}" update
-	"${APT[@]}" install -y libgtk-3-0
+	"${APT[@]}" install -y libgtk-4-1
 fi
 
 case "$(uname -m)" in

@@ -3,30 +3,66 @@ package main
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
 	"github.com/elianiva/meiro/m3"
 )
 
 type themeState struct {
-	shown                   *m3.Theme
-	to                      *m3.Theme
-	from                    m3.Scheme
-	at                      time.Time
 	cached                  *m3.Theme
 	cachedCfg               m3.Config
 	cachedDark              bool
-	dynamic                 ui.Color
+	dynamic                 s.Color
 	dynamicOK               bool
 	dynamicFor              string
 	previews                map[m3.Style]m3.Scheme
-	previewSeed             ui.Color
+	previewSeed             s.Color
 	previewDark             bool
 	buttonsDark, buttonsSet bool
+	// glides is the theme each window shows: the target, glided to.
+	glides map[*ui.Context]func() *m3.Theme
+	// windows is the light and dark ui theme each window follows the system
+	// appearance with (openTheme).
+	windows map[*ui.Context]*[2]*ui.Theme
 }
 
+// themeGlide is how long the colors take to go from one theme to the next.
 const themeGlide = 420 * time.Millisecond
 
-func (a *app) resolveTheme(c *ui.Context) *m3.Theme {
+// glide is the theme the window c shows: when the target (a.th) changes, the
+// colors cross-fade to it over themeGlide, from where they showed. m3
+// elements read it in bindings, so nothing is remade.
+func (a *app) glide() func() *m3.Theme {
+	target := a.th
+	to := ui.NewSignal(target.Peek())
+	from := to.Peek().Scheme
+	k := ui.NewAnimated(1, ui.Animation{Duration: themeGlide, Ease: ui.Linear})
+	shown := ui.NewMemo(func() *m3.Theme {
+		th, v := to.Get(), k.Get()
+		if v >= 1 {
+			return th
+		}
+		mix := *th
+		mix.Scheme = from.Mix(th.Scheme, 1-(1-v)*(1-v)*(1-v))
+		return &mix
+	})
+	ui.Watch(target.Get, func(th, prev *m3.Theme) {
+		if prev == nil {
+			return
+		}
+		from = shown.Peek().Scheme
+		to.Set(th)
+		k.Jump(0)
+		k.Set(1)
+	})
+	return shown.Get
+}
+
+// buildTheme is the m3 theme the settings, the colors file and the artwork
+// ask for, the same pointer while they ask for the same. It is the source
+// of a.th; a.glide shows it.
+func (a *app) buildTheme(systemDark bool) *m3.Theme {
 	t := &a.theme
 	cfg := a.settings.Theme(uiFont)
 	if a.settings.Dynamic && !a.settings.Matugen && t.dynamicOK {
@@ -35,46 +71,28 @@ func (a *app) resolveTheme(c *ui.Context) *m3.Theme {
 	if a.settings.Matugen {
 		cfg.Colors = a.colors
 	}
-	dark := c.Theme().Dark
-	if t.cached == nil || t.cachedCfg != cfg || t.cachedDark != dark {
-		t.cached, t.cachedCfg, t.cachedDark = m3.New(cfg, dark), cfg, dark
+	if t.cached == nil || t.cachedCfg != cfg || t.cachedDark != systemDark {
+		t.cached, t.cachedCfg, t.cachedDark = m3.New(cfg, systemDark), cfg, systemDark
 	}
-	target := t.cached
-	if t.to == nil {
-		t.to, t.shown, t.from = target, target, target.Scheme
-		return target
-	}
-	if target.Config != t.to.Config || target.Dark != t.to.Dark {
-		t.from = t.shown.Scheme
-		t.to, t.at = target, c.Now()
-		if c.Preferences().ReduceMotion {
-			t.at = time.Time{}
-		}
-	}
-	k := float32(c.Now().Sub(t.at)) / float32(themeGlide)
-	if k >= 1 || t.at.IsZero() {
-		t.shown = t.to
-		return t.shown
-	}
-	shown := *t.to
-	shown.Scheme = t.from.Mix(t.to.Scheme, 1-(1-k)*(1-k)*(1-k))
-	t.shown = &shown
-	c.AnimationFrame()
-	return t.shown
+	return t.cached
 }
 
-func (a *app) followArtwork() {
+// followArtwork takes the dominant colour of the cover once it is ready,
+// and reports whether the dynamic colour changed.
+func (a *app) followArtwork() bool {
 	t := &a.theme
-	art := a.current.Thumbnail
+	art := a.current.Peek().Thumbnail
 	if !a.settings.Dynamic || a.settings.Matugen || art == "" || t.dynamicFor == art {
-		return
+		return false
 	}
 	colour, has, ready := a.thumbs.Colour(art)
 	if !ready {
-		return
+		return false
 	}
 	t.dynamicFor = art
 	if has {
 		t.dynamic, t.dynamicOK = colour, true
+		return true
 	}
+	return false
 }

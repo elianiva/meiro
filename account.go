@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/elianiva/meiro/internal/cookies"
 	"github.com/elianiva/meiro/internal/secretfile"
 	"github.com/elianiva/meiro/youtube"
@@ -36,8 +38,8 @@ type accountState struct {
 	sources   func() []cookies.Source
 	window    func(ctx context.Context) (string, error)
 
-	session *session
-	expired string
+	session *ui.Signal[*session]
+	expired *ui.Signal[string]
 	creds   credentials
 	signIn  signInState
 
@@ -48,6 +50,7 @@ type accountState struct {
 
 func newAccountState(newClient func(*youtube.CookieAuth) *youtube.Client, sources func() []cookies.Source) accountState {
 	return accountState{
+		session: ui.NewSignal[*session](nil), expired: ui.NewSignal(""), signIn: newSignInState(),
 		public: youtube.NewClient(youtube.Options{}), newClient: newClient, sources: sources,
 		window: func(ctx context.Context) (string, error) {
 			return cookies.SignInWindow(ctx, cookies.WindowOptions{})
@@ -215,14 +218,14 @@ func (s *accountState) renewSession(ctx context.Context, cookie string, from ses
 
 func (a *app) useSession(s *session, from sessionSource) {
 	a.stopAccountWork()
-	first := a.account.session == nil
-	if a.account.session != s {
+	first := a.account.session.Peek() == nil
+	if a.account.session.Peek() != s {
 		a.finishEpisodeProgress(false)
 	}
-	a.account.session = s
+	a.account.session.Set(s)
 	a.syncAudioAuth()
-	a.account.expired = ""
-	a.account.signIn.err = ""
+	a.account.expired.Set("")
+	a.account.signIn.err.Set("")
 	if a.settings.Channel != s.channel || a.settings.SignInSource != from.browser ||
 		a.settings.AccountIndex != s.accountIndex || a.settings.AccountEmail != s.details.Email {
 		a.settings.Channel, a.settings.SignInSource = s.channel, from.browser
@@ -244,14 +247,14 @@ func (a *app) useSession(s *session, from sessionSource) {
 
 func (a *app) endSession(reason string) {
 	a.stopAccountWork()
-	had := a.account.session != nil
+	had := a.account.session.Peek() != nil
 	a.finishEpisodeProgress(false)
-	a.account.session = nil
+	a.account.session.Set(nil)
 	a.syncAudioAuth()
-	a.account.expired = ""
-	a.account.signIn.err = reason
+	a.account.expired.Set("")
+	a.account.signIn.err.Set(reason)
 	if reason != "" {
-		a.notice = reason
+		a.say(reason)
 	}
 	if had {
 		a.accountChanged(true)
@@ -262,7 +265,7 @@ const sessionExpiredNotice = "Your session expired. Sign in again."
 
 func (a *app) expireSession() {
 	a.endSession(sessionExpiredNotice)
-	a.account.expired = sessionExpiredNotice
+	a.account.expired.Set(sessionExpiredNotice)
 }
 
 func (a *app) stopAccountWork() {
@@ -278,7 +281,7 @@ func (a *app) accountChanged(forgetRatings bool) {
 	a.cancelSuggestions()
 	a.pages.Clear()
 	a.historyRemote.reset()
-	a.historyRev++
+	a.bumpHistory()
 	if forgetRatings {
 		a.forgetAccountState()
 	}
@@ -325,7 +328,7 @@ func (a *app) watchSession() {
 
 func (a *app) checkSession() {
 	acc := &a.account
-	current := acc.session
+	current := acc.session.Peek()
 	if current == nil || acc.check.busy() {
 		return
 	}
@@ -345,13 +348,13 @@ func (a *app) checkSession() {
 }
 
 func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
-	current := a.account.session
+	current := a.account.session.Peek()
 	if current == nil {
 		return
 	}
 	if channel.ChannelID == current.channel && channel.AccountIndex == current.accountIndex {
 		if marked {
-			a.notice = "Could not switch to “" + channelName(channel) + "”: YouTube did not name that channel."
+			a.say("Could not switch to “" + channelName(channel) + "”: YouTube did not name that channel.")
 		}
 		return
 	}
@@ -372,7 +375,7 @@ func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
 		return &session{client: client, cookie: current.cookie, details: *details, channel: channel.ChannelID, accountIndex: channel.AccountIndex}, nil
 	}, func(s *session, err error) {
 		if err != nil {
-			a.notice = "Could not switch channel: " + err.Error()
+			a.say("Could not switch channel: " + err.Error())
 			return
 		}
 		a.useSession(s, from)
@@ -396,7 +399,7 @@ func (a *app) signOut() {
 	}, func(err error) {
 		acc.creds.deletePending = false
 		if err != nil {
-			a.notice = "Signed out, but the saved session could not be removed: " + err.Error()
+			a.say("Signed out, but the saved session could not be removed: " + err.Error())
 		}
 	})
 }

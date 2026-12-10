@@ -16,8 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/lastfm"
 	"github.com/elianiva/meiro/internal/secretfile"
 	"github.com/elianiva/meiro/youtube"
@@ -195,17 +193,17 @@ func TestChosenByUserFollowsWhoChoseTheTrack(t *testing.T) {
 		t.Error("a track the listener picked was not chosen by them")
 	}
 	a.advance()
-	if chosen() || a.current.VideoID != "c" {
-		t.Errorf("c, which the queue moved to: current %s, chosen %t", a.current.VideoID, chosen())
+	if chosen() || a.current.Peek().VideoID != "c" {
+		t.Errorf("c, which the queue moved to: current %s, chosen %t", a.current.Peek().VideoID, chosen())
 	}
 	a.enqueue(song("e"), false)
 	a.advance()
-	if chosen() || a.current.VideoID != "d" {
-		t.Errorf("d: current %s, chosen %t", a.current.VideoID, chosen())
+	if chosen() || a.current.Peek().VideoID != "d" {
+		t.Errorf("d: current %s, chosen %t", a.current.Peek().VideoID, chosen())
 	}
 	a.advance()
-	if !chosen() || a.current.VideoID != "e" {
-		t.Errorf("e was queued by the listener: current %s, chosen %t", a.current.VideoID, chosen())
+	if !chosen() || a.current.Peek().VideoID != "e" {
+		t.Errorf("e was queued by the listener: current %s, chosen %t", a.current.Peek().VideoID, chosen())
 	}
 	a.previous()
 	if !chosen() {
@@ -216,8 +214,8 @@ func TestChosenByUserFollowsWhoChoseTheTrack(t *testing.T) {
 	fresh := []youtube.MusicItem{song("a"), song("z")}
 	a.play(fresh[0], fresh)
 	a.advance()
-	if chosen() || a.current.VideoID != "z" {
-		t.Errorf("z: current %s, chosen %t: the queue it was added to is gone", a.current.VideoID, chosen())
+	if chosen() || a.current.Peek().VideoID != "z" {
+		t.Errorf("z: current %s, chosen %t: the queue it was added to is gone", a.current.Peek().VideoID, chosen())
 	}
 }
 
@@ -229,15 +227,15 @@ func TestRecommendedTracksAreNotChosenByTheUser(t *testing.T) {
 	a.play(q[0], q)
 	a.queue.appendGenerated([]youtube.MusicItem{song("r")})
 	a.advance()
-	if a.current.VideoID != "r" || a.scrobble.listen.Chosen {
-		t.Errorf("current %s, chosen %t: a recommendation is not the listener's pick", a.current.VideoID, a.scrobble.listen.Chosen)
+	if a.current.Peek().VideoID != "r" || a.scrobble.listen.Chosen {
+		t.Errorf("current %s, chosen %t: a recommendation is not the listener's pick", a.current.Peek().VideoID, a.scrobble.listen.Chosen)
 	}
 }
 
 func TestRepeatedTrackIsNotChosenAgain(t *testing.T) {
 	a, _, _ := scrobbleApp(t)
 	deferredRunner(a)
-	a.repeat = repeatTrack
+	a.repeat.Set(repeatTrack)
 	a.play(song("a"), []youtube.MusicItem{song("a")})
 	a.trackEnded()
 	if a.scrobble.listen.Chosen {
@@ -263,8 +261,8 @@ func TestAnArtistLeftOutOfAListIsLookedUp(t *testing.T) {
 			a.account.public = youtube.NewClient(youtube.Options{APIKey: "k", HTTPClient: &http.Client{Transport: playbackRoundTrip(func(r *http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(panelFor("x", tc.byline))), Request: r}, nil
 			})}})
-			a.current = youtube.MusicItem{VideoID: "x", Title: "Searched song", Subtitle: "Song"}
-			a.beginListen(a.current, false)
+			a.current.Set(youtube.MusicItem{VideoID: "x", Title: "Searched song", Subtitle: "Song"})
+			a.beginListen(a.current.Peek(), false)
 			listenTo(a, 3*time.Minute)
 			calls := f.called("track.scrobble")
 			if !tc.sent {
@@ -305,7 +303,7 @@ func TestAnArtistLookedUpOnceIsRemembered(t *testing.T) {
 	a.openCredits(filepath.Join(dir, "credits.json"))
 	bare := youtube.MusicItem{VideoID: "x", Title: "Searched", Subtitle: "Song"}
 
-	a.current = bare
+	a.current.Set(bare)
 	a.beginListen(bare, false)
 	a.beginListen(bare, false)
 	if asked.Load() != 1 {
@@ -356,7 +354,7 @@ func TestLearningTheCurrentTracksArtistFillsTheListenInFlight(t *testing.T) {
 	a, _, _ := scrobbleApp(t)
 	deferredRunner(a)
 	bare := youtube.MusicItem{VideoID: "x", Title: "Searched"}
-	a.current = bare
+	a.current.Set(bare)
 	a.beginListen(bare, false)
 	if a.scrobble.listen.Track.Valid() {
 		t.Fatal("the track had an artist already")
@@ -429,7 +427,7 @@ func TestARefusedSessionAsksToReconnectAndKeepsThePlays(t *testing.T) {
 		t.Error("requests kept going out with a session Last.fm refused")
 	}
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 4400)
+	tt := newTester(t, a.view, 1000, 4400)
 	tt.Frame()
 	if !tt.HasText("Connect again") {
 		t.Errorf("settings do not ask to reconnect: %q", tt.Texts())
@@ -475,7 +473,7 @@ func TestConnectingPausingAndDisconnectingInSettings(t *testing.T) {
 	var opened []string
 	a.openURL = func(link string) error { opened = append(opened, link); return nil }
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 4400)
+	tt := newTester(t, a.view, 1000, 4400)
 	tt.Frame()
 	if len(f.calls) != 0 {
 		t.Fatalf("Last.fm was called before the user asked: %v", f.calls)
@@ -553,12 +551,32 @@ func TestConnectingCanBeCancelled(t *testing.T) {
 		<-gate
 		return ctx.Err()
 	}
-	a.run = func(work func()) { go work() }
+	var mu sync.Mutex
+	var done []chan struct{}
+	a.run = func(work func()) {
+		d := make(chan struct{})
+		mu.Lock()
+		done = append(done, d)
+		mu.Unlock()
+		go func() {
+			defer close(d)
+			work()
+		}()
+	}
 	a.openURL = func(string) error { return nil }
 	a.connectLastFM()
 	waitFor(t, func() bool { return len(f.called("auth.getSession")) > 0 })
+	// Updates run inline here, so let the token step finish before the test
+	// changes the same state from its own goroutine.
+	<-done[0]
 	a.cancelLastFMConnect()
 	close(gate)
+	mu.Lock()
+	pending := slices.Clone(done)
+	mu.Unlock()
+	for _, d := range pending {
+		<-d
+	}
 	if a.scrobble.connect.busy() || a.settings.LastFMUser != "" {
 		t.Error("cancelling left the connection going")
 	}
@@ -567,7 +585,7 @@ func TestConnectingCanBeCancelled(t *testing.T) {
 func TestWithoutAnApplicationKeyLastFmCannotBeConnected(t *testing.T) {
 	a := newTestApp(t)
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 4400)
+	tt := newTester(t, a.view, 1000, 4400)
 	tt.Frame()
 	if !tt.HasText("has no Last.fm application key") {
 		t.Errorf("settings do not say why: %q", tt.Texts())

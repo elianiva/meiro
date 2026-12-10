@@ -4,8 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
 )
@@ -26,11 +24,11 @@ func TestBlockedArtistsAreSkippedInTheQueue(t *testing.T) {
 	a.blockArtist("UCbad", "Bad Artist")
 
 	if a.queue.find("b") >= 0 {
-		t.Errorf("a song by a blocked artist stayed in the queue: %v", ids(a.queue.items))
+		t.Errorf("a song by a blocked artist stayed in the queue: %v", ids(a.queue.items()))
 	}
 	a.advance()
-	if a.current.VideoID != "c" {
-		t.Errorf("current=%s; want c", a.current.VideoID)
+	if a.current.Peek().VideoID != "c" {
+		t.Errorf("current=%s; want c", a.current.Peek().VideoID)
 	}
 }
 
@@ -39,8 +37,8 @@ func TestPlayingABlockedSongIsSkipped(t *testing.T) {
 	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
 	q := artistTracks(map[string]string{"a": "UCbad", "b": "UCgood"}, "a", "b")
 	a.play(q[0], q)
-	if a.current.VideoID != "b" || r.asked("a") || !r.asked("b") {
-		t.Errorf("current=%s resolved=%v; want b, with a skipped before it was requested", a.current.VideoID, r.ids)
+	if a.current.Peek().VideoID != "b" || r.asked("a") || !r.asked("b") {
+		t.Errorf("current=%s resolved=%v; want b, with a skipped before it was requested", a.current.Peek().VideoID, r.ids)
 	}
 	if a.notice != "Skipped Track a: you blocked this artist" {
 		t.Errorf("notice = %q", a.notice)
@@ -60,8 +58,8 @@ func TestASongThatOnlyFeaturesABlockedArtistStillPlays(t *testing.T) {
 		t.Fatal("a song by another artist was excluded for a featured artist")
 	}
 	a.play(feature, []youtube.MusicItem{feature})
-	if a.current.VideoID != "feature" || !r.asked("feature") {
-		t.Errorf("current=%s resolved=%v; want the song to play", a.current.VideoID, r.ids)
+	if a.current.Peek().VideoID != "feature" || !r.asked("feature") {
+		t.Errorf("current=%s resolved=%v; want the song to play", a.current.Peek().VideoID, r.ids)
 	}
 }
 
@@ -70,8 +68,8 @@ func TestBlockingTheArtistOfTheCurrentSongSkipsIt(t *testing.T) {
 	q := artistTracks(map[string]string{"a": "UCbad", "b": "UCgood"}, "a", "b")
 	a.play(q[0], q)
 	a.blockArtist("UCbad", "Bad Artist")
-	if a.current.VideoID != "b" || !r.asked("b") {
-		t.Errorf("current=%s resolved=%v; want playback to move on to b", a.current.VideoID, r.ids)
+	if a.current.Peek().VideoID != "b" || !r.asked("b") {
+		t.Errorf("current=%s resolved=%v; want playback to move on to b", a.current.Peek().VideoID, r.ids)
 	}
 	if a.notice != "Blocked Bad Artist" {
 		t.Errorf("notice = %q", a.notice)
@@ -105,7 +103,7 @@ func TestBlockedSongsStayGreyedOnAnAlbumAndPlaybackSkipsThem(t *testing.T) {
 	a, r := playbackApp(t)
 	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
 	a.router.Push("/album/MPREb_blocked")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 
 	for _, title := range []string{"Blocked Song", "Feature Song", "Good Song"} {
@@ -117,8 +115,8 @@ func TestBlockedSongsStayGreyedOnAnAlbumAndPlaybackSkipsThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.current.VideoID != "feature-song" || r.asked("bad-song") || !r.asked("feature-song") {
-		t.Errorf("current=%s resolved=%v; want the blocked song skipped for the one that follows", a.current.VideoID, r.ids)
+	if a.current.Peek().VideoID != "feature-song" || r.asked("bad-song") || !r.asked("feature-song") {
+		t.Errorf("current=%s resolved=%v; want the blocked song skipped for the one that follows", a.current.Peek().VideoID, r.ids)
 	}
 }
 
@@ -126,7 +124,7 @@ func TestBlockArtistFromASongMenu(t *testing.T) {
 	resetFakes()
 	a, _ := playbackApp(t)
 	a.router.Push("/album/MPREb_blocked")
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
 	openTrackMenu(t, tt, "Good Song")
 	if err := tt.Click("Block artist"); err != nil {
@@ -147,7 +145,7 @@ func TestBlockedArtistsAreListedAndCanBeUnblockedInSettings(t *testing.T) {
 	a := newTestApp(t)
 	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1000, 1400)
+	tt := newTester(t, a.view, 1000, 1400)
 	tt.Frame()
 	if err := tt.Click("Search settings"); err != nil {
 		t.Fatal(err)

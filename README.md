@@ -216,11 +216,8 @@ not notarized by Apple yet, so the first time, right-click it and choose
 compatible RPM-based distribution. With Flatpak, run
 `flatpak install --user Meiro-<version>-linux-amd64.flatpak`. You can also make the `.AppImage` executable
 and run it, or unpack the `.tar.gz` and run its `install.sh`. All Linux builds
-need GTK 3 and WebKitGTK 4.1. The tray also needs the AppIndicator runtime:
-Debian/Ubuntu packages install `libayatana-appindicator3-1`, and Fedora packages
-install `libayatana-appindicator-gtk3`. If you use an AppImage or `.tar.gz`,
-install the matching package yourself. Other distributions may use a different
-package name.
+need GTK 4.14 or later and a Vulkan driver. The `.deb` and `.rpm` packages
+depend on GTK already; for an AppImage or `.tar.gz`, install it yourself.
 
 **Windows portable version:** Extract the `-portable.zip` file, keeping the
 files together, then open `Meiro.exe` in the extracted `Meiro` folder. It does
@@ -413,11 +410,8 @@ terminal to check them. The log header shows which versions Meiro found.
 with your package manager.
 
 **The Linux tray icon is missing, or Open Meiro does not restore the window.**
-The tray needs the AppIndicator runtime and a desktop panel that supports
-AppIndicator or StatusNotifier icons. GNOME may need an AppIndicator extension
-enabled. The `.deb` and `.rpm` packages install the runtime; for an AppImage or
-`.tar.gz`, install `libayatana-appindicator3-1` on Debian/Ubuntu or
-`libayatana-appindicator-gtk3` on Fedora. When the icon appears, choose
+The tray needs a desktop panel that supports StatusNotifier icons. GNOME may
+need an AppIndicator extension enabled. When the icon appears, choose
 **Open Meiro** from its menu to restore the main window. Linux tray protocols
 do not report icon clicks or icon position, so a separate mini-player flyout
 would open in the center of the primary display's work area rather than beside
