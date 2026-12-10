@@ -156,6 +156,9 @@ func (a *app) reloadSettings(data []byte) {
 	next.SignInSource = a.settings.SignInSource
 	next.LastFMUser = a.settings.LastFMUser
 	next.LastFMPaused = a.settings.LastFMPaused
+	next.ListenBrainzUser = a.settings.ListenBrainzUser
+	next.ListenBrainzURL = a.settings.ListenBrainzURL
+	next.ListenBrainzPaused = a.settings.ListenBrainzPaused
 	next.CacheDirectory = a.settings.CacheDirectory
 	if reflect.DeepEqual(next, a.settings) {
 		return

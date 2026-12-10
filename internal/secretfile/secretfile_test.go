@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -70,9 +71,7 @@ func TestAnUnencryptedCredentialIsEncryptedInPlace(t *testing.T) {
 	if strings.Contains(string(data), "SAPISID") {
 		t.Error("the file still holds the cookie in plain text")
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
-	}
+	requirePrivate(t, path)
 
 	other := &File{Path: path, Keychain: &keychain{}, Name: "cookie"}
 	if _, err := other.Load(ctx); err == nil || errors.Is(err, ErrNotSaved) {
@@ -117,9 +116,7 @@ func TestWithoutAStoreTheFileIsPrivate(t *testing.T) {
 	if err := f.Save(ctx, "KEY"); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("stat = %v, %v; want a 0600 file", info, err)
-	}
+	requirePrivate(t, path)
 	if got, err := f.Load(ctx); err != nil || got != "KEY" {
 		t.Fatalf("Load = %q, %v", got, err)
 	}
@@ -181,5 +178,21 @@ func TestDeleteWaitsForAMigrationInProgress(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the session came back after Delete: %v", err)
+	}
+}
+
+// requirePrivate checks the Unix mode. Windows has no mode bits and reports
+// every writable file as 0666, so the check does not apply there.
+func requirePrivate(t *testing.T, path string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat %s: %v", path, err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
 	}
 }
