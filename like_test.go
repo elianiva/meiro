@@ -332,3 +332,35 @@ func TestSigningInAgainAfterARestartKeepsRestoredDislikes(t *testing.T) {
 		t.Fatalf("switching to another session kept the dislike: %v", got)
 	}
 }
+
+func TestTheMiniPlayerLikesAndDislikesTheSong(t *testing.T) {
+	resetFakes()
+	t.Cleanup(resetFakes)
+	a, _ := playbackApp(t)
+	a.router.Push("/album/MPREb_test")
+	tt := newTester(t, a.view, 1000, 800)
+	tt.Frame()
+	if err := tt.Click("Album Track One"); err != nil {
+		t.Fatal(err)
+	}
+	mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
+	if mini.HasText("Like Album Track One") || mini.HasText("Dislike Album Track One") {
+		t.Fatalf("the signed-out mini player rates songs: %q", mini.Texts())
+	}
+
+	a.account.session.Set(signedInApp(t).account.session.Peek())
+	mini.Frame()
+	if !mini.HasText("Like Album Track One") || !mini.HasText("Dislike Album Track One") {
+		t.Fatalf("the mini player has no like and dislike beside the song: %q", mini.Texts())
+	}
+	if err := mini.Click("Like Album Track One"); err != nil {
+		t.Fatal(err)
+	}
+	mini.Frame()
+	if endpoint, id := likeWrite(); endpoint != "/like/like" || id != "vid-3" {
+		t.Fatalf("the mini player's heart wrote %s for %q", endpoint, id)
+	}
+	if !mini.HasText("Unlike Album Track One") || a.current.Peek().Like != youtube.Liked {
+		t.Fatalf("the mini player's heart did not fill: %q %q", a.current.Peek().Like, mini.Texts())
+	}
+}

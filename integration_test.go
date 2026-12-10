@@ -1391,7 +1391,7 @@ func TestSettingsPersistAcrossRestarts(t *testing.T) {
 	a := newTestApp(t)
 	a.saver.Path = path
 	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 1400)
 	if err := tt.Click("Dark"); err != nil {
 		t.Fatal(err)
 	}
