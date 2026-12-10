@@ -216,6 +216,10 @@ func (a *app) songMenu(anchor ui.Element, key string, item youtube.MusicItem, o 
 				}
 				run(label, m3.IconThumbDown, func() { a.toggleRating(item, youtube.Disliked) })
 			}
+			if library, ok := a.songLibrary(item); ok {
+				label, icon := songLibraryLabel(library)
+				run(label, icon, func() { a.toggleSongLibrary(item) })
+			}
 			run("Start radio", m3.IconShuffle, func() { a.startRadio(item, key) })
 			if item.VideoID != "" {
 				run("Add to playlist", m3.IconLibrary, func() { a.openAddToPlaylist(item) })

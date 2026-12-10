@@ -147,10 +147,13 @@ type MusicItem struct {
 	ProgressPercent int           `json:"-"`
 	Like            LikeStatus    `json:"-"`
 	Library         *LibraryState `json:"-"`
-	Artist          string        `json:"artist,omitempty"`
-	Artists         string        `json:"artists,omitempty"`
-	Album           string        `json:"album,omitempty"`
-	Byline          *TrackByline  `json:"byline,omitempty"`
+	// SongLibrary is whether the account has saved the song to its library,
+	// apart from its like, when the song's menu said, and nil when it did not.
+	SongLibrary *SongLibrary `json:"-"`
+	Artist      string       `json:"artist,omitempty"`
+	Artists     string       `json:"artists,omitempty"`
+	Album       string       `json:"album,omitempty"`
+	Byline      *TrackByline `json:"byline,omitempty"`
 }
 
 type TrackByline struct {

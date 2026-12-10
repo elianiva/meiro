@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Like and dislike from the mini player.** When you are signed in, the mini player shows the heart and thumbs down beside the song, as Now Playing does.
+- **Songs have their own place in your library.** A signed-in song's menu offers Add to library, or Remove from library once it is there, so you can save a song without liking it. Liking a song also saves it to your library. Unliking or disliking a song leaves it in your library.
 
 ## [0.9.2] - 2026-12-09
 

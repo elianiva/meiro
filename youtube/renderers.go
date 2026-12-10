@@ -281,6 +281,7 @@ func parseMusicItem(kind ItemKind, renderer *jsonObject) MusicItem {
 	item.PlaylistSetID = nestedString(renderer.get("playlistItemData"), "playlistSetVideoId")
 	item.Like = likeStatus(renderer)
 	item.Library = itemLibraryState(renderer)
+	item.SongLibrary = itemSongLibrary(renderer)
 	if item.BrowseID == "" && (kind == KindTrack || kind == KindVideo) {
 		item.BrowseID = rendererArtistBrowseID(renderer)
 	}

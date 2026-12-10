@@ -33,7 +33,7 @@ func openTrackMenu(t *testing.T, tt *ui.Tester, title string) {
 }
 
 func likeWrite() (endpoint, videoID string) {
-	write := written()
+	write, _ := lastLikeWrite.Load().(playlistWrite)
 	target, _ := write.body["target"].(map[string]any)
 	videoID, _ = target["videoId"].(string)
 	return write.endpoint[strings.LastIndex(write.endpoint, "/like/"):], videoID

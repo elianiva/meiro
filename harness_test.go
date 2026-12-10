@@ -31,15 +31,18 @@ type artworkTransport func(*http.Request) (*http.Response, error)
 func (f artworkTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 var (
-	searches          atomic.Int32
-	searchesMore      atomic.Int32
-	homeMoreRequests  atomic.Int32
-	searchAsked       atomic.Value
-	fakePageID        atomic.Value
-	libraryLoads      atomic.Int32
-	playlistCreates   atomic.Int32
-	playlistDeletes   atomic.Int32
-	likeWrites        atomic.Int32
+	searches         atomic.Int32
+	searchesMore     atomic.Int32
+	homeMoreRequests atomic.Int32
+	searchAsked      atomic.Value
+	fakePageID       atomic.Value
+	libraryLoads     atomic.Int32
+	playlistCreates  atomic.Int32
+	playlistDeletes  atomic.Int32
+	likeWrites       atomic.Int32
+	// songLibraryWrites counts the feedback writes that save a song to the
+	// library or take it out, refused the same way as likeWrites.
+	songLibraryWrites atomic.Int32
 	subscribeWrites   atomic.Int32
 	historyLoads      atomic.Int32
 	historyFails      atomic.Bool
@@ -51,8 +54,11 @@ var (
 	fakeLikeState     atomic.Value
 	pickNextAsked     atomic.Value
 	fakeAI            sync.Map
-	lastWrite         atomic.Value
-	homeLoads         atomic.Int32
+	// lastLikeWrite is the last like write, kept apart from lastWrite because a
+	// like is followed by the write that saves the song to the library.
+	lastLikeWrite atomic.Value
+	lastWrite     atomic.Value
+	homeLoads     atomic.Int32
 )
 
 func searchBody() string {
@@ -86,11 +92,26 @@ func (fakeMusic) RoundTrip(request *http.Request) (*http.Response, error) {
 	case strings.HasSuffix(request.URL.Path, "/like/like"), strings.HasSuffix(request.URL.Path, "/like/dislike"), strings.HasSuffix(request.URL.Path, "/like/removelike"):
 		likeWrites.Add(1)
 		recordWrite(request.URL.Path, asked)
+		lastLikeWrite.Store(written())
 		reply = likeResponse
 		if refuseWrites.Load() {
 			reply, status = rejectedResponse, http.StatusBadRequest
 		} else if id := writtenPlaylist(); id != "" {
 			fakeLibrary.Store(id, strings.HasSuffix(request.URL.Path, "/like/like"))
+		}
+	case strings.HasSuffix(request.URL.Path, "/feedback"):
+		songLibraryWrites.Add(1)
+		recordWrite(request.URL.Path, asked)
+		reply = `{"feedbackResponses":[{"isProcessed":true}]}`
+		if refuseWrites.Load() {
+			reply, status = rejectedResponse, http.StatusBadRequest
+		} else if tokens, _ := written().body["feedbackTokens"].([]any); len(tokens) == 1 {
+			token, _ := tokens[0].(string)
+			if song, ok := strings.CutPrefix(token, "add-"); ok {
+				fakeLibrary.Store("song:"+song, true)
+			} else if song, ok := strings.CutPrefix(token, "remove-"); ok {
+				fakeLibrary.Store("song:"+song, false)
+			}
 		}
 	case strings.HasSuffix(request.URL.Path, "/subscription/subscribe"), strings.HasSuffix(request.URL.Path, "/subscription/unsubscribe"):
 		subscribeWrites.Add(1)
@@ -458,11 +479,24 @@ func albumPage() string {
 		"flexColumns":[
 			{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Album Track One"}]}}},
 			{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Someone"},{"text":" • "},{"text":"4:12"}]}}}
-		]
+		],
+		` + songLibraryMenu("vid-3") + `
 	}}
 ]}}}`
 }
 
+// songLibraryMenu is the menu of a song row signed in: the toggle that saves
+// the song to the library, as YouTube Music now gives it, with the empty
+// bookmark always and the state in isToggled.
+func songLibraryMenu(videoID string) string {
+	return fmt.Sprintf(`"menu":{"menuRenderer":{"items":[{"toggleMenuServiceItemRenderer":{
+		"defaultIcon":{"iconType":"BOOKMARK_BORDER"},"toggledIcon":{"iconType":"BOOKMARK"},"isToggled":%t,
+		"defaultServiceEndpoint":{"feedbackEndpoint":{"feedbackToken":"add-%s"}},
+		"toggledServiceEndpoint":{"feedbackEndpoint":{"feedbackToken":"remove-%s"}}}}]}}`, fakeSaved("song:"+videoID), videoID, videoID)
+}
+
+// aiAlbumPage is an album for checking the AI filter: one labelled song before
+// one that must play.
 const aiAlbumPage = `{"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"Generated and Human"}]}}},
 "contents":{"musicShelfRenderer":{"contents":[
 	{"musicResponsiveListItemRenderer":{
@@ -627,6 +661,7 @@ var fakeLibrary sync.Map
 
 func resetFakes() {
 	likeWrites.Store(0)
+	songLibraryWrites.Store(0)
 	playlistDeletes.Store(0)
 	subscribeWrites.Store(0)
 	homeMoreRequests.Store(0)
