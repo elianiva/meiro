@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Like and dislike from the mini player.** When you are signed in, the mini player shows the heart and thumbs down beside the song, as Now Playing does.
 - **Manage your library with AI control.** With AI control on, signed-in users can let local AI clients read library playlists and saved albums, create private playlists, add tracks to private playlists you own, and save collections.
 
+### Fixed
+
+- **Synced lyrics match the recording you play.** Lyrics timed for another recording of the song, such as the studio take of a live track, no longer run ahead or behind it. Meiro looks for lyrics timed for the track's own length, then YouTube Music's, and shows the text without timing when none match.
+
 ## [0.9.2] - 2026-12-09
 
 ### Added
