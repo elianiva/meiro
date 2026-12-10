@@ -58,6 +58,8 @@ func (a *app) miniPlayer() {
 						})
 					} else {
 						a.trackLine(m3.TitleSmall, m3.BodySmall, false).Style(s.Grow(1))
+						a.likeButton()
+						a.dislikeButton()
 					}
 				})
 			})

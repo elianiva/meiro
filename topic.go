@@ -63,6 +63,8 @@ type topics struct {
 	cache *topic
 	// lastfm: the Last.fm scrobbler state.
 	lastfm *topic
+	// listenbrainz: the ListenBrainz scrobbler state and form.
+	listenbrainz *topic
 	// pull: a.pull, the pull to refresh.
 	pull *topic
 
@@ -74,7 +76,7 @@ func newTopics() topics {
 	for _, p := range []**topic{
 		&t.theme, &t.settings, &t.lyrics, &t.library,
 		&t.downloads, &t.search, &t.keyboard, &t.tools, &t.mcp,
-		&t.art, &t.stats, &t.notice, &t.cache, &t.lastfm, &t.pull,
+		&t.art, &t.stats, &t.notice, &t.cache, &t.lastfm, &t.listenbrainz, &t.pull,
 	} {
 		*p = newTopic()
 		t.all = append(t.all, *p)
