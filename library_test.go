@@ -19,7 +19,7 @@ func TestSavingAnAlbumToTheLibraryAndTakingItOut(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	if !tt.HasText("Save to library") || tt.HasText("Remove from library") {
@@ -45,8 +45,8 @@ func TestSavingAnAlbumToTheLibraryAndTakingItOut(t *testing.T) {
 
 	a.router.Push("/album/MPREb_test")
 	tt.Frame()
-	if !tt.HasText("Remove from library") || a.page.library != (youtube.LibraryState{ID: "OLAK5uy_test", Saved: true}) {
-		t.Fatalf("the album page did not read its state back: %+v %q", a.page.library, tt.Texts())
+	if !tt.HasText("Remove from library") || a.page.Peek().library != (youtube.LibraryState{ID: "OLAK5uy_test", Saved: true}) {
+		t.Fatalf("the album page did not read its state back: %+v %q", a.page.Peek().library, tt.Texts())
 	}
 	if err := tt.Click("Remove from library"); err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestARejectedSaveIsTakenBack(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	var held []func()
@@ -91,7 +91,7 @@ func TestARejectedSaveIsTakenBack(t *testing.T) {
 		work()
 	}
 	tt.Frame()
-	if !tt.HasText("Save to library") || tt.HasText("Remove from library") || a.page.library.Saved {
+	if !tt.HasText("Save to library") || tt.HasText("Remove from library") || a.page.Peek().library.Saved {
 		t.Fatalf("the button stayed flipped after a rejection: %q", tt.Texts())
 	}
 	if !tt.HasText("Could not save “Deep Focus”") {
@@ -106,7 +106,7 @@ func TestSignedOutHasNoLibraryButtons(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if tt.HasText("Save to library") || tt.HasText("Remove from library") {
 		t.Fatalf("a signed-out album page offers the library: %q", tt.Texts())
@@ -121,13 +121,13 @@ func TestTakingAPlaylistOutOfTheLibraryFromItsCard(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
 	a.router.Push("/library")
-	tt := ui.NewTester(a.view, 1180, 850)
+	tt := newTester(t, a.view, 1180, 850)
 	tt.Frame()
 	card, ok := tt.Find("Hype")
 	if !ok {
 		t.Fatalf("the library has no Hype: %q", tt.Texts())
 	}
-	tt.Move(card.X+card.W/2, card.Y+card.H/2)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tt.Frame()
 	if err := tt.Click("More options for Hype"); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestTakingAPlaylistOutOfTheLibraryFromItsCard(t *testing.T) {
 		t.Fatalf("the removal was not announced: %q", tt.Texts())
 	}
 	card, _ = tt.Find("car radio")
-	tt.Move(card.X+card.W/2, card.Y+card.H/2)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tt.Frame()
 	if err := tt.Click("More options for car radio"); err != nil {
 		t.Fatal(err)
@@ -169,9 +169,9 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 			t.Cleanup(resetFakes)
 			a := signedInApp(t)
 			a.router.Push("/playlist/VLPLhype")
-			tt := ui.NewTester(a.view, 1000, 850)
+			tt := newTester(t, a.view, 1000, 850)
 			tt.Frame()
-			if len(a.page.playable) != 0 {
+			if len(a.page.Peek().playable) != 0 {
 				t.Fatal("the playlist should start empty")
 			}
 			if scenario == "cached" {
@@ -184,7 +184,7 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 			if !ok {
 				t.Fatalf("no suggested song: %q", tt.Texts())
 			}
-			tt.Move(card.X+card.W/2, card.Y+card.H/2)
+			tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 			tt.Frame()
 			for _, label := range []string{"More options for Suggestion One", "Add to playlist", "Add to Hype"} {
 				if err := tt.Click(label); err != nil {
@@ -197,20 +197,20 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 				t.Fatalf("write = %#v", write)
 			}
 			if scenario == "cached" {
-				if len(a.page.playable) != 3 {
+				if len(a.page.Peek().playable) != 3 {
 					t.Fatal("adding to Hype changed the other playlist")
 				}
 				a.router.Push("/playlist/VLPLhype")
 				tt.Frame()
 			}
 			if scenario == "refused" || scenario == "duplicate" {
-				if hypeSongAdded.Load() || len(a.page.playable) != 0 {
+				if hypeSongAdded.Load() || len(a.page.Peek().playable) != 0 {
 					t.Fatal("an unsuccessful add changed the playlist")
 				}
 				return
 			}
-			if !hypeSongAdded.Load() || len(a.page.playable) != 1 || a.page.playable[0].VideoID != "suggestion-one" {
-				t.Fatalf("the added song is missing from the playlist: %+v", a.page.playable)
+			if !hypeSongAdded.Load() || len(a.page.Peek().playable) != 1 || a.page.Peek().playable[0].VideoID != "suggestion-one" {
+				t.Fatalf("the added song is missing from the playlist: %+v", a.page.Peek().playable)
 			}
 		})
 	}

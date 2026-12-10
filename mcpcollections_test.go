@@ -33,7 +33,7 @@ func setMCPLibraryTransport(t *testing.T, a *app, route func(*http.Request, map[
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session.client = youtube.NewClient(youtube.Options{
+	a.account.session.Peek().client = youtube.NewClient(youtube.Options{
 		CookieAuth: auth, APIKey: "test", HTTPClient: &http.Client{Transport: mcpTestTransport(func(r *http.Request) (*http.Response, error) {
 			var body map[string]any
 			if r.Body != nil {
@@ -417,8 +417,8 @@ func TestMCPLibrarySave(t *testing.T) {
 				return mcpLibraryResponse(`{}`)
 			})
 			result, err := mcpLibraryCall(t, a, "library_save", fmt.Sprintf(`{"collection_id":%q}`, test.id))
-			if browses != test.browses || writes != test.writes || a.account.session == nil {
-				t.Fatalf("browses %d, writes %d, signed in %v", browses, writes, a.account.session != nil)
+			if browses != test.browses || writes != test.writes || a.account.session.Peek() == nil {
+				t.Fatalf("browses %d, writes %d, signed in %v", browses, writes, a.account.session.Peek() != nil)
 			}
 			if test.problem != "" {
 				if err == nil || !strings.Contains(err.Error(), test.problem) {
@@ -629,7 +629,7 @@ func TestMCPLibraryAccessChanges(t *testing.T) {
 					case "sign out":
 						a.signOut()
 					case "channel":
-						next := *a.account.session
+						next := *a.account.session.Peek()
 						next.channel = "test-channel"
 						a.useSession(&next, sessionSource{})
 					}
@@ -727,7 +727,7 @@ func TestMCPLibrarySessionRecheck(t *testing.T) {
 					}),
 				}})
 			}
-			a.account.session.details.Email = "test@example.test"
+			a.account.session.Peek().details.Email = "test@example.test"
 			a.settings.AccountEmail = "test@example.test"
 			if renew {
 				a.settings.SignInSource = "Fake Browser"
@@ -740,16 +740,16 @@ func TestMCPLibrarySessionRecheck(t *testing.T) {
 			} else {
 				a.account.sources = func() []cookies.Source { return nil }
 			}
-			before := a.account.session
+			before := a.account.session.Peek()
 			_, err := mcpLibraryCall(t, a, "library_list", "{}")
 			if err == nil || strings.Contains(err.Error(), "private-diagnostic") || browseCalls != 1 {
 				t.Fatalf("unexpected rejected read: %v", err)
 			}
 			if renew {
-				if checks != 2 || imports != 1 || a.account.session == nil || a.account.session == before || !a.settings.MCPControl {
+				if checks != 2 || imports != 1 || a.account.session.Peek() == nil || a.account.session.Peek() == before || !a.settings.MCPControl {
 					t.Fatal("same-account renewal should replace the session and preserve AI control")
 				}
-			} else if checks != 1 || a.account.session != nil || a.account.expired == "" || !a.settings.MCPControl {
+			} else if checks != 1 || a.account.session.Peek() != nil || a.account.expired.Peek() == "" || !a.settings.MCPControl {
 				t.Fatal("confirmed expiry should clear the session and preserve AI control")
 			}
 		})
@@ -775,7 +775,7 @@ func TestMCPLibraryConcurrentWritesAndSignedOutGate(t *testing.T) {
 	if result := <-first.result; result.err != nil || calls != 1 {
 		t.Fatalf("scheduled write = %v, requests %d", result.err, calls)
 	}
-	a.account.session = nil
+	a.account.session.Set(nil)
 	if _, err := mcpLibraryCall(t, a, "library_list", `{}`); !errors.Is(err, errMCPLibrarySession) || calls != 1 {
 		t.Fatal("signed-out read passed the session guard")
 	}

@@ -156,6 +156,9 @@ func (a *app) reloadSettings(data []byte) {
 	next.SignInSource = a.settings.SignInSource
 	next.LastFMUser = a.settings.LastFMUser
 	next.LastFMPaused = a.settings.LastFMPaused
+	next.ListenBrainzUser = a.settings.ListenBrainzUser
+	next.ListenBrainzURL = a.settings.ListenBrainzURL
+	next.ListenBrainzPaused = a.settings.ListenBrainzPaused
 	next.CacheDirectory = a.settings.CacheDirectory
 	if reflect.DeepEqual(next, a.settings) {
 		return
@@ -175,14 +178,14 @@ func (a *app) applyReloadedSettings(previous settings.Settings) {
 	if s.Volume != previous.Volume || s.LogVolume != previous.LogVolume {
 		a.volume = s.Volume
 		if a.volume > 0 {
-			a.muted = a.volume
+			a.muted.Set(a.volume)
 		}
-		a.player.SetVolume(playbackVolume(a.volume, a.loudness, a.loudnessOK && s.NormalizeLoudness, s.LogVolume))
+		a.player.SetVolume(playbackVolume(a.volume, a.loudness, a.loudnessOK.Peek() && s.NormalizeLoudness, s.LogVolume))
 	}
 	if s.NormalizeLoudness != previous.NormalizeLoudness {
 		a.applyLoudness()
-		if s.NormalizeLoudness && a.current.VideoID != "" {
-			a.fetchLoudness(a.current, &a.loudnessLoad)
+		if s.NormalizeLoudness && a.current.Peek().VideoID != "" {
+			a.fetchLoudness(a.current.Peek(), &a.loudnessLoad)
 		}
 	}
 	if s.EQOn != previous.EQOn || !slices.Equal(s.EQBands, previous.EQBands) {
@@ -191,7 +194,7 @@ func (a *app) applyReloadedSettings(previous settings.Settings) {
 	if s.Crossfade != previous.Crossfade || s.CrossfadeSeconds != previous.CrossfadeSeconds {
 		a.applyCrossfade()
 	}
-	if (s.PodcastSpeed != previous.PodcastSpeed || s.MusicSpeed != previous.MusicSpeed) && a.current.VideoID != "" {
+	if (s.PodcastSpeed != previous.PodcastSpeed || s.MusicSpeed != previous.MusicSpeed) && a.current.Peek().VideoID != "" {
 		a.applySpeed()
 	}
 	if !maps.Equal(s.Shortcuts, previous.Shortcuts) {
@@ -212,6 +215,7 @@ func (a *app) applyReloadedSettings(previous settings.Settings) {
 	}
 	if s.CacheSongs != previous.CacheSongs {
 		a.cacheSongsText = strconv.Itoa(s.CacheSongs)
+		a.touch(a.t.cache)
 		if cache := a.currentAudioCache(); cache != nil {
 			a.run(func() { cache.SetLimit(s.CacheSongs) })
 		}

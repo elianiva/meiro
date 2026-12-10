@@ -34,7 +34,7 @@ func (a *app) systemMediaControls() systemmedia.Controls {
 		},
 		SetLoop: func(loop systemmedia.Loop) {
 			a.update(func() {
-				a.repeat = repeatFromLoop(loop)
+				a.repeat.Set(repeatFromLoop(loop))
 				a.syncSystemMedia()
 			})
 		},
@@ -73,32 +73,32 @@ func (a *app) syncSystemMedia() {
 	if a.player.Active() {
 		position = a.player.Position()
 	}
-	hasTrack := a.current.VideoID != ""
+	hasTrack := a.current.Peek().VideoID != ""
 	canNext := false
 	if hasTrack {
-		_, canNext = a.queue.nextEligible(a.settings.AutoPlay, a.repeat, a.settings.AutoSkipDisliked)
+		_, canNext = a.queue.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked)
 		if !canNext && a.settings.AutoPlay {
 			canNext = a.upNext.load.busy() || !a.upNext.fetched || a.upNext.token != ""
 		}
 	}
 	if err := a.media.Update(systemmedia.State{
-		VideoID:     a.current.VideoID,
-		Title:       a.current.Title,
-		Artist:      shownArtist(a.current),
-		Album:       a.current.Album,
-		ArtworkURL:  a.current.Thumbnail,
-		Duration:    a.total,
+		VideoID:     a.current.Peek().VideoID,
+		Title:       a.current.Peek().Title,
+		Artist:      shownArtist(a.current.Peek()),
+		Album:       a.current.Peek().Album,
+		ArtworkURL:  a.current.Peek().Thumbnail,
+		Duration:    a.total.Peek(),
 		Position:    position,
 		SeekVersion: a.seekVersion,
 		Status:      status,
-		Loop:        repeatLoops[a.repeat],
+		Loop:        repeatLoops[a.repeat.Peek()],
 		Volume:      a.volume / 100,
 		CanPlay:     hasTrack,
 		CanPause:    a.player.Playing(),
 		CanNext:     canNext,
 		CanPrevious: hasTrack,
-		CanSeek:     a.total > 0 && a.player.Active(),
-		Shuffle:     a.shuffle,
+		CanSeek:     a.total.Peek() > 0 && a.player.Active(),
+		Shuffle:     a.shuffle.Peek(),
 	}); err != nil {
 		log.Printf("system media controls unavailable: %v", err)
 		if closeErr := a.media.Close(); closeErr != nil {
@@ -121,7 +121,7 @@ func (a *app) syncDiscordPresence() {
 	if a.desktop == nil {
 		return
 	}
-	if !a.player.Playing() || a.current.VideoID == "" {
+	if !a.player.Playing() || a.current.Peek().VideoID == "" {
 		if a.discord != nil {
 			a.discord.Update(discordrpc.State{})
 		}
@@ -130,7 +130,7 @@ func (a *app) syncDiscordPresence() {
 	if a.discord == nil {
 		a.discord = discordrpc.New(id)
 	}
-	a.discord.Update(discordPresenceState(a.current, a.player.Position(), a.total, a.seekVersion))
+	a.discord.Update(discordPresenceState(a.current.Peek(), a.player.Position(), a.total.Peek(), a.seekVersion))
 }
 
 func shownArtist(item youtube.MusicItem) string {

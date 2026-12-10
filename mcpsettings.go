@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/m3"
@@ -46,80 +47,98 @@ Use this client's standard way to add a local stdio MCP server. In Claude Code, 
 Add or update only the meiro entry. If you cannot change the config, show me what to add and where to put it. If the meiro tools are already available, list them. If not, tell me to reload MCP servers or start a new session. Then wait for me to ask before calling a tool. Clear upcoming tracks only if I explicitly ask, then pass confirm: true.`, launch.config())
 }
 
-func (a *app) mcpSetting(c *ui.Context) {
-	ui.Column(c.Key("ai-control")).Gap(8).Children(func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Padding(8, 0).Children(func() {
-			settingLabel(c, "AI control", "Allow local MCP clients to search, control playback, and edit the queue. When you sign in, clients can rate tracks, read private playlists and saved albums, create private playlists, add tracks, and save collections. Your AI service may receive these details.").Grow(1)
-			on := a.settings.MCPControl
-			if m3.Switch(c, &on, "Allow AI control").Changed() {
-				a.settings.MCPControl = on
-				a.mcpLibrarySettingsChanged()
-				a.saveSettings()
-				a.syncMCP()
+func (a *app) mcpSetting() {
+	control := settingSignal(a, func() bool { return a.settings.MCPControl }, func(on bool) {
+		a.settings.MCPControl = on
+		a.mcpLibrarySettingsChanged()
+		a.saveSettings()
+		a.syncMCP()
+		a.touch(a.t.mcp)
+	})
+	ui.Column().Key("ai-control").Style(s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
+			settingLabel("AI control", "Allow local MCP clients to search, control playback, and edit the queue. When you sign in, clients can rate tracks, read private playlists and saved albums, create private playlists, add tracks, and save collections. Your AI service may receive these details.").Style(s.Grow(1))
+			m3.Switch(control, "Allow AI control")
+		})
+		region(a, "the AI control details", func() bool { a.t.settings.Get(); return a.settings.MCPControl }, func(on bool) {
+			if on {
+				ui.Column().Style(s.Gap(8)).Children(func() {
+					region(a, "the AI control status", func() uint64 { return a.t.mcp.Get() }, func(uint64) { a.mcpStatus() })
+					a.mcpSetup()
+				})
 			}
 		})
-		if a.settings.MCPControl {
-			a.mcpStatus(c)
-			a.mcpSetup(c)
-		}
 	})
 }
 
-func (a *app) mcpStatus(c *ui.Context) {
-	sc := m3.Of(c).Scheme
+func (a *app) mcpStatus() {
+	sc := m3.Live()
 	problem := a.mcpError
 	if a.mcp != nil {
 		problem = a.mcp.Failure()
 	}
-	if problem != "" {
-		m3.Text(c, m3.BodySmall, "Could not listen for MCP clients. "+firstLine(problem)).TextColor(sc.Error).MaxLines(3)
-		if m3.Button(c, m3.ButtonSpec{Label: "Retry", Kind: m3.TextOnly, Key: "mcp-retry"}).Clicked() {
-			a.syncMCP()
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		if problem != "" {
+			m3.Text(m3.BodySmall, "Could not listen for MCP clients. "+firstLine(problem)).Style(s.TextColor(sc.Error), s.MaxLines(3))
+			m3.Button(m3.ButtonSpec{Label: "Retry", Kind: m3.TextOnly, Key: "mcp-retry", OnClick: a.on(func() {
+				a.syncMCP()
+				a.touch(a.t.mcp)
+			})})
+		} else if a.mcp != nil {
+			clients := a.mcp.Clients()
+			label := "clients"
+			if clients == 1 {
+				label = "client"
+			}
+			m3.Text(m3.BodySmall, fmt.Sprintf("Listening · %d connected %s", clients, label)).Style(s.TextColor(sc.OnSurfaceVariant))
 		}
-	} else if a.mcp != nil {
-		clients := a.mcp.Clients()
-		label := "clients"
-		if clients == 1 {
-			label = "client"
+		if !a.mcpLastAt.IsZero() {
+			action := a.mcpLastTool
+			if a.mcpLastFailed {
+				action += " (failed)"
+			}
+			m3.Text(m3.BodySmall, "Last agent action · "+action+" · "+a.mcpLastAt.Format("15:04:05")).Style(s.TextColor(sc.OnSurfaceVariant))
 		}
-		m3.Text(c, m3.BodySmall, fmt.Sprintf("Listening · %d connected %s", clients, label)).TextColor(sc.OnSurfaceVariant)
-	}
-	if !a.mcpLastAt.IsZero() {
-		action := a.mcpLastTool
-		if a.mcpLastFailed {
-			action += " (failed)"
-		}
-		m3.Text(c, m3.BodySmall, "Last agent action · "+action+" · "+a.mcpLastAt.Format("15:04:05")).TextColor(sc.OnSurfaceVariant)
-	}
+	})
 }
 
-func (a *app) mcpSetup(c *ui.Context) {
+func (a *app) mcpSetup() {
+	c := ui.Current()
+	sc := m3.Live()
 	executable, err := os.Executable()
 	if err != nil {
-		m3.Text(c, m3.BodySmall, "Could not find Meiro's executable for setup.").TextColor(m3.Of(c).Scheme.Error)
+		m3.Text(m3.BodySmall, "Could not find Meiro's executable for setup.").Style(s.TextColor(sc.Error))
 		return
 	}
 	launch := mcpLaunchFor(executable, runtime.GOOS, os.Getenv("FLATPAK_ID"), os.Getenv("APPIMAGE"))
-	sc := m3.Of(c).Scheme
-	m3.Text(c, m3.BodySmall, "Paste the setup prompt into your agent. Keep Meiro open while you connect.").TextColor(sc.OnSurfaceVariant)
-	ui.Row(c).Gap(8).Children(func() {
-		if m3.Button(c, m3.ButtonSpec{Label: "Copy setup prompt", Icon: m3.IconCopy, Kind: m3.Tonal, Key: "mcp-prompt"}).Clicked() {
-			c.WriteClipboard(launch.setupPrompt())
+	advanced := settingSignal(a, func() bool { return a.mcpAdvanced }, func(on bool) { a.mcpAdvanced = on }, a.t.mcp)
+	m3.Text(m3.BodySmall, "Paste the setup prompt into your agent. Keep Meiro open while you connect.").Style(s.TextColor(sc.OnSurfaceVariant))
+	ui.Row().Style(s.Gap(8)).Children(func() {
+		m3.Button(m3.ButtonSpec{Label: "Copy setup prompt", Icon: m3.IconCopy, Kind: m3.Tonal, Key: "mcp-prompt", OnClick: func() {
+			c.Clipboard().SetText(launch.setupPrompt())
 			c.Toast("Setup prompt copied")
-		}
-		if m3.Button(c, m3.ButtonSpec{Label: "Advanced", Icon: advancedIcon(a.mcpAdvanced), Kind: m3.TextOnly, Key: "mcp-advanced"}).Clicked() {
-			a.mcpAdvanced = !a.mcpAdvanced
-		}
-	})
-	if a.mcpAdvanced {
-		config := launch.config()
-		m3.Text(c, m3.BodySmall, "Add meiro as a local stdio server in your client's MCP settings.").TextColor(sc.OnSurfaceVariant)
-		if m3.Button(c, m3.ButtonSpec{Label: "Copy JSON config", Icon: m3.IconCopy, Kind: m3.Tonal, Key: "mcp-json"}).Clicked() {
-			c.WriteClipboard(config)
-			c.Toast("JSON config copied")
-		}
-		ui.Column(c.Key("mcp-config")).Padding(12, 16).Radius(m3.Large).Background(sc.SurfaceContainerHighest).Children(func() {
-			m3.Text(c, m3.BodyMedium, config).TextColor(sc.OnSurface).Selectable()
+		}})
+		var toggle ui.Element
+		region(a, "the advanced button", func() bool { return advanced.Get() }, func(open bool) {
+			toggle = m3.Button(m3.ButtonSpec{Label: "Advanced", Icon: advancedIcon(open), Kind: m3.TextOnly, Key: "mcp-advanced", OnClick: func() {
+				a.mcpAdvanced = !a.mcpAdvanced
+				advanced.Set(a.mcpAdvanced)
+				ui.Flush()
+				toggle.Focus() // the button is made anew with its icon; keep the focus on it
+			}})
 		})
-	}
+	})
+	ui.Show(advanced, func() {
+		config := launch.config()
+		ui.Column().Style(s.Gap(8)).Children(func() {
+			m3.Text(m3.BodySmall, "Add meiro as a local stdio server in your client's MCP settings.").Style(s.TextColor(sc.OnSurfaceVariant))
+			m3.Button(m3.ButtonSpec{Label: "Copy JSON config", Icon: m3.IconCopy, Kind: m3.Tonal, Key: "mcp-json", OnClick: func() {
+				c.Clipboard().SetText(config)
+				c.Toast("JSON config copied")
+			}})
+			ui.Column().Key("mcp-config").Style(s.Padding(12, 16), s.Radius(m3.Large), s.Background(sc.SurfaceContainerHighest)).Children(func() {
+				m3.Text(m3.BodyMedium, config).Style(s.TextColor(sc.OnSurface)).Selectable()
+			})
+		})
+	})
 }

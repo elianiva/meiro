@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	mygostyle "github.com/egoist/mygo/style"
 
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/fsutil"
@@ -58,6 +58,9 @@ type Settings struct {
 	WavyProgress       bool              `json:"wavyProgress"` // off draws a flat progress bar
 	LastFMUser         string            `json:"lastfmUser,omitempty"`
 	LastFMPaused       bool              `json:"lastfmPaused,omitempty"`
+	ListenBrainzUser   string            `json:"listenbrainzUser,omitempty"`
+	ListenBrainzURL    string            `json:"listenbrainzUrl,omitempty"` // API root; empty is listenbrainz.org
+	ListenBrainzPaused bool              `json:"listenbrainzPaused,omitempty"`
 	Shortcuts          map[string]string `json:"shortcuts,omitempty"`
 	EQOn               bool              `json:"eqOn"`
 	EQBands            []float64         `json:"eqBands,omitempty"`
@@ -155,19 +158,19 @@ func (s *Settings) SetMode(mode m3.Mode) {
 	s.Mode = strings.ToLower(mode.String())
 }
 
-func ParseSeed(text string) (ui.Color, bool) {
+func ParseSeed(text string) (mygostyle.Color, bool) {
 	digits, ok := strings.CutPrefix(text, "#")
 	if !ok || len(digits) != 6 {
-		return ui.Color{}, false
+		return mygostyle.Color{}, false
 	}
 	rgb, err := strconv.ParseUint(digits, 16, 32)
 	if err != nil {
-		return ui.Color{}, false
+		return mygostyle.Color{}, false
 	}
-	return ui.RGB(uint8(rgb>>16), uint8(rgb>>8), uint8(rgb)), true
+	return mygostyle.RGB(uint8(rgb>>16), uint8(rgb>>8), uint8(rgb)), true
 }
 
-func SeedHex(c ui.Color) string {
+func SeedHex(c mygostyle.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
@@ -336,8 +339,8 @@ func ParseColors(data []byte) (*m3.Colors, error) {
 	if len(file.Light) == 0 && len(file.Dark) == 0 {
 		return nil, errors.New("no colours: expected \"light\" or \"dark\" objects")
 	}
-	read := func(appearance string, in map[string]string) (map[string]ui.Color, error) {
-		out := make(map[string]ui.Color, len(in))
+	read := func(appearance string, in map[string]string) (map[string]mygostyle.Color, error) {
+		out := make(map[string]mygostyle.Color, len(in))
 		var scratch m3.Scheme
 		for role, text := range in {
 			if scratch.Role(role) == nil {

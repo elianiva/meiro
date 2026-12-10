@@ -164,7 +164,7 @@ func (a *app) cancelMCPLibrary() {
 	state.clearScans()
 	for op := range state.active {
 		if op.mayHaveWritten() {
-			a.notice = errMCPLibraryUnknown.Error()
+			a.say(errMCPLibraryUnknown.Error())
 		}
 		op.cancel()
 	}
@@ -179,7 +179,7 @@ func (a *app) mcpLibraryAccess() error {
 	switch {
 	case !a.settings.MCPControl:
 		return errMCPDisabled
-	case a.account.session == nil || a.account.switching.busy():
+	case a.account.session.Peek() == nil || a.account.switching.busy():
 		return errMCPLibrarySession
 	default:
 		return nil
@@ -257,7 +257,7 @@ func (a *app) startMCPLibrary(parent context.Context, name string, raw json.RawM
 	if state.reenable {
 		return nil, errMCPLibraryReenable
 	}
-	scan, err := state.openScan(in, a.account.session, now)
+	scan, err := state.openScan(in, a.account.session.Peek(), now)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +279,7 @@ func (a *app) startMCPLibrary(parent context.Context, name string, raw json.RawM
 
 	ctx, cancel := context.WithTimeout(youtube.PrivateRequest(parent), mcpLibraryTimeout)
 	op := &mcpLibraryOp{
-		input: in, session: a.account.session, ctx: ctx, cancel: cancel,
+		input: in, session: a.account.session.Peek(), ctx: ctx, cancel: cancel,
 		result: make(chan mcpReply, 1), sent: sent, writeKey: key, scan: scan, scanGeneration: state.scanGeneration,
 	}
 	if state.active == nil {
@@ -343,7 +343,7 @@ func (a *app) mcpCollectionWriteBusy(key string) bool {
 
 func (a *app) authorizeMCPLibrary(op *mcpLibraryOp, key string, send bool) error {
 	problem, err := onMCPThread(op.ctx, a, func() error {
-		if a.account.session != op.session || a.mcpLibraryAccess() != nil {
+		if a.account.session.Peek() != op.session || a.mcpLibraryAccess() != nil {
 			return errMCPLibraryStale
 		}
 		state := &a.mcpLibrary
@@ -505,7 +505,7 @@ func (a *app) finishMCPLibrary(op *mcpLibraryOp, result mcpLibraryResult) {
 		state.write = nil
 	}
 	defer op.cancel()
-	if op.mayHaveWritten() && op.session == a.account.session {
+	if op.mayHaveWritten() && op.session == a.account.session.Peek() {
 		a.invalidateMCPLibraryWrite()
 	}
 	err := a.mcpLibraryError(op, result)
@@ -522,7 +522,7 @@ func (a *app) finishMCPLibrary(op *mcpLibraryOp, result mcpLibraryResult) {
 	if err != nil {
 		result.value = nil
 		if errors.Is(err, errMCPLibraryUnknown) {
-			a.notice = errMCPLibraryUnknown.Error()
+			a.say(errMCPLibraryUnknown.Error())
 		}
 	}
 	a.recordMCPAction(op.input.tool, err)
@@ -537,11 +537,11 @@ func (a *app) mcpLibraryError(op *mcpLibraryOp, result mcpLibraryResult) error {
 		state.pauseUntil = maxTime(state.pauseUntil, time.Now().Add(status.RetryAfter))
 		state.reenable = state.reenable || status.RetryAfter > 5*time.Minute
 	}
-	if op.session == a.account.session && !a.mcpStopping() && errors.Is(result.err, youtube.ErrUnauthorized) {
+	if op.session == a.account.session.Peek() && !a.mcpStopping() && errors.Is(result.err, youtube.ErrUnauthorized) {
 		a.checkSession()
 	}
 	switch {
-	case op.session != a.account.session || a.mcpLibraryAccess() != nil || a.mcpStopping() || op.ctx.Err() != nil:
+	case op.session != a.account.session.Peek() || a.mcpLibraryAccess() != nil || a.mcpStopping() || op.ctx.Err() != nil:
 		if op.mayHaveWritten() {
 			return errMCPLibraryUnknown
 		}

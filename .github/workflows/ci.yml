@@ -110,6 +110,10 @@ jobs:
         # The version is pinned in tools/golangci_lint.bzl, next to the
         # checksums of the release it downloads.
         run: bazel run //:lint
+      - name: mygo vet
+        # go vet, and the checks of the native UI (signals written in a view's
+        # body and the like). Go comes with the runner.
+        run: go tool mygo vet
 
   test:
     runs-on: ubuntu-latest

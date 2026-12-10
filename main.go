@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater/native"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/applog"
@@ -64,6 +64,7 @@ func main() {
 		}
 		return
 	}
+	mmapLargeAllocations()
 	debug.SetGCPercent(gcPercentForArtworkHeavyHeap)
 	stopMemprof := memprof.Start(15 * time.Second)
 	proc.ExtendPath()
@@ -72,7 +73,7 @@ func main() {
 		return
 	}
 	logsDir, closeLog := openLog()
-	mygo.Use(native.Plugin)
+	mygo.Use(updater.Plugin)
 	a := newApp()
 	a.logsDir = logsDir
 	mygo.App.WhenReady(func() {
@@ -121,6 +122,7 @@ func main() {
 		a.every(flushInterval, func() { a.update(a.flushScrobbles) })
 		a.desktop.win.OnClosed(a.stopTicking)
 		mygo.App.OnQuit(a.shutdown)
+		a.refresh()
 	})
 	err := mygo.App.Run()
 	a.stopTicking()
@@ -201,10 +203,11 @@ func (a *app) setup() {
 		a.historyPath = filepath.Join(directory, "history.json")
 		a.restorePlayback(filepath.Join(directory, "playback.json"))
 		a.openScrobbler(secretfile.File{Path: filepath.Join(directory, "lastfm-session.txt"), Keychain: mygo.Secrets, Name: credentialsKey}, filepath.Join(directory, "lastfm-pending.json"))
+		a.openListenBrainz(secretfile.File{Path: filepath.Join(directory, "listenbrainz-token.txt"), Keychain: mygo.Secrets, Name: credentialsKey}, filepath.Join(directory, "listenbrainz-pending.json"), mygo.App.Version())
 		a.openCredits(filepath.Join(directory, "credits.json"))
 		a.openDownloads(filepath.Join(directory, "Downloads"))
 	} else {
-		a.account.signIn.err = err.Error()
+		a.account.signIn.err.Set(err.Error())
 	}
 	a.cacheSongsText = strconv.Itoa(a.settings.CacheSongs)
 	a.volume = a.settings.Volume
@@ -271,6 +274,7 @@ func (a *app) shutdown() {
 		a.downloads.writer.Wait()
 		a.playSave.writer.Wait()
 		a.scrobble.outbox.Wait()
+		a.scrobble.lb.outbox.Wait()
 		a.scrobble.credits.Wait()
 		a.desktop.close()
 		if a.discord != nil {

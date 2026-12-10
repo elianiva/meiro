@@ -39,6 +39,7 @@ func (a *app) openDownloads(dir string) {
 	a.downloads.dir = dir
 	a.downloads.lib = offline.Read(dir)
 	a.downloads.version++
+	a.touch(a.t.downloads)
 }
 
 func (a *app) downloaded(videoID string) string {
@@ -191,6 +192,7 @@ func (a *app) holdDownloadPower() {
 
 func (a *app) nextDownload() {
 	d := &a.downloads
+	defer a.touch(a.t.downloads)
 	if d.job.busy() || len(d.queue) == 0 {
 		a.holdDownloadPower()
 		return
@@ -214,7 +216,7 @@ func (a *app) nextDownload() {
 		d.active = pendingSong{}
 		if err != nil {
 			log.Printf("downloads: could not download video_id=%s: %v", item.VideoID, err)
-			a.notice = "Could not download “" + item.Title + "”"
+			a.say("Could not download “" + item.Title + "”")
 		} else {
 			d.lib.Add(offline.Song{Item: item, File: file, Single: single})
 			a.saveDownloads()
@@ -293,6 +295,7 @@ func (a *app) saveDownloads() {
 	d := &a.downloads
 	d.version++
 	d.writer.Save(d.dir, d.lib)
+	a.touch(a.t.downloads)
 }
 
 func (a *app) offlinePage(id string) (*youtube.BrowseResult, bool) {
@@ -310,7 +313,7 @@ func (a *app) offlinePage(id string) (*youtube.BrowseResult, bool) {
 
 func (a *app) syncDownloadsPage() {
 	d := &a.downloads
-	p := a.page
+	p := a.page.Peek()
 	if p.downloads == d.version && !p.loadedAt.IsZero() {
 		return
 	}
@@ -356,7 +359,7 @@ func (a *app) pageDownload() (pageDownloadState, string, bool) {
 	case complete:
 		state.label, state.icon, state.kind = "Downloaded", m3.IconDownloadDone, m3.Outlined
 	}
-	state.disabled = !busy && !complete && (len(a.page.playable) == 0 || a.pageSimilar.busy() || a.page.feed.loading)
+	state.disabled = !busy && !complete && (len(a.page.Peek().playable) == 0 || a.pageSimilar.busy() || a.page.Peek().feed.loading)
 	return state, id, true
 }
 
@@ -370,16 +373,33 @@ func (a *app) togglePageDownload(id string, state pageDownloadState) {
 	if r.id == routeAlbum {
 		kindOf = youtube.KindAlbum
 	}
-	d := a.page.detail
-	a.downloadCollection(youtube.MusicItem{BrowseID: id, Title: d.title, Subtitle: d.subtitle, Thumbnail: d.art, Kind: kindOf}, a.page.playable)
+	d := a.page.Peek().detail
+	a.downloadCollection(youtube.MusicItem{BrowseID: id, Title: d.title, Subtitle: d.subtitle, Thumbnail: d.art, Kind: kindOf}, a.page.Peek().playable)
 }
 
-func (a *app) downloadButton(c *ui.Context) {
-	state, id, ok := a.pageDownload()
-	if !ok {
-		return
-	}
-	if m3.Button(c, m3.ButtonSpec{Label: state.label, Icon: state.icon, Kind: state.kind, Size: a.heroButtonSize(), Disabled: state.disabled, Key: "hero-download"}).Clicked() {
-		a.togglePageDownload(id, state)
-	}
+// downloadButtonKey is what decides how the page's download button looks.
+type downloadButtonKey struct {
+	state pageDownloadState
+	id    string
+	ok    bool
+	size  m3.ButtonSize
+}
+
+// downloadButton is the download button of a collection's page. It is a
+// region: it is made anew as the progress, the page or the folder change.
+func (a *app) downloadButton() {
+	region(a, "the download button", func() downloadButtonKey {
+		a.t.downloads.Get()
+		a.pageRev()
+		state, id, ok := a.pageDownload()
+		return downloadButtonKey{state, id, ok, a.heroButtonSize()}
+	}, func(k downloadButtonKey) {
+		if !k.ok {
+			return
+		}
+		m3.Button(m3.ButtonSpec{
+			Label: k.state.label, Icon: k.state.icon, Kind: k.state.kind, Size: k.size, Disabled: k.state.disabled, Key: "hero-download",
+			OnClick: a.on(func() { a.togglePageDownload(k.id, k.state) }),
+		})
+	})
 }

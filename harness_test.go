@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/elianiva/meiro/internal/artwork"
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/lyrics"
@@ -1092,4 +1093,104 @@ func blockedAlbumPage() string {
 		song("bad-song", "Blocked Song", [2]string{"Bad Artist", "UCbad"}) + "," +
 		song("feature-song", "Feature Song", [2]string{"Good Artist", "UCgood"}, [2]string{"Bad Artist", "UCbad"}) + "," +
 		song("good-song", "Good Song", [2]string{"Good Artist", "UCgood"}) + `]}}}`
+}
+
+// clickWith clicks the element showing s with mods held, as a user holding
+// Cmd or Shift does.
+func clickWith(tt *ui.Tester, mods ui.Modifiers, s string) error {
+	r, ok := tt.Find(s)
+	if !ok {
+		return fmt.Errorf("no element shows %q", s)
+	}
+	p := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.HoldModifiers(mods)
+	defer tt.HoldModifiers(0)
+	tt.Press(p, mods)
+	tt.Release(p)
+	return nil
+}
+
+// panelView is the now playing panel alone in a window: it needs the theme
+// the app's view gives every region.
+func panelView(a *app) func() {
+	return func() {
+		a.openTheme(ui.Current(), true)
+		a.nowPlayingView()
+	}
+}
+
+// hasLink reports whether an element named name shows: a link inside rich
+// text is named by its label, which Texts and HasText leave out.
+func hasLink(tt *ui.Tester, name string) bool {
+	_, ok := tt.Find(name)
+	return ok
+}
+
+// newTester is ui.NewTester that fails the test if, by its end, the tester saw
+// a signal read outside any binding (it would never update), an effect that
+// reads no signal (it would never run again), or a signal written in a body, an
+// effect, a memo or a binding.
+func newTester(t testing.TB, view func(), width, height float32) *ui.Tester {
+	tt := ui.NewTester(view, width, height)
+	t.Cleanup(func() {
+		if u := tt.Untracked(); len(u) > 0 {
+			t.Errorf("signals read outside a binding: %v", u)
+		}
+		if s := tt.StaticEffects(); len(s) > 0 {
+			t.Errorf("effects that read no signal: %v", s)
+		}
+		var writes []string
+		for _, w := range tt.OwnedWrites() {
+			// Deliberate writes: remade (playerbar.go) puts the keyboard focus
+			// back on the button it made anew, and the command palette of mygo
+			// resets its list in an effect.
+			// Bazel reports a path without the leading directory, so match on
+			// "/" + w.
+			if w = "/" + w; strings.HasSuffix(w, "/playerbar.go:23") || strings.HasSuffix(w, "/ui/command/command.go:223") {
+				continue
+			}
+			writes = append(writes, strings.TrimPrefix(w, "/"))
+		}
+		if len(writes) > 0 {
+			t.Errorf("signals written in a body, effect, memo or binding: %v", writes)
+		}
+	})
+	return tt
+}
+
+// answerSuggestions runs frames until the suggestions asked for by the last
+// typing have landed: the fetch runs on a goroutine of its own, and its
+// result is posted to the next frame.
+func answerSuggestions(t testing.TB, a *app, tt *ui.Tester) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		tt.Frame()
+		if ask := a.search.suggestAsk.Peek(); ask.query == "" || a.search.suggestAnswered == ask {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the suggestions were never answered")
+		}
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// answerSearch runs frames until the search asked for has landed, as
+// answerSuggestions does for the suggestions.
+func answerSearch(t testing.TB, a *app, tt *ui.Tester) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		tt.Frame()
+		if a.search.ask.Peek().query == "" || !a.search.loading {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the search was never answered")
+		}
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
+	}
 }

@@ -18,6 +18,7 @@ import (
 )
 
 func (a *app) syncMCP() {
+	defer a.touch(a.t.mcp)
 	a.mcpError = ""
 	if !a.settings.MCPControl {
 		a.mcpAdvanced = false
@@ -42,6 +43,7 @@ func (a *app) syncMCP() {
 }
 
 func (a *app) closeMCP() {
+	defer a.touch(a.t.mcp)
 	a.cancelMCPLibrary()
 	if a.mcp != nil {
 		server := a.mcp
@@ -153,8 +155,8 @@ func (a *app) mcpTrackByID(id string) youtube.MusicItem {
 			return item
 		}
 	}
-	if a.current.VideoID == id && a.current.Title != id {
-		return a.current
+	if a.current.Peek().VideoID == id && a.current.Peek().Title != id {
+		return a.current.Peek()
 	}
 	for index := range a.queue.len() {
 		if item := a.queue.at(index); item.VideoID == id && item.Title != id {
@@ -268,6 +270,7 @@ func (a *app) recordMCPAction(name string, err error) {
 		return
 	}
 	a.mcpLastTool, a.mcpLastAt, a.mcpLastFailed = name, time.Now(), err != nil
+	a.touch(a.t.mcp)
 }
 
 func (a *app) executeMCP(active func() bool, name string, raw json.RawMessage) mcpReply {
@@ -295,7 +298,7 @@ func (a *app) executeMCP(active func() bool, name string, raw json.RawMessage) m
 		for index := first; index < min(a.queue.len(), first+args.Limit); index++ {
 			rows = append(rows, mcpTrackFromItem(a.queue.at(index), a.signedIn()))
 		}
-		return mcpReply{value: mcpPage{mcpItems{rows}, a.queue.len(), args.Offset, a.mcpQueueIndex(), a.queue.recStart}}
+		return mcpReply{value: mcpPage{mcpItems{rows}, a.queue.len(), args.Offset, a.mcpQueueIndex(), a.queue.recStart()}}
 	case "search":
 		var args struct {
 			Query string `json:"query"`
@@ -476,7 +479,7 @@ func (a *app) mcpQueueAdd(ids []string, position string) error {
 	if wait := a.mcpAdd.AllowAfter(time.Now(), 30, 0, len(items)); wait > 0 {
 		return mcpWaitError("queue addition", wait)
 	}
-	if a.current.VideoID == "" || a.queue.len() == 0 {
+	if a.current.Peek().VideoID == "" || a.queue.len() == 0 {
 		a.enqueue(items[0], position == "next")
 		items = items[1:]
 	}
@@ -501,7 +504,7 @@ func (a *app) mcpPlayNow(id string) error {
 		return err
 	}
 	index := a.enqueue(item, true)
-	if index != a.queue.index {
+	if index != a.queue.index() {
 		a.start(a.queue.moveTo(index))
 	}
 	return nil
@@ -533,16 +536,16 @@ func (a *app) mcpPlayCollection(active func() bool, id string, shuffle bool) mcp
 
 func (a *app) mcpTargetTrack(id string) (youtube.MusicItem, error) {
 	if id == "" {
-		if a.current.IsTrack() {
-			return a.current, nil
+		if a.current.Peek().IsTrack() {
+			return a.current.Peek(), nil
 		}
 		return youtube.MusicItem{}, errors.New("choose a track in Meiro or provide a video ID")
 	}
 	if !mcpID.MatchString(id) {
 		return youtube.MusicItem{}, errors.New("use a video ID from search or queue_list")
 	}
-	if id == a.current.VideoID {
-		return a.current, nil
+	if id == a.current.Peek().VideoID {
+		return a.current.Peek(), nil
 	}
 	for i := range a.queue.len() {
 		if item := a.queue.at(i); item.VideoID == id {
@@ -600,7 +603,7 @@ func (a *app) mutateMCPLocal(name string, decode func(any) error) error {
 		if err := decode(&args); err != nil {
 			return err
 		}
-		if args.Index < 0 || args.Index >= a.queue.len() || args.Index == a.queue.index {
+		if args.Index < 0 || args.Index >= a.queue.len() || args.Index == a.queue.index() {
 			return errors.New("read queue_list and choose an index other than the current track")
 		}
 		apply = func() { a.removeFromQueue(args.Index) }
@@ -671,7 +674,7 @@ func (a *app) mutateMCPLocal(name string, decode func(any) error) error {
 			return err
 		}
 		apply = func() {
-			if a.shuffle != args.Enabled {
+			if a.shuffle.Peek() != args.Enabled {
 				a.setShuffle(args.Enabled)
 			}
 		}
@@ -686,7 +689,7 @@ func (a *app) mutateMCPLocal(name string, decode func(any) error) error {
 			return errors.New("use mode 0, 1 or 2")
 		}
 		apply = func() {
-			a.repeat = repeatMode(args.Mode)
+			a.repeat.Set(repeatMode(args.Mode))
 			a.syncPreload()
 			a.syncSystemMedia()
 		}
@@ -724,7 +727,7 @@ func (a *app) mcpQueueIndex() int {
 	if a.queue.len() == 0 {
 		return -1
 	}
-	return a.queue.index
+	return a.queue.index()
 }
 
 func (a *app) mcpSnapshot() mcpState {
@@ -738,8 +741,8 @@ func (a *app) mcpSnapshot() mcpState {
 		status = "paused"
 	}
 	return mcpState{
-		Track: mcpTrackFromItem(a.current, a.signedIn()), Status: status, Position: a.playbackPosition().Seconds(),
-		Index: a.mcpQueueIndex(), Total: a.queue.len(), Shuffle: a.shuffle, Repeat: a.repeat, Volume: a.volume, Seeking: a.seeking.busy(), PlaybackError: a.playErr,
+		Track: mcpTrackFromItem(a.current.Peek(), a.signedIn()), Status: status, Position: a.playbackPosition().Seconds(),
+		Index: a.mcpQueueIndex(), Total: a.queue.len(), Shuffle: a.shuffle.Peek(), Repeat: a.repeat.Peek(), Volume: a.volume, Seeking: a.seeking.busy(), PlaybackError: a.playErr.Peek(),
 	}
 }
 

@@ -21,10 +21,10 @@ func handleWidth(it *image.RGBA) int {
 }
 
 func TestTheSliderHandleKeepsItsWidthAsItMoves(t *testing.T) {
-	value := 40.0
-	tt := ui.NewTester(func(c *ui.Context) {
-		Provide(c, New(Config{}, false))
-		Slider(c, &value, 0, 200, SliderSpec{Label: "seek", Key: "seek"})
+	value := ui.NewSignal(40.0)
+	tt := ui.NewTester(func() {
+		Provide(New(Config{}, false))
+		Slider(value, 0, 200, SliderSpec{Label: "seek", Key: "seek"})
 	}, 400, 80)
 	tt.SetScale(1.2)
 	tt.Frame()
@@ -33,10 +33,11 @@ func TestTheSliderHandleKeepsItsWidthAsItMoves(t *testing.T) {
 		t.Fatal("the slider painted no handle")
 	}
 	for step := range 40 {
-		value = 40 + float64(step)*0.07
+		value.Set(40 + float64(step)*0.07)
 		tt.Frame()
 		if got := handleWidth(tt.Image()); got != want {
-			t.Fatalf("at %v the handle is %d pixels wide, want %d, as it was at the start", value, got, want)
+			t.Fatalf("at %v the handle is %d pixels wide, want %d, as it was at the start", value.Peek(), got, want)
 		}
 	}
+	noUntracked(t, tt)
 }

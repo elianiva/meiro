@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
@@ -25,6 +24,8 @@ type desktop struct {
 	notification      *mygo.Notification
 	trayShown         trayState
 	titleShown        string
+	thumbShown        thumbBarState
+	thumbSet          bool
 	trayFailed        bool
 	closeChoice       func() *bool
 	answerClose       func(toTray, remember bool) bool
@@ -50,14 +51,6 @@ func (d *desktop) openPath(path string) error {
 		return nil
 	}
 	return mygo.Shell.OpenPath(path)
-}
-
-func (d *desktop) invalidate() {
-	if d != nil {
-		d.win.Invalidate()
-		d.invalidateMini()
-		d.invalidateNotch()
-	}
 }
 
 func (d *desktop) invalidateMini() {
@@ -169,7 +162,7 @@ type trayState struct {
 	tip string
 }
 
-func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini func(*ui.Context), shown func(bool)) {
+func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini func(), shown func(bool)) {
 	if d == nil {
 		return
 	}
@@ -414,6 +407,7 @@ func (a *app) syncDesktop() {
 	a.desktop.keepAwake(a.loading() || (a.player.Active() && !a.player.Paused() && !a.player.Ended()))
 	a.desktop.setTray(a.trayEnabled(), a.settings.TrayMark, trayState{tip: a.trayTip()}, a.miniPlayer, a.setMiniShown)
 	a.desktop.setTitle(a.windowTitle())
+	a.syncThumbBar()
 	a.syncNotch()
 }
 
@@ -425,14 +419,14 @@ func (a *app) trayEnabled() bool {
 }
 
 func (a *app) windowTitle() string {
-	if a.current.VideoID == "" || !a.player.Playing() {
+	if a.current.Peek().VideoID == "" || !a.player.Playing() {
 		return "Meiro"
 	}
-	artist := shownArtist(a.current)
+	artist := shownArtist(a.current.Peek())
 	if artist == "" {
-		return a.current.Title
+		return a.current.Peek().Title
 	}
-	return artist + " - " + a.current.Title
+	return artist + " - " + a.current.Peek().Title
 }
 
 func (d *desktop) setTitle(title string) {
@@ -470,12 +464,12 @@ func (a *app) answerClose(toTray, remember bool) bool {
 
 func (a *app) trayTip() string {
 	switch {
-	case a.current.VideoID == "":
+	case a.current.Peek().VideoID == "":
 		return "Meiro"
-	case a.current.Subtitle != "":
-		return a.current.Title + " — " + a.current.Subtitle
+	case a.current.Peek().Subtitle != "":
+		return a.current.Peek().Title + " — " + a.current.Peek().Subtitle
 	}
-	return a.current.Title
+	return a.current.Peek().Title
 }
 
 type deepLinkAction uint8
@@ -514,7 +508,7 @@ func (a *app) openDeepLink(link deepLink) {
 	case linkPlay:
 		a.playVideoID(link.value)
 	case linkSearch:
-		a.search.query = link.value
+		a.search.query.Set(link.value)
 		a.searchField.Focus()
 		a.router.Push(routeByID(routeSearch).path(""))
 	}
