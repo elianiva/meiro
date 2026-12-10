@@ -6,9 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Lyrics start at the top.** At the start of a song the lyrics sit right below their controls, and the line being sung moves down until it reaches the middle. Only then does the list scroll to keep it there, so no blank space opens above the first line when the second one starts.
+- **Now Playing in a tall window.** In a portrait window the artwork and playback controls take the top half and Up next, Lyrics and Related the bottom half, across the full width, instead of squeezing the panel beside the artwork.
+
 ### Added
 
+- **Like and dislike from the mini player.** When you are signed in, the mini player shows the heart and thumbs down beside the song, as Now Playing does.
 - **Mini player from the Linux tray.** Click the tray icon to open the same mini player as on macOS and Windows, or choose Mini player from the tray menu on panels where a click opens the menu. Linux trays do not say where their icon is, so your desktop places the window.
+
+## [0.9.2] - 2026-12-09
+
+### Added
+
+- **ListenBrainz scrobbling, also to your own server.** In Settings, enter your ListenBrainz user token, or the address of any server that speaks the ListenBrainz API, such as Koito. Meiro sends what is playing and each play by the same rules as Last.fm, and you can use both at once. Plays that could not be sent are kept and retried, also after a restart, and the token is encrypted on disk.
+
+### Changed
+
+- **Text fields follow Material 3.** The playlist name, songs to cache and Cookie header fields keep their label in view while you type, and the songs to cache field shows its error right under it.
 
 ## [0.9.1] - 2026-12-08
 

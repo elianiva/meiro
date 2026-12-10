@@ -94,12 +94,9 @@ func (a *app) newPlaylistDialog() {
 			m3.Text(m3.BodyMedium, "It will hold “"+song.Title+"”.").Style(s.TextColor(sc.OnSurfaceVariant), s.SingleLine(true))
 		}
 		m3.Text(m3.BodyMedium, "Meiro makes it private to your account.").Style(s.TextColor(sc.OnSurfaceVariant))
-		ui.Column().Key("playlist-name").Style(s.Padding(12, 16), s.Radius(m3.Large), s.Background(sc.SurfaceContainerHighest),
-			s.FocusWithin(s.BorderWidth(2), s.BorderColor(s.Palette.Accent))).Children(func() {
-			ui.TextInputBase(d.name).
-				Placeholder("Playlist name").
-				OnSubmit(a.on(a.createNewPlaylist)).Key("playlist-name-field").
-				Label("Name").Style(s.TextColor(sc.OnSurface), s.FontSize(16)).AutoFocus()
+		m3.TextField(m3.TextFieldSpec{
+			Value: d.name, Label: "Name", Key: "playlist-name", AutoFocus: true,
+			Container: sc.SurfaceContainerHigh, OnSubmit: a.on(a.createNewPlaylist),
 		})
 		region(a, "the new playlist dialog's state", func() dialogKey {
 			return dialogKey{busy: d.busy.Get(), err: d.err.Get(), disabled: strings.TrimSpace(d.name.Get()) == ""}
