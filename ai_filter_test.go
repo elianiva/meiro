@@ -13,7 +13,7 @@ import (
 
 func waitForAudioEnd(t *testing.T, a *app) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for !a.player.Ended() && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}

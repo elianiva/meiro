@@ -25,8 +25,11 @@ func remade[K comparable](a *app, where string, key func() K, build func(K) ui.E
 	})
 }
 
-func (a *app) transport(size float32, gap float32) {
+func (a *app) transport(size, side, gap float32) {
 	small := m3.IconButtonSpec{Size: m3.Small40}
+	if side > 40 {
+		small = m3.IconButtonSpec{Dimension: side}
+	}
 	// The buttons follow the playback in place: they are never made again,
 	// so their springs and the keyboard focus stay.
 	shuffle := derive(func() bool { return a.shuffle.Get() })
@@ -500,7 +503,7 @@ func (a *app) playerBar() {
 				transportGrow = 1
 			}
 			ui.Column().Style(s.Grow(transportGrow), s.Basis(0), s.MinWidth(220), s.MaxWidth(580), s.Gap(0)).Children(func() {
-				a.transport(48, 4)
+				a.transport(48, 40, 4)
 				a.scrubber()
 			})
 
