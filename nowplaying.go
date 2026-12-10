@@ -54,14 +54,15 @@ type nowPlayingState struct {
 	// to the one playing again.
 	queueFollow *ui.Signal[string]
 	// queueDrops counts the drops of dragged rows, which make the rows anew.
-	queueDrops   *ui.Signal[int]
-	queueViews   map[queueCallKey]queueRowView
-	cover        coverState
-	volumePopup  *ui.Signal[bool]
-	lyrics       lyricsState
-	lyricsScroll *ui.ScrollState
-	details      detailsState
-	related      relatedState
+	queueDrops       *ui.Signal[int]
+	queueViews       map[queueCallKey]queueRowView
+	cover            coverState
+	volumePopup      *ui.Signal[bool]
+	lyrics           lyricsState
+	lyricsFollow     lyricFollow
+	miniLyricsFollow lyricFollow
+	details          detailsState
+	related          relatedState
 	// lift is how far the panel is below its place: it rises as it opens
 	// and sinks as it closes.
 	lift      *ui.Animated
@@ -291,7 +292,7 @@ func (a *app) nowPlayingView() {
 					return sideKey{l.wide || l.queueOnly, l.wide}
 				}, func(k sideKey) {
 					if k.show {
-						a.sidePanel(k.wide, false)
+						a.sidePanel(k.wide, false, &a.nowPlaying.lyricsFollow)
 					}
 				})
 			})
@@ -338,7 +339,7 @@ func (a *app) nowPlayingPortrait() {
 				ui.Column().Style(s.Width(max(art, 320)), s.Gap(14)).Children(func() { a.nowPlayingControls(1) })
 			})
 		})
-		a.sidePanel(false, false)
+		a.sidePanel(false, false, &a.nowPlaying.lyricsFollow)
 	})
 }
 
@@ -391,7 +392,7 @@ func (a *app) nowPlayingArtwork(imageSize int, artSize, radius float32) {
 
 func panelSurface(sc m3.Roles) m3.Source { return m3.Alpha(sc.SurfaceContainerLow, 0.9) }
 
-func (a *app) sidePanel(wide, compactQueue bool) {
+func (a *app) sidePanel(wide, compactQueue bool, follow *lyricFollow) {
 	sc := m3.Live()
 	card := ui.Column().Key("np-side").Style(s.Radius(m3.ExtraLarge), s.Background(panelSurface(sc)), s.Overflow(s.Clip), s.Gap(4))
 	if compactQueue {
@@ -419,7 +420,7 @@ func (a *app) sidePanel(wide, compactQueue bool) {
 				if k.episode {
 					a.detailsView()
 				} else {
-					a.lyricsView()
+					a.lyricsView(follow)
 				}
 			case tabRelated:
 				a.relatedView()
