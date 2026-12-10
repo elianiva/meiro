@@ -112,6 +112,9 @@ func lookup(ctx context.Context, fetch Fetcher, q lyrics.Query, p policy) (lyric
 			continue
 		}
 		candidate := convert(got)
+		if timedForAnotherRecording(got, q.Duration) {
+			candidate.Synced = nil
+		}
 		if r := rank(candidate); r > bestRank {
 			best, bestRank = candidate, r
 		}
@@ -151,6 +154,16 @@ func hasWords(lines []lyrics.Line) bool {
 		}
 	}
 	return false
+}
+
+const durationSlack = 8 * time.Second
+
+func timedForAnotherRecording(got *dux.Result, length time.Duration) bool {
+	if got == nil || length <= 0 || got.DurationMS <= 0 {
+		return false
+	}
+	gap := time.Duration(got.DurationMS)*time.Millisecond - length
+	return max(gap, -gap) > durationSlack
 }
 
 func convert(got *dux.Result) lyrics.Result {
