@@ -58,6 +58,9 @@ type Settings struct {
 	WavyProgress       bool              `json:"wavyProgress"` // off draws a flat progress bar
 	LastFMUser         string            `json:"lastfmUser,omitempty"`
 	LastFMPaused       bool              `json:"lastfmPaused,omitempty"`
+	ListenBrainzUser   string            `json:"listenbrainzUser,omitempty"`
+	ListenBrainzURL    string            `json:"listenbrainzUrl,omitempty"` // API root; empty is listenbrainz.org
+	ListenBrainzPaused bool              `json:"listenbrainzPaused,omitempty"`
 	Shortcuts          map[string]string `json:"shortcuts,omitempty"`
 	EQOn               bool              `json:"eqOn"`
 	EQBands            []float64         `json:"eqBands,omitempty"`

@@ -1,0 +1,16 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "listenbrainz",
+    srcs = ["client.go"],
+    importpath = "github.com/elianiva/meiro/internal/listenbrainz",
+    visibility = ["//:__subpackages__"],
+    deps = ["//internal/lastfm"],
+)
+
+go_test(
+    name = "listenbrainz_test",
+    srcs = ["client_test.go"],
+    embed = [":listenbrainz"],
+    deps = ["//internal/lastfm"],
+)
