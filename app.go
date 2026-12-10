@@ -37,6 +37,8 @@ type app struct {
 	mcp                                  *mcpcontrol.Server
 	mcpSearch, mcpAdd, mcpPlayback       mcpcontrol.Limiter
 	mcpLocal, mcpRatings, mcpCollections mcpcontrol.Limiter
+	mcpLibrary                           mcpLibraryState
+	playlistWriting                      map[string]int
 	mcpSearchCache                       *lru.Cache[string, youtube.MusicItem]
 	mcpError                             string
 	mcpAdvanced                          bool

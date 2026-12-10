@@ -38,25 +38,26 @@ func (launch mcpLaunch) config() string {
 func (launch mcpLaunch) setupPrompt() string {
 	return fmt.Sprintf(`Connect my running Meiro desktop app to this client as a local stdio MCP server named meiro.
 
-Meiro must be open with Settings > Desktop > AI control switched on. If I need to open Meiro, turn it on, or approve the server in this client, ask me to do it.
+Meiro must be open with Settings > Desktop > AI control switched on. When signed in, AI control also allows library and playlist tools. Ask me before changing my library or playlists. If I need to open Meiro, turn it on, or approve the server in this client, ask me to do it.
 
 Use this client's standard way to add a local stdio MCP server. In Claude Code, use user scope. Adapt the config below to this client's format. Preserve the command and argument array exactly.
 
 %s
 
-Add or update only the meiro entry. If you cannot change the config, show me what to add and where to put it. List the tools to check the connection, then wait for me to ask before calling one. Clear upcoming tracks only if I explicitly ask, then pass confirm: true.`, launch.config())
+Add or update only the meiro entry. If you cannot change the config, show me what to add and where to put it. If the meiro tools are already available, list them. If not, tell me to reload MCP servers or start a new session. Then wait for me to ask before calling a tool. Clear upcoming tracks only if I explicitly ask, then pass confirm: true.`, launch.config())
 }
 
 func (a *app) mcpSetting() {
 	control := settingSignal(a, func() bool { return a.settings.MCPControl }, func(on bool) {
 		a.settings.MCPControl = on
+		a.mcpLibrarySettingsChanged()
 		a.saveSettings()
 		a.syncMCP()
 		a.touch(a.t.mcp)
 	})
 	ui.Column().Key("ai-control").Style(s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
-			settingLabel("AI control", "Allow local MCP clients to search, control playback, edit the queue and rate tracks.").Style(s.Grow(1))
+			settingLabel("AI control", "Allow local MCP clients to search, control playback, and edit the queue. When you sign in, clients can rate tracks, read private playlists and saved albums, create private playlists, add tracks, and save collections. Your AI service may receive these details.").Style(s.Grow(1))
 			m3.Switch(control, "Allow AI control")
 		})
 		region(a, "the AI control details", func() bool { a.t.settings.Get(); return a.settings.MCPControl }, func(on bool) {

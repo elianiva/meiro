@@ -11,10 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Lyrics start at the top.** At the start of a song the lyrics sit right below their controls, and the line being sung moves down until it reaches the middle. Only then does the list scroll to keep it there, so no blank space opens above the first line when the second one starts.
 - **Now Playing in a tall window.** In a portrait window the artwork and playback controls take the top half and Up next, Lyrics and Related the bottom half, across the full width, instead of squeezing the panel beside the artwork.
 - **Now Playing uses a large window.** On a tall, wide window the artwork and its controls grow up to 640 points instead of stopping at 440, and the Up next, Lyrics and Related panel takes about a third of the width instead of a fixed 480, with lyrics lines up to 600 points wide. The buttons beside play and the volume slider grow with the artwork. Smaller windows look as before.
+- The MCP setup prompt tells clients to reload MCP servers or start a new session if the tools are still missing.
 
 ### Added
 
 - **Like and dislike from the mini player.** When you are signed in, the mini player shows the heart and thumbs down beside the song, as Now Playing does.
+- **Manage your library with AI control.** With AI control on, signed-in users can let local AI clients read library playlists and saved albums, create private playlists, add tracks to private playlists you own, and save collections.
 
 ### Fixed
 
