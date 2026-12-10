@@ -12,19 +12,11 @@ import (
 )
 
 const (
-	// aiFilterCacheLimit bounds the labels remembered for this run.
 	aiFilterCacheLimit = 512
-	// aiLookupTimeout keeps a label that YouTube will not answer from holding
-	// a track for long. A failed lookup plays the track rather than stopping
-	// music the user chose.
-	aiLookupTimeout = 10 * time.Second
-	// maxAIRefills bounds new recommendation batches when none of their
-	// songs can play. Every track already in the queue is still checked.
-	maxAIRefills = 3
+	aiLookupTimeout    = 10 * time.Second
+	maxAIRefills       = 3
 )
 
-// aiFilterState remembers what YouTube said about each video. Background
-// lookup writes it and the main thread reads it while building playback.
 type aiFilterState struct {
 	mu      sync.Mutex
 	cache   *lru.Cache[string, youtube.AIDisclosure]
@@ -67,14 +59,10 @@ func (s *aiFilterState) generation() uint64 {
 	return s.version
 }
 
-// isMusicTrack reports whether item is a song or music video rather than an
-// album, playlist, artist, or podcast episode.
 func isMusicTrack(item youtube.MusicItem) bool {
 	return item.Target().Kind == youtube.TargetTrack && !item.IsEpisode()
 }
 
-// aiDisclosure returns the best label known for item: the one stored with it
-// or the one this run looked up.
 func (a *app) aiDisclosure(item youtube.MusicItem) youtube.AIDisclosure {
 	if item.AIDisclosure != youtube.AIUnknown {
 		return item.AIDisclosure
@@ -85,18 +73,24 @@ func (a *app) aiDisclosure(item youtube.MusicItem) youtube.AIDisclosure {
 	return youtube.AIUnknown
 }
 
-// excludesItem applies the user's choice to a track. Unknown labels are never
-// treated as human-made, but they also cannot be excluded reliably.
-func (a *app) excludesItem(item youtube.MusicItem) bool {
+func (a *app) aiExcludes(item youtube.MusicItem) bool {
 	return a.settings.ExcludeAIGenerated && isMusicTrack(item) &&
 		a.aiDisclosure(item) == youtube.AIAlteredOrGenerated
 }
 
-// visibleItems drops tracks whose AI label has already been learned. YT Music's
-// browse and search responses do not carry the label, so this only removes
-// items learned through a player lookup.
+// excludesItem reports whether playback skips the item: a song YouTube marks
+// as made with AI, or a song by a blocked artist.
+func (a *app) excludesItem(item youtube.MusicItem) bool {
+	return a.aiExcludes(item) || a.artistBlocks(item)
+}
+
+// filtering reports whether any setting can exclude a song.
+func (a *app) filtering() bool {
+	return a.settings.ExcludeAIGenerated || len(a.settings.BlockedArtists) > 0
+}
+
 func (a *app) visibleItems(items []youtube.MusicItem) []youtube.MusicItem {
-	if !a.settings.ExcludeAIGenerated {
+	if !a.filtering() {
 		return items
 	}
 	kept := make([]youtube.MusicItem, 0, len(items))
@@ -108,11 +102,9 @@ func (a *app) visibleItems(items []youtube.MusicItem) []youtube.MusicItem {
 	return kept
 }
 
-// rememberAIDisclosure records a lookup and updates the queue for future
-// checks. It runs on the main thread.
 func (a *app) rememberAIDisclosure(videoID string, status youtube.AIDisclosure) {
 	if a.aiFilter.put(videoID, status) {
-		a.page.rowsDirty = true
+		a.page.Peek().changed()
 	}
 	if status == youtube.AIUnknown {
 		return
@@ -122,14 +114,11 @@ func (a *app) rememberAIDisclosure(videoID string, status youtube.AIDisclosure) 
 			item.AIDisclosure = status
 		}
 	})
-	if a.current.VideoID == videoID {
-		a.current.AIDisclosure = status
+	if a.current.Peek().VideoID == videoID {
+		a.editCurrent(func(c *youtube.MusicItem) { c.AIDisclosure = status })
 	}
 }
 
-// setExcludeAIGenerated saves the user's choice and applies it to the current
-// queue and page. The track already playing is never stopped by turning the
-// filter on.
 func (a *app) setExcludeAIGenerated(enabled bool) {
 	if a.settings.ExcludeAIGenerated == enabled {
 		return
@@ -140,18 +129,17 @@ func (a *app) setExcludeAIGenerated(enabled bool) {
 }
 
 func (a *app) applyAIFilterChange() {
-	if a.settings.ExcludeAIGenerated {
+	if a.filtering() {
 		a.queue.dropMarkedAI(a.excludesItem)
-	} else if a.playErr == aiExcludedReason {
-		a.playErr, a.rawPlayErr = "", ""
+	} else if a.playErr.Peek() == aiExcludedReason || a.playErr.Peek() == blockedReason {
+		a.playErr.Set("")
+		a.rawPlayErr = ""
 	}
-	a.page.rowsDirty = true
+	a.page.Peek().changed()
 	a.queueChanged()
 	a.refresh()
 }
 
-// checkAIBeforePlay skips a known AI track, or starts the lookup that must
-// finish before an unknown one can play. It reports whether it took over.
 func (a *app) checkAIBeforePlay(item youtube.MusicItem, startAt time.Duration, changed bool) bool {
 	if a.excludesItem(item) {
 		a.skipExcluded(item)
@@ -166,8 +154,6 @@ func (a *app) checkAIBeforePlay(item youtube.MusicItem, startAt time.Duration, c
 		if err := ctx.Err(); err != nil {
 			return youtube.AIUnknown, err
 		}
-		// Like stream resolution, checking a newly chosen track replaces
-		// the old audio off the main thread, including any held preload.
 		a.player.Stop()
 		return client.AIDisclosure(ctx, videoID)
 	}, func(status youtube.AIDisclosure, err error) {
@@ -187,21 +173,29 @@ func (a *app) checkAIBeforePlay(item youtube.MusicItem, startAt time.Duration, c
 
 const aiExcludedReason = "YouTube marks this song as made with AI."
 
-// skipExcluded looks through the whole queue for an allowed or unchecked
-// track. A full pass bounds repeat queues; new recommendation batches have
-// their own limit so exclusions never exhaust the playback failure budget.
+// excludedReason says why the item is skipped: the playback error, and the
+// end of the notice that follows "Skipped <title>: ".
+func (a *app) excludedReason(item youtube.MusicItem) (reason, notice string) {
+	if a.artistBlocks(item) {
+		return blockedReason, "you blocked this artist"
+	}
+	return aiExcludedReason, "YouTube marks it as made with AI"
+}
+
 func (a *app) skipExcluded(item youtube.MusicItem) {
 	title := strings.TrimSpace(item.Title)
 	if title == "" {
 		title = "This song"
 	}
-	a.notice = "Skipped " + title + ": YouTube marks it as made with AI"
+	reason, why := a.excludedReason(item)
+	a.say("Skipped " + title + ": " + why)
 	for range a.queue.len() {
-		next, ok := a.queue.next(a.settings.AutoPlay, a.repeat)
+		next, ok := a.queue.next(a.settings.AutoPlay, a.repeat.Peek())
 		if !ok {
 			if a.settings.AutoPlay && a.aiRefills < maxAIRefills {
 				a.aiRefills++
-				a.playErr, a.rawPlayErr = aiExcludedReason, aiExcludedReason
+				a.playErr.Set(reason)
+				a.rawPlayErr = reason
 				a.upNext.waiting = true
 				a.finishEpisodeProgress(false)
 				a.player.Stop()
@@ -217,9 +211,10 @@ func (a *app) skipExcluded(item youtube.MusicItem) {
 			return
 		}
 	}
-	a.current = a.queue.current()
-	a.total = parseDuration(a.current.Duration)
+	a.current.Set(a.queue.current())
+	a.total.Set(parseDuration(a.current.Peek().Duration))
 	a.scrub = 0
-	a.playErr, a.rawPlayErr = aiExcludedReason, aiExcludedReason
+	a.playErr.Set(reason)
+	a.rawPlayErr = reason
 	a.stopAtQueueEnd()
 }

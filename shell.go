@@ -2,84 +2,169 @@ package main
 
 import (
 	"runtime"
+	"slices"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/keymap"
 	"github.com/elianiva/meiro/m3"
 )
 
-// The metrics of the shell, in DIPs.
 const (
-	playerHeight = 88
-	playerGutter = 16
-	sheetInset   = 8
-	pageGutter   = 24
-	// detailCompactSlot is the room the top bar keeps for a detail page's
-	// compact header, whether it is showing or not, so the global search
-	// beside it never moves as the page scrolls.
+	playerHeight      = 88
+	playerGutter      = 16
+	sheetInset        = 8
+	pageGutter        = 24
 	detailCompactSlot = 300
-	// topbarBackButton is the room Back takes, and topbarLeftBlock the whole
-	// left side of the bar. Every page keeps that block, so the search sits in
-	// the same place on every page.
-	topbarBackButton = 40
-	topbarLeftBlock  = topbarBackButton + 16 + detailCompactSlot
+	plainHeadingInset = 8
+	topbarBackButton  = 40
+	topbarLeftBlock   = topbarBackButton + 16 + detailCompactSlot
 )
 
-// view builds the window: the navigation rail, the sheet that holds the page
-// under its top bar, and the player floating over the foot of the sheet.
-func (a *app) view(c *ui.Context) {
-	// The zoom comes first: the frame that sets another one builds again at
-	// the new size, and everything below measures the window it zoomed.
-	c.SetZoom(a.zoom())
-	// The artwork comes before the theme: a cover whose colour just landed
-	// draws its theme this frame, and the glide it starts asks for the frames
-	// that follow, rather than waiting for the next unrelated repaint.
-	a.followArtwork()
-	th := a.resolveTheme(c)
-	m3.Provide(c, th)
-	a.syncWindowButtons(th.Dark)
-	a.updateHints(c)
-	// The window paints no background of its own: the rail, the sheet's
-	// border and the sheet between them cover it, so a frame fills the window
-	// as the sheet and a thin ring rather than as a full-window quad under
-	// everything.
-
-	a.syncLocation()
-	if a.notice != "" {
-		if a.noticeHelp {
-			c.AddToast(ui.Toast{Title: a.notice, Action: "Learn more", OnAction: a.openToolHelp})
-		} else {
-			c.Toast(a.notice)
-		}
-		a.notice, a.noticeHelp = "", false
-	}
-	a.syncSignInDialog()
+// view is the window's content, made once. It makes the app's windows' areas
+// as regions that follow only what decides their structure (see region in
+// topic.go); everything that changes inside them is bound to signals.
+//
+//	window
+//	├─ rail            region: signed in, key hints
+//	├─ sheet           bindings: tint, title bar, now playing covering
+//	│  ├─ mode region  region: panel closed / open / closing
+//	│  │  ├─ top bar   persistent row; left region by page; right region by theme
+//	│  │  ├─ page      region: location, sign-in gate
+//	│  │  ├─ pull      region: a pull is on
+//	│  │  └─ player bar region: something is loaded
+//	│  └─ now playing  in the mode region
+//	├─ dialogs         one region each
+//	├─ snackbars, shortcuts
+func (a *app) view() {
+	c := ui.Current()
+	a.ctx = c
+	a.crashShown = false
+	a.openTheme(c, true)
+	a.watchWindow(c)
+	a.watchHints()
+	a.watchSuggestions()
+	a.watchSearch()
 
 	bar := c.TitleBar()
-	shell := ui.Row(c).Fill().AlignItems(ui.Stretch)
+	shell := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 	shell.Children(func() {
-		a.rail(c, bar)
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			a.sheet(c, bar)
+		a.rail(bar)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			a.sheet(bar)
 		})
 	})
 	a.reserveSpaceForPlayback(shell)
-	a.signInDialog(c)
-	a.newPlaylistDialog(c)
-	a.deletePlaylistDialog(c)
-	a.addToPlaylistDialog(c)
-	a.toolHelpDialog(c)
-	a.crashDialog(c)
-	m3.Snackbars(c, 0)
-	a.shortcuts(c)
+	a.dialogs()
+	m3.Snackbars(0)
+	a.shortcutsRegion()
+	a.historyKeys()
 }
 
-// syncWindowButtons draws the Windows window controls for the app's
-// appearance. They follow the system's otherwise, so a light app on a dark
-// desktop got light glyphs on the light tint.
+// watchWindow follows what the window's own settings depend on: the zoom,
+// the native window buttons, the router's location, the sign-in dialog
+// and the toasts. Each is a Watch: its apply writes signals as a handler
+// does.
+func (a *app) watchWindow(c *ui.Context) {
+	ui.Watch(a.router.Location, func(location, _ string) { a.syncLocation(location) })
+	ui.Watch(func() int { a.t.settings.Get(); return a.settings.Zoom }, func(_, _ int) { c.SetZoom(a.zoom()) })
+	ui.Watch(a.th.Get, func(th, _ *m3.Theme) { a.syncWindowButtons(th.Dark) })
+	ui.Watch(a.account.signIn.open.Get, func(open, _ bool) { a.syncSignInDialog(open) })
+	ui.Watch(a.t.notice.Get, func(_, _ uint64) {
+		if a.notice == "" || a.noticeSeq == a.noticeShown {
+			return
+		}
+		a.noticeShown = a.noticeSeq
+		switch {
+		case a.noticePremium:
+			c.AddToast(ui.Toast{Title: a.notice, Action: "Turn on", OnAction: func() {
+				a.settings.AccountAudio = true
+				a.syncAudioAuth()
+				a.saveSettings()
+			}})
+		case a.noticeHelp:
+			c.AddToast(ui.Toast{Title: a.notice, Action: "Learn more", OnAction: a.on(a.openToolHelp)})
+		default:
+			c.Toast(a.notice)
+		}
+		a.noticeHelp, a.noticePremium = false, false
+	})
+}
+
+// watchHints sets a.hints while Ctrl or Cmd has been held for the hint
+// delay: the shortcut badges show then.
+func (a *app) watchHints() {
+	c := ui.Current()
+	var cancel func()
+	ui.Watch(func() bool {
+		held := c.Modifiers()&(ui.Ctrl|ui.Super) != 0
+		a.t.keyboard.Get()
+		return held && a.keyboard.recording == ""
+	}, func(held, _ bool) {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		if !held {
+			a.hints.Set(false)
+			return
+		}
+		cancel = c.After(a.keyboard.hintDelay, func() {
+			cancel = nil
+			a.hints.Set(true)
+		})
+	})
+}
+
+// historyKeys goes back and forward in the router with the keys browsers
+// use.
+func (a *app) historyKeys() {
+	mods, back, forward := ui.Alt, ui.KeyLeft, ui.KeyRight
+	if runtime.GOOS == "darwin" {
+		mods, back, forward = ui.Super, ui.KeyBracketLeft, ui.KeyBracketRight
+	}
+	ui.Shortcut(mods, back, a.router.Back)
+	ui.Shortcut(mods, forward, a.router.Forward)
+	ui.Shortcut(0, ui.KeyBack, a.router.Back)
+	ui.Shortcut(0, ui.KeyForward, a.router.Forward)
+}
+
+type shortcutsKey struct {
+	rev    uint64
+	player bool
+}
+
+// shortcutsRegion makes the window's shortcuts anew when the key map
+// changes (touch a.t.keyboard) or the player opens or closes.
+func (a *app) shortcutsRegion() {
+	region(a, "the shortcuts", func() shortcutsKey {
+		rev := a.t.keyboard.Get()
+		return shortcutsKey{rev, a.nowPlaying.open.Get()}
+	}, func(shortcutsKey) { a.shortcuts() })
+}
+
+// dialogs makes the dialogs, one region each. A dialog whose state is a
+// pointer that the app replaces for each opening is made anew for the
+// pointer; the others are made once and show with ui.Show on their own
+// signal.
+func (a *app) dialogs() {
+	region(a, "the sign in dialog", func() struct{} { return struct{}{} }, func(struct{}) { a.signInDialog() })
+	region(a, "the new playlist dialog", a.newPlaylist.Get, func(*newPlaylistState) { a.newPlaylistDialog() })
+	region(a, "the delete playlist dialog", a.deletePlaylist.Get, func(*deletePlaylistState) { a.deletePlaylistDialog() })
+	region(a, "the add to playlist dialog", a.addToPlaylist.Get, func(*addToPlaylistState) { a.addToPlaylistDialog() })
+	region(a, "the tool help dialog", a.toolHelp.Get, func(*toolHelpState) { a.toolHelpDialog() })
+	region(a, "the nerd info dialog", func() struct{} { return struct{}{} }, func(struct{}) { a.nerdDialog() })
+	region(a, "the privacy dialog", func() struct{} { return struct{}{} }, func(struct{}) { a.privacyDialog() })
+	a.crashShown = true
+	a.crashRegion()
+	a.commandPalette()
+}
+
 func (a *app) syncWindowButtons(dark bool) {
 	if a.desktop == nil || a.desktop.win == nil || a.theme.buttonsSet && a.theme.buttonsDark == dark {
 		return
@@ -92,291 +177,382 @@ func (a *app) syncWindowButtons(dark bool) {
 	a.theme.buttonsSet, a.theme.buttonsDark = true, dark
 }
 
-// navigate opens a page that takes no ID.
 func (a *app) navigate(id routeID) { a.router.Push(routeByID(id).path("")) }
 
-// navID is the rail's name for a destination: its path.
 func navID(id routeID) string { return routeByID(id).path("") }
 
-func (a *app) rail(c *ui.Context, bar ui.TitleBar) {
-	var items, footer []m3.NavItem
-	for i := range routes {
-		r := &routes[i]
-		if r.rail == nil || r.rail.withAccount && !a.signedIn() {
-			continue
-		}
-		item := m3.NavItem{ID: navID(r.id), Label: r.rail.label, Icon: r.rail.icon, Selected: r.rail.filled}
-		if r.rail.action != "" && a.keyboard.hints {
-			item.Hint = a.hintParts(r.rail.action)
-		}
-		if r.rail.footer {
-			footer = append(footer, item)
-		} else {
-			items = append(items, item)
-		}
-	}
-	r, _ := a.route()
-	selected := ""
-	if r.nav != routeNotFound {
-		selected = navID(r.nav)
-	}
-	// Only controls on the left (the traffic lights) sit over the rail.
-	topInset := float32(0)
-	if bar.Left > 0 {
-		topInset = bar.Height
-	}
-	event := m3.Rail(c, m3.RailSpec{
-		Items:    items,
-		Footer:   footer,
-		Selected: selected,
-		Expanded: a.settings.RailExpanded,
-		TopInset: topInset,
-	})
-	if event.Toggle {
-		a.settings.RailExpanded = !a.settings.RailExpanded
-		a.saveSettings()
-	}
-	if event.Item != "" && event.Item != selected {
-		a.router.Push(event.Item)
-	} else if event.Item != "" && a.nowPlaying.open && !a.nowPlaying.closing {
-		// The page is already showing, so its tab has nothing to open: with
-		// the player over the page it puts the player away instead.
-		a.nowPlaying.closing = true
-	}
+// routeAt is the route of a location (a path and a query).
+func (a *app) routeAt(location string) (*route, string) {
+	path, _, _ := strings.Cut(location, "?")
+	return matchRoute(path)
 }
 
-// sheetCorner is the side of the square painted behind each of the sheet's
-// corners: the inset, plus the reach of a continuous corner, 1.528665 of its
-// radius. The sheet's own fill covers all of it but the rounded band the
-// square is there to fill, so any larger square would do.
-const sheetCorner = sheetInset + m3.ExtraLarge*1.528665
+type railKey struct{ signedIn, hints bool }
 
-// sheet is the rounded surface the pages live on. The player floats over its
-// foot, and the full-screen player covers it, along with the top bar and the
-// page under it.
-//
-// The window tint between the sheet and the window's edge is painted as a
-// ring of thin strips and corner squares behind the sheet, not as a
-// full-window fill under it: the sheet covers all of the window but that
-// edge and the corners its rounding cuts, so a full-window quad is the
-// largest thing a frame would paint.
-func (a *app) sheet(c *ui.Context, bar ui.TitleBar) {
-	sc := m3.Of(c).Scheme
-	tint := sc.SurfaceContainerLow
-	// Window buttons on the right (Windows) sit on the tint, so the
-	// sheet starts below them.
-	top := float32(sheetInset)
-	if bar.Right > 0 {
-		top = max(top, bar.Height)
-	}
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(top).Background(tint).DragWindow()
-	ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Width(sheetInset).Background(tint)
-	ui.Box(c).Absolute().Bottom(0).Left(0).Right(0).Height(sheetInset).Background(tint)
-	ui.Box(c).Absolute().Top(0).Left(0).Size(sheetCorner, sheetCorner).Background(tint)
-	ui.Box(c).Absolute().Top(0).Right(0).Size(sheetCorner, sheetCorner).Background(tint)
-	ui.Box(c).Absolute().Bottom(0).Left(0).Size(sheetCorner, sheetCorner).Background(tint)
-	ui.Box(c).Absolute().Bottom(0).Right(0).Size(sheetCorner, sheetCorner).Background(tint)
-	sheet := ui.Column(c.Key("sheet")).Absolute().Top(top).Left(0).Right(sheetInset).Bottom(sheetInset).
-		Radius(m3.ExtraLarge)
-	if !a.nowPlaying.open || a.nowPlaying.closing {
-		sheet.Background(sc.Surface)
-	}
-	sheet.Children(func() {
-		defer sheetCorners(c, tint)
-		if a.nowPlaying.open {
-			if a.nowPlaying.closing {
-				// The page is only built during the short close animation,
-				// under the sinking player. The opening wave still builds only
-				// the player, so the page is not repainted on every frame of
-				// that longer transition.
-				a.sheetContents(c)
-				a.nowPlayingView(c)
-				if !a.nowPlaying.open {
-					a.nowPlaying.playerShown = false
+func (a *app) rail(bar ui.Reader[ui.TitleBar]) {
+	selected := ui.NewMemo(func() string {
+		r, _ := a.routeAt(a.loc.Get())
+		if r.nav == routeNotFound {
+			return ""
+		}
+		return navID(r.nav)
+	})
+	expanded := derive(func() bool { return a.settings.RailExpanded }, a.t.settings)
+	region(a, "the rail", func() railKey {
+		return railKey{a.account.session.Get() != nil, a.hints.Get()}
+	}, func(k railKey) {
+		var items, footer []m3.NavItem
+		for i := range routes {
+			r := &routes[i]
+			if r.rail == nil || r.rail.withAccount && !k.signedIn {
+				continue
+			}
+			item := m3.NavItem{ID: navID(r.id), Label: r.rail.label, Icon: r.rail.icon, Selected: r.rail.filled}
+			if r.rail.action != "" && k.hints {
+				item.Hint = a.hintParts(r.rail.action)
+			}
+			if r.rail.footer {
+				footer = append(footer, item)
+			} else {
+				items = append(items, item)
+			}
+		}
+		topInset := float32(0)
+		if b := bar.Peek(); b.Left > 0 {
+			topInset = b.Height
+		}
+		m3.Rail(m3.RailSpec{
+			Items:    items,
+			Footer:   footer,
+			Selected: selected,
+			Expanded: expanded,
+			TopInset: topInset,
+			OnToggle: func() {
+				a.settings.RailExpanded = !a.settings.RailExpanded
+				a.saveSettings()
+			},
+			OnSelect: func(id string) {
+				switch {
+				case id != selected.Peek():
+					a.router.Push(id)
+				case a.nowPlaying.open.Peek() && !a.nowPlaying.closing.Peek():
+					a.nowPlaying.closing.Set(true)
+					a.sync()
 				}
-				return
-			}
-			// While the player is open, only it is built: the page and top
-			// bar would be laid out and painted in full on every frame of
-			// the wave and slide into the player.
-			a.nowPlayingView(c)
-			if a.nowPlaying.open {
-				return
-			}
-		}
-		a.nowPlaying.playerShown = false
-		a.sheetContents(c)
+			},
+		})
 	})
 }
 
-// sheetContents builds the page and the player bar beneath it.
-func (a *app) sheetContents(c *ui.Context) {
-	a.topBar(c)
-	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		a.routerView(c)
-		a.pullIndicator(c)
+const sheetCorner = sheetInset + m3.ExtraLarge*continuousCornerReach
+
+// panelMode is how the sheet shows the page and the now playing panel.
+type panelMode uint8
+
+const (
+	pageOnly panelMode = iota
+	panelOnly
+	panelClosing // the page below the panel while it goes
+)
+
+func (a *app) sheet(bar ui.Reader[ui.TitleBar]) {
+	tint := func() s.Color { return a.scheme().SurfaceContainerLow }
+	top := func() float32 {
+		if b := bar.Get(); b.Right > 0 {
+			return max(sheetInset, b.Height)
+		}
+		return sheetInset
+	}
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(top), s.Background(tint)).DragWindow()
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Width(sheetInset), s.Background(tint))
+	ui.Box().Style(s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0), s.Height(sheetInset), s.Background(tint))
+	for _, at := range []s.Attr{s.Of(s.Top(0), s.Left(0)), s.Of(s.Top(0), s.Right(0)), s.Of(s.Bottom(0), s.Left(0)), s.Of(s.Bottom(0), s.Right(0))} {
+		ui.Box().Style(s.Position(s.Absolute), at, s.Width(sheetCorner), s.Height(sheetCorner), s.Background(tint))
+	}
+	covering := derive(func() bool { return a.nowPlaying.open.Get() && !a.nowPlaying.closing.Get() })
+	ui.Column().Key("sheet").Style(s.Position(s.Absolute), s.Top(top), s.Left(0), s.Right(sheetInset), s.Bottom(sheetInset), s.Radius(m3.ExtraLarge),
+		s.Background(func() s.Color {
+			if covering.Get() {
+				return s.Transparent
+			}
+			return a.scheme().Surface
+		})).Children(func() {
+		region(a, "the sheet", func() panelMode {
+			switch {
+			case !a.nowPlaying.open.Get():
+				return pageOnly
+			case a.nowPlaying.closing.Get():
+				return panelClosing
+			}
+			return panelOnly
+		}, func(mode panelMode) {
+			switch mode {
+			case panelOnly:
+				a.nowPlayingView()
+			case panelClosing:
+				a.sheetContents()
+				a.nowPlayingView()
+			case pageOnly:
+				a.nowPlaying.playerShown = false
+				a.sheetContents()
+			default:
+				a.nowPlaying.playerShown = false
+				a.sheetContents()
+			}
+		})
+		sheetCorners(tint)
 	})
-	if a.current.VideoID != "" {
-		a.playerBar(c)
+}
+
+func (a *app) sheetContents() {
+	a.topBar()
+	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		a.pageRegion()
+		a.pullIndicator()
+	})
+	region(a, "the player bar", func() bool { return a.current.Get().VideoID != "" }, func(loaded bool) {
+		if loaded {
+			a.playerBar()
+		}
+	})
+}
+
+type pageKey struct {
+	loc     string
+	gated   bool
+	expired string
+	// page is the data the page shows: a retry or a refresh of the same
+	// location makes a new one.
+	page *pageData
+}
+
+// slideTime and fadeTime are how long pages take to slide over each other and
+// to fade in, as the router's pages did.
+const (
+	slideTime = 250 * time.Millisecond
+	fadeTime  = 150 * time.Millisecond
+)
+
+// pageSlide is how the page at to replaces the one at from: 1 sliding in
+// from the right going deeper (/artist to /artist/x), -1 sliding out to the
+// right going back, 0 fading in across. Less motion fades.
+func pageSlide(from, to string, reduce bool) int {
+	if reduce {
+		return 0
+	}
+	seg := func(loc string) []string {
+		path, _, _ := strings.Cut(loc, "?")
+		return strings.FieldsFunc(path, func(r rune) bool { return r == '/' })
+	}
+	a, b := seg(from), seg(to)
+	switch {
+	case len(b) > len(a) && slices.Equal(b[:len(a)], a):
+		return 1
+	case len(a) > len(b) && slices.Equal(a[:len(b)], b):
+		return -1
+	}
+	return 0
+}
+
+// pageFrame is the style of the column a page is made in. The page coming
+// goes in as Enter says; the page going leaves as its stage says (see
+// pageStage), so each is moved as the direction of the change asks:
+// deeper, it slides over the page below, which moves a little; back, it
+// slides away off the one below; across, the page coming fades in.
+func pageFrame(dir int, enters bool) s.Attr {
+	anim := ui.Animation{Duration: fadeTime, Ease: ui.EaseOut}
+	if dir != 0 {
+		anim.Duration = slideTime
+	}
+	frame := s.Of(s.Grow(1), s.AlignSelf(s.Stretch), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Background),
+		ui.Animate(&ui.Transition{
+			Animation: anim, Opacity: true, Pose: true, Shadow: true,
+			ExitDuration: slideTime, ExitEase: ui.EaseOut,
+		}),
+		s.Exit(s.Opacity(1)))
+	if !enters {
+		return frame
+	}
+	switch {
+	case dir > 0:
+		return s.Of(frame, s.Enter(s.TranslatePercent(100, 0), pageShadow))
+	case dir < 0:
+		return s.Of(frame, s.Enter(s.TranslatePercent(-30, 0)))
+	}
+	return s.Of(frame, s.Enter(s.Opacity(0)))
+}
+
+var pageShadow = s.Shadow(s.BoxShadow{Blur: 16, Color: s.RGBA(0, 0, 0, 0.15)})
+
+// pageStage is the column holding the page: it clips the pages sliding, and
+// sends the page leaving the way the change goes.
+func (a *app) pageStage() ui.Element {
+	c := ui.Current()
+	return ui.Column().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Overflow(s.Clip)).
+		ChildExit(s.Dynamic(func() s.Attr {
+			switch pageSlide(a.pageShown, a.loc.Get(), c.Preferences().ReduceMotion) {
+			case 1:
+				return s.Of(s.TranslatePercent(-30, 0))
+			case -1:
+				return s.Of(s.TranslatePercent(100, 0), pageShadow)
+			}
+			return s.Of(s.Opacity(1))
+		}))
+}
+
+// pageRegion makes the page of the router's location anew when the location
+// changes, or when signing in or out lifts or sets the gate. The scroll
+// positions and the rows live in the cached pageData, so a page comes back
+// where it was.
+func (a *app) pageRegion() {
+	a.pageStage().Children(a.pageContents)
+}
+
+func (a *app) pageContents() {
+	region(a, "the page", func() pageKey {
+		loc := a.loc.Get()
+		signedIn := a.account.session.Get() != nil
+		page := a.page.Get()
+		r, _ := a.routeAt(loc)
+		if r.needsAccount != nil && !signedIn {
+			return pageKey{loc, true, a.account.expired.Get(), nil}
+		}
+		return pageKey{loc: loc, page: page}
+	}, func(k pageKey) {
+		r, _ := a.route()
+		from := a.pageShown
+		a.pageShown = k.loc
+		dir := pageSlide(from, k.loc, ui.Current().Preferences().ReduceMotion)
+		ui.Column().Style(pageFrame(dir, from != "" && from != k.loc)).Children(func() { a.pageBody(k, r) })
+	})
+}
+
+func (a *app) pageBody(k pageKey, r *route) {
+	switch {
+	case k.gated:
+		prompt := *r.needsAccount
+		if k.expired != "" {
+			prompt = signInPrompt{m3.IconLogin, "Your session expired", "Sign in again to see " + prompt.what + ".", prompt.what}
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			a.message(prompt.icon, prompt.title, prompt.body, "Sign in", a.on(a.openSignIn))
+		})
+	case r.view != nil:
+		r.view(a)
+	default:
+		a.pageList()
 	}
 }
 
-// clearance is the room a list leaves at its foot so the player never hides
-// its last row.
 func (a *app) clearance() float32 {
-	if a.current.VideoID == "" {
+	if a.current.Get().VideoID == "" {
 		return 24
 	}
 	return playerHeight + playerGutter*2
 }
 
-// topBar names the page, with a way back on the pages a click opened, the
-// search every music page runs from, and the account at its end. It drags the
-// window.
-func (a *app) topBar(c *ui.Context) {
-	sc := m3.Of(c).Scheme
-	r, _ := a.route()
-	back := r.isDetail()
-	// Every page keeps the same left block, even one without a back button or
-	// a compact header, so the global search never changes place between
-	// pages or when a detail page scrolls. A plain page insets its heading by
-	// 8 DIPs inside that block, putting it back on the same gutter it had
-	// before the block existed.
-	padding := float32(pageGutter) - 8
-	topbar := ui.Row(c).Height(76).PaddingX(padding).Gap(16).AlignItems(ui.Center).Shrink(0).DragWindow()
-	if back {
-		// A page with a hero carries its wash up behind the bar.
-		topbar.Background(sc.PrimaryContainer.Mix(sc.Surface, 0.45))
-	}
-	compactTarget := float32(0)
-	if a.detailCompact {
-		compactTarget = 1
-	}
-	compact := m3.Animate(topbar, "compact-header", compactTarget, m3.EffectsSlow)
+// clearanceFor is the bottom padding of a page, bound: it follows whether
+// something plays.
+func (a *app) clearanceFor() *ui.Memo[float32] {
+	return derive(a.clearance)
+}
+
+func (a *app) topBar() {
+	back := ui.NewMemo(func() bool { r, _ := a.routeAt(a.loc.Get()); return r.isDetail() })
+	appOwned := ui.NewMemo(func() bool { r, _ := a.routeAt(a.loc.Get()); return r.appOwned })
+	settingsPage := ui.NewMemo(func() bool { r, _ := a.routeAt(a.loc.Get()); return r.id == routeSettings })
+	padding := float32(pageGutter - plainHeadingInset)
+	topbar := ui.Row().Style(s.Height(76), s.Padding(0, padding, 0, padding), s.Gap(16), s.Align(s.Center), s.NoShrink(true),
+		s.Background(func() s.Color {
+			if back.Get() {
+				sc := a.scheme()
+				return sc.PrimaryContainer.Mix(sc.Surface, 0.45)
+			}
+			return s.Transparent
+		})).DragWindow()
+	compact := m3.Animate(func() float32 {
+		if a.detailCompact.Get() {
+			return 1
+		}
+		return 0
+	}, m3.EffectsSlow)
 	topbar.Children(func() {
-		left := ui.Row(c).Width(topbarLeftBlock).Shrink(0).Gap(16).AlignItems(ui.Center)
-		left.Children(func() {
-			if back {
-				if m3.IconButton(c, m3.IconButtonSpec{Icon: m3.IconArrowBack, Label: "Back", Key: "back"}).Clicked() {
-					a.router.Back()
+		region(a, "the top bar title", func() string { return a.loc.Get() }, func(loc string) {
+			c := ui.Current()
+			sc := m3.Live()
+			r, _ := a.routeAt(loc)
+			ui.Row().Style(s.Width(topbarLeftBlock), s.NoShrink(true), s.Gap(16), s.Align(s.Center)).Children(func() {
+				if r.isDetail() {
+					m3.IconButton(m3.IconButtonSpec{Icon: m3.IconArrowBack, Label: "Back", Key: "back", OnClick: a.router.Back})
+					ui.Row().Style(s.Width(detailCompactSlot), s.NoShrink(true)).Children(func() {
+						ui.Show(func() bool { return compact.Get() > 0.01 }, func() { a.compactHeader(compact) })
+					})
+					return
 				}
-				// The slot keeps its width whether the compact header shows
-				// or not, so the global search never moves when the page
-				// scrolls.
-				ui.Row(c).Width(detailCompactSlot).Shrink(0).Children(func() {
-					if compact > 0.01 {
-						a.compactHeader(c, compact)
-					}
-				})
-				return
-			}
-			title := ""
-			if r.heading != nil {
-				title = r.heading(c.Now())
-			}
-			if title != "" {
-				m3.EmphasizedText(c, m3.HeadlineMedium, title).SingleLine().Margin(0, 0, 0, 8).MaxWidth(topbarLeftBlock - 8).Shrink(1).MinWidth(0).TextColor(sc.OnSurface)
-			}
-		})
-		ui.Spacer(c)
-		if r.bare {
-			// Settings has a local filter; Stats has no search entry point.
-			if r.id == routeSettings {
-				a.settingsSearchBar(c)
-			}
-			return
-		}
-		var bar ui.Element
-		a.hinted(c, func() { bar = a.searchBar(c) }, keymap.Search).Width(520).Shrink(1).MinWidth(0)
-		a.searchSuggestions(c, bar)
-		a.accountButton(c)
-	})
-}
-
-// routerView builds the page the router shows, and the one it leaves while it
-// animates away, from the route table.
-func (a *app) routerView(c *ui.Context) {
-	a.router.View(c, func(page *ui.Route) {
-		r, _ := matchRoute(page.Path())
-		page.Title(r.title)
-		switch {
-		case r.needsAccount != nil && !a.signedIn():
-			prompt := *r.needsAccount
-			if a.account.expired != "" {
-				prompt = signInPrompt{m3.IconLogin, "Your session expired", "Sign in again to see " + prompt.what + ".", prompt.what}
-			}
-			ui.Column(c).Fill().Center().Children(func() {
-				a.message(c, prompt.icon, prompt.title, prompt.body, "Sign in", a.openSignIn)
+				title := ""
+				if r.heading != nil {
+					title = r.heading(c.Now())
+				}
+				if title != "" {
+					m3.EmphasizedText(m3.HeadlineMedium, title).Style(s.SingleLine(true), s.Margin(0, 0, 0, 8), s.MaxWidth(topbarLeftBlock-8), s.Shrink(1), s.MinWidth(0), s.TextColor(sc.OnSurface))
+				}
 			})
-		case r.view != nil:
-			r.view(a, c)
-		default:
-			a.pageList(c)
-		}
+		})
+		ui.Spacer()
+		region(a, "the top bar tools", func() struct{} { return struct{}{} }, func(struct{}) {
+			ui.Show(settingsPage, a.settingsSearchBar)
+			var bar, field ui.Element
+			a.hinted(func() { bar, field = a.searchBar() }, keymap.Search).Style(s.Width(520), s.NoShrink(false), s.Shrink(1), s.MinWidth(0)).Hidden(appOwned)
+			a.searchSuggestions(bar, field)
+			ui.Row().Style(s.NoShrink(true)).Hidden(appOwned).Children(a.accountButton)
+		})
 	})
 }
 
-// message shows a state in the middle of a page: a glyph in a tonal shape,
-// what happened, and a button when there is something to do about it.
-func (a *app) message(c *ui.Context, icon *ui.SVG, title, body, action string, run func()) {
-	sc := m3.Of(c).Scheme
-	ui.Column(c).FillWidth().Center().Gap(12).Padding(56, 32).Children(func() {
-		ui.Box(c).Size(96, 96).Radius(m3.ExtraLarge).Background(sc.SecondaryContainer).Center().Children(func() {
-			ui.Icon(c, icon).FontSize(40).TextColor(sc.OnSecondaryContainer)
+func (a *app) message(icon *ui.SVG, title, body, action string, run func()) {
+	sc := m3.Live()
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(56, 32)).Children(func() {
+		ui.Box().Style(s.Width(96), s.Height(96), s.Radius(m3.ExtraLarge), s.Background(sc.SecondaryContainer), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.FontSize(40), s.TextColor(sc.OnSecondaryContainer))
 		})
-		ui.Box(c).Height(4)
-		m3.EmphasizedText(c, m3.TitleLarge, title).TextAlign(ui.Center)
+		ui.Box().Style(s.Height(4))
+		m3.EmphasizedText(m3.TitleLarge, title).Style(s.TextAlign(s.Center))
 		if body != "" {
-			m3.Text(c, m3.BodyLarge, body).TextColor(sc.OnSurfaceVariant).MaxLines(4).MaxWidth(460).TextAlign(ui.Center)
+			m3.Text(m3.BodyLarge, body).Style(s.TextColor(sc.OnSurfaceVariant), s.MaxLines(4), s.MaxWidth(460), s.TextAlign(s.Center))
 		}
 		if action != "" && run != nil {
-			ui.Box(c).Height(4)
-			if m3.Button(c, m3.ButtonSpec{Label: action, Kind: m3.Tonal, Size: m3.Medium56, Key: "message-action"}).Clicked() {
-				run()
-			}
+			ui.Box().Style(s.Height(4))
+			m3.Button(m3.ButtonSpec{Label: action, Kind: m3.Tonal, Size: m3.Medium56, Key: "message-action", OnClick: run})
 		}
 	})
 }
 
-// sheetCorners paints the window tint over the four corners of the sheet,
-// above whatever the page draws there, so the page seems to be cut by the
-// sheet's rounded edge without a clip, whose mask is as large as the window.
-// These decorative masks must not take pointer events from controls beneath
-// them.
-func sheetCorners(c *ui.Context, tint ui.Color) {
+func sheetCorners(tint func() s.Color) {
 	n := float32(m3.ExtraLarge) * sheetReach
 	for i, corner := range sheetCornerShapes {
-		piece := ui.Icon(c, corner).FontSize(n).TextColor(tint).Absolute().PassThrough()
+		var at s.Attr
 		switch i {
 		case 0:
-			piece.Top(0).Left(0)
+			at = s.Of(s.Top(0), s.Left(0))
 		case 1:
-			piece.Top(0).Right(0)
+			at = s.Of(s.Top(0), s.Right(0))
 		case 2:
-			piece.Bottom(0).Left(0)
+			at = s.Of(s.Bottom(0), s.Left(0))
 		default:
-			piece.Bottom(0).Right(0)
+			at = s.Of(s.Bottom(0), s.Right(0))
 		}
+		ui.Icon(corner).Style(s.FontSize(n), s.TextColor(tint), s.Position(s.Absolute), at).PassThrough(true)
 	}
 }
 
-// sheetReach is how far a corner of the sheet reaches along each edge, in
-// radii: 1 for a circular corner and 1.528665 for the continuous corner macOS
-// draws.
 const continuousCornerReach = 1.528665
 
 var sheetReach = map[bool]float32{false: 1, true: continuousCornerReach}[runtime.GOOS == "darwin"]
 
-// sheetCornerShapes are the four pieces that cover what lies outside the
-// rounded corners of the sheet: top left, top right, bottom left and bottom
-// right.
 var sheetCornerShapes = [4]*ui.SVG{
 	cornerShape(false, false), cornerShape(true, false), cornerShape(false, true), cornerShape(true, true),
 }
 
-// cornerShape draws the area outside one rounded corner: the corner's square
-// less the quarter of the sheet that stays. Its curve follows the sheet's, a
-// circle or the continuous corner's Bézier segments.
 func cornerShape(right, bottom bool) *ui.SVG {
 	reach := 100 * float64(sheetReach)
 	point := func(x, y float64) string {
@@ -390,14 +566,13 @@ func cornerShape(right, bottom bool) *ui.SVG {
 	}
 	path := "M" + point(0, 0)
 	if runtime.GOOS == "darwin" {
-		// The segments of the corner macOS draws, in units of its radius.
 		path += "L" + point(reach, 0) +
 			"C" + point(108.849323, 0) + " " + point(86.840694, 0) + " " + point(63.149399, 7.491139) +
 			"C" + point(37.282383, 16.905956) + " " + point(16.905956, 37.282383) + " " + point(7.491139, 63.149399) +
 			"C" + point(0, 86.840694) + " " + point(0, 108.849323) + " " + point(0, reach)
 	} else {
-		const k = 0.5522847498 // a quarter circle as one Bézier curve
-		path += "L" + point(100, 0) + "C" + point(100*(1-k), 0) + " " + point(0, 100*(1-k)) + " " + point(0, 100)
+		const quarterCircleBezier = 0.5522847498
+		path += "L" + point(100, 0) + "C" + point(100*(1-quarterCircleBezier), 0) + " " + point(0, 100*(1-quarterCircleBezier)) + " " + point(0, 100)
 	}
 	path += "Z"
 	size := strconv.FormatFloat(reach, 'f', 3, 64)

@@ -3,12 +3,13 @@ package m3
 import (
 	"math"
 	"strings"
+	"time"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// pick returns yes when b is true, else no: a choice without a map lookup.
 func pick[T any](b bool, yes, no T) T {
 	if b {
 		return yes
@@ -16,43 +17,43 @@ func pick[T any](b bool, yes, no T) T {
 	return no
 }
 
-// Switch builds a Material 3 switch: a pill track and a thumb that grows when
-// it is on, shrinks when it is off and swells while pressed, with a check
-// mark in the thumb when on. It toggles *on by itself.
-func Switch(c *ui.Context, on *bool, label string) ui.Element {
-	return switchWithTrack(c, on, label, 52, 32)
+func Switch(on *ui.Signal[bool], label string) ui.Element {
+	return switchWithTrack(on, label, 52, 32)
 }
 
-// CompactSwitch draws a smaller track while keeping the usual pointer target.
-func CompactSwitch(c *ui.Context, on *bool, label string) ui.Element {
-	return switchWithTrack(c, on, label, 48, 28)
+func CompactSwitch(on *ui.Signal[bool], label string) ui.Element {
+	return switchWithTrack(on, label, 48, 28)
 }
 
-func switchWithTrack(c *ui.Context, on *bool, label string, trackWidth, trackHeight float32) ui.Element {
-	sc := Of(c).Scheme
-	s := ui.SwitchBase(c.Key("switch-"+label), on).Size(max(trackWidth, MinTarget), MinTarget).Margin(-slop(trackHeight), 0).Label(label).
-		Cursor(ui.CursorPointer).Shrink(0)
-	v := *on
-	progress := Animate(s, "on", pick(v, float32(1), 0), SpatialFast)
-	pressed := s.Pressed()
-	hovered := s.Hovered()
-	focused := s.FocusVisible()
-	track, outline, thumb, glyph := sc.SurfaceContainerHighest, sc.Outline, sc.Outline, sc.SurfaceContainerHighest
-	if v {
-		track, outline, thumb, glyph = sc.Primary, sc.Primary, sc.OnPrimary, sc.OnPrimaryContainer
-	}
-	s.Draw(func(p *ui.Painter, r ui.Rect) {
-		// Center the track in the taller pointer target.
+func MiniSwitch(on *ui.Signal[bool], label string) ui.Element {
+	return switchWithTrack(on, label, 40, 24)
+}
+
+func switchWithTrack(on *ui.Signal[bool], label string, trackWidth, trackHeight float32) ui.Element {
+	p := palette()
+	sw := ui.SwitchBase(on).Key("switch-"+label).Style(style.Width(max(trackWidth, MinTarget)), style.Height(MinTarget), style.Margin(-slop(trackHeight), 0), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
+
+	progress := Animate(func() float32 { return pick(on.Get(), float32(1), 0) }, SpatialFast)
+	scheme := p
+	sw.Draw(func(p *ui.Painter, r ui.Rect) {
+		sc := scheme.peek()
+		v := on.Peek()
+		pressed, hovered, focused := p.Pressed(), p.Hovered(), sw.FocusVisible()
+		pr := progress.Peek()
+		track, outline, thumb, glyph := sc.SurfaceContainerHighest, sc.Outline, sc.Outline, sc.SurfaceContainerHighest
+		if v {
+			track, outline, thumb, glyph = sc.Primary, sc.Primary, sc.OnPrimary, sc.OnPrimaryContainer
+		}
 		r = ui.Rect{X: r.X + (r.W-trackWidth)/2, Y: r.Y + (r.H-trackHeight)/2, W: trackWidth, H: trackHeight}
 		p.Fill(r, track, r.H/2)
 		if !v {
-			p.Stroke(r, outline, r.H/2, trackHeight/16)
+			p.Border(r, outline, trackHeight/16, r.H/2)
 		}
-		size := trackHeight/2 + trackHeight/4*min(max(progress, 0), 1.2)
+		size := trackHeight/2 + trackHeight/4*min(max(pr, 0), 1.2)
 		if pressed {
 			size = trackHeight - 4
 		}
-		cx := r.X + trackHeight/2 + (r.W-trackHeight)*progress
+		cx := r.X + trackHeight/2 + (r.W-trackHeight)*pr
 		cy := r.Y + r.H/2
 		if hovered || focused {
 			halo := thumb
@@ -63,148 +64,117 @@ func switchWithTrack(c *ui.Context, on *bool, label string, trackWidth, trackHei
 			p.Fill(ui.Rect{X: cx - haloSize/2, Y: cy - haloSize/2, W: haloSize, H: haloSize}, halo.Alpha(StateHover+0.02), haloSize/2)
 		}
 		p.Fill(ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}, thumb, size/2)
-		if v && progress > 0.5 {
+		if v && pr > 0.5 {
 			glyphSize := trackHeight / 2
 			p.Icon(IconCheck, ui.Rect{X: cx - glyphSize/2, Y: cy - glyphSize/2, W: glyphSize, H: glyphSize}, glyph)
 		}
 	})
-	return s
+	ui.Effect(func() {
+		on.Get()
+		progress.Get()
+		scheme()
+		sw.Repaint()
+	})
+	return sw
 }
 
-// Dialog shows a Material dialog over a scrim while *open is true. build
-// fills the panel; a press on the scrim or Escape closes it. A panel taller
-// than the window scrolls, so its actions stay reachable.
-func Dialog(c *ui.Context, open *bool, width float32, build func()) {
-	if !*open {
-		return
-	}
-	sc := Of(c).Scheme
-	_, windowHeight := c.Size()
-	// DialogBase's panel is a box without the scroll flag, so it cannot
-	// scroll. Built here, the panel is a scrolling column, so content past
-	// the window scrolls. The backdrop covers the window and centers the
-	// panel, as DialogBase's does.
-	ui.Overlay(c, func() {
-		back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().
-			Background(sc.Scrim.Alpha(0.4)).Modal()
-		var panel ui.Element
-		back.Children(func() {
-			// A percentage of the panel's own content is the content, so it
-			// never caps the panel. The window's height does; leave a margin.
-			panel = ui.Scroll(c).Width(width).MaxWidthPercent(92).MaxHeight(windowHeight-48).
-				Padding(24).Gap(16).Radius(ExtraLarge).Background(sc.SurfaceContainerHigh).
-				TextColor(sc.OnSurface).Role(ui.RoleDialog).Label("dialog-panel").
-				ScrollbarInsets(16, 6, 16, 0)
-			Elevation(c, panel, 3)
-			panel.Children(build)
-		})
-		// A press on the scrim closes the dialog; a press on the panel does
-		// not. Clicked reports a press on the panel too, since the panel
-		// does not take it, so only a press outside the panel counts.
-		if scrimPressed(back, panel) || back.OverlayShortcut(0, ui.KeyEscape) {
-			*open = false
-		}
+const (
+	dialogMaxWidthPercent = 92
+	dialogWindowMargin    = 48
+)
+
+func Dialog(open *ui.Signal[bool], width float32, build func()) {
+	c := ui.Current()
+	sc, th := palette(), source()
+	window := c.Size()
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(func() style.Color { return sc().Scrim.Alpha(0.4) }))
+		panel.Style(style.Width(width), style.MaxWidth(style.Percent(dialogMaxWidthPercent)),
+			style.MaxHeight(func() float32 { return window.Get().Height - dialogWindowMargin }),
+			style.Overflow(style.Scroll), style.Padding(24), style.Gap(16), style.Radius(ExtraLarge),
+			style.Background(func() style.Color { return sc().SurfaceContainerHigh }), style.TextColor(func() style.Color { return sc().OnSurface }), shadowFor(th, 3)).
+			Label("dialog-panel").ScrollbarInsets(style.Pad(16, 6, 16, 0))
+		build()
 	})
 }
 
-// scrimPressed reports a press on the scrim that missed the panel. The panel
-// does not take presses, so the scrim's Clicked is true for a press on the
-// panel too; the pointer's place tells them apart.
-func scrimPressed(scrim, panel ui.Element) bool {
-	if !scrim.Clicked() {
-		return false
-	}
-	x, y, _ := panel.PointerPosition()
-	r := panel.Bounds()
-	return x < 0 || y < 0 || x >= r.W || y >= r.H
-}
-
-// Snackbars shows the window's toasts as Material snackbars along the bottom
-// of the window, lifted by inset DIPs to clear a player.
-func Snackbars(c *ui.Context, inset float32) {
-	sc := Of(c).Scheme
-	ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.Padding(16, 16, 16+inset, 16).AlignItems(ui.Center).Gap(8)
-		for _, t := range toasts {
-			toast := ui.ToastBase(c, t)
-			toast.Root.Row().AlignItems(ui.Center).Gap(16).Padding(6, 8, 6, 16).MinHeight(48).MaxWidth(560).
-				Radius(Medium).Background(sc.InverseSurface).TextColor(sc.InverseOnSurface)
-			Elevation(c, toast.Root, 3)
-			toast.Root.Transition(SpatialFast.Motion())
-			toast.Root.Children(func() {
-				if t.Type == "error" {
-					ui.Icon(c, IconError).FontSize(20).TextColor(sc.Error)
-				}
-				BodyMedium.Style(ui.Text(c, t.Title), false).TextColor(sc.InverseOnSurface).Grow(1).MaxLines(2)
-				if t.Action != "" {
-					action := toast.ActionButton().Padding(0, 12).Height(MinTarget).Radius(Full).Center().
-						Cursor(ui.CursorPointer).TextColor(sc.InversePrimary)
-					action.Background(StateFill(ui.Transparent, sc.InversePrimary, action.Hovered(), action.Pressed(), false))
-					action.Children(func() {
-						LabelLarge.Style(ui.Text(c, t.Action), true).TextColor(sc.InversePrimary)
-					})
-				}
-				toast.CloseButton().Label("Dismiss").Size(40, 40).Radius(Full).Center().Cursor(ui.CursorPointer).
-					TextColor(sc.InverseOnSurface).Children(func() {
-					ui.Icon(c, IconClose).FontSize(20)
+func Snackbars(inset float32) {
+	sc, th := palette(), source()
+	col := func(f func(*Scheme) style.Color) func() style.Color { return func() style.Color { return f(sc()) } }
+	inverse, onInverse := col(func(s *Scheme) style.Color { return s.InverseSurface }), col(func(s *Scheme) style.Color { return s.InverseOnSurface })
+	inversePrimary := col(func(s *Scheme) style.Color { return s.InversePrimary })
+	ui.ToastViewportBase(func(viewport ui.Element) {
+		viewport.Style(style.Padding(16, 16, 16+inset, 16), style.Align(style.Center), style.Gap(8))
+	}, func(t ui.ToastParts) {
+		t.Root.Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(16), style.Padding(6, 8, 6, 16), style.MinHeight(48), style.MaxWidth(560),
+			style.Radius(Medium), style.Background(inverse), style.TextColor(onInverse), shadowFor(th, 3), SpatialFast.Motion())
+		t.Root.Children(func() {
+			if t.Type == "error" {
+				ui.Icon(IconError).Style(style.FontSize(20), style.TextColor(col(func(s *Scheme) style.Color { return s.Error })))
+			}
+			BodyMedium.Style(ui.Text(t.Title), false).Style(style.TextColor(onInverse), style.Grow(1), style.MaxLines(2))
+			if t.Action != "" {
+				action := t.ActionButton().Style(style.Padding(0, 12), style.Height(MinTarget), style.Radius(Full), style.Justify(style.Center), style.Align(style.Center),
+					style.Cursor(style.CursorPointer), style.TextColor(inversePrimary),
+					style.Dynamic(func() style.Attr {
+						c := sc().InversePrimary
+						return style.Of(style.Hover(style.Background(StateFill(style.Transparent, c, true, false, false))),
+							style.Pressed(style.Background(StateFill(style.Transparent, c, false, true, false))))
+					}))
+				action.Children(func() {
+					LabelLarge.Style(ui.Text(t.Action), true).Style(style.TextColor(inversePrimary))
 				})
+			}
+			t.CloseButton().Label("Dismiss").Style(style.Width(40), style.Height(40), style.Radius(Full), style.Justify(style.Center), style.Align(style.Center),
+				style.Cursor(style.CursorPointer), style.TextColor(onInverse)).Children(func() {
+				ui.Icon(IconClose).Style(style.FontSize(20))
 			})
-		}
+		})
 	})
 }
 
-// Menu opens a Material menu below anchor while *open is true.
-func Menu(c *ui.Context, anchor ui.Element, open *bool, width float32, build func()) {
-	sc := Of(c).Scheme
-	wasOpen := *open
-	ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		panel.Key(anchor.ID()).Width(width).Padding(8).Radius(Large).Margin(8, 0, 0, 0).Background(sc.SurfaceContainerHigh).
-			TextColor(sc.OnSurface)
-		Elevation(c, panel, 3)
-		// The popover's anchor scope belongs to the panel itself. Put the
-		// modal scope inside it so opening a menu moves focus to its actions.
-		ui.Column(c).Gap(2).Role(ui.RoleMenu).Modal().FocusGroup(ui.Vertical).Children(build)
-	})
-	if wasOpen && !*open {
-		// MyGo restores focus after painting this frame. Show the restored
-		// control's focus ring without waiting for another input event.
-		c.AnimationFrame()
+func Menu(anchor ui.Element, open *ui.Signal[bool], width float32, build func()) {
+	sc, th := palette(), source()
+	// As before 1.0: 8 away from the anchor on either side of it, and, where
+	// it would not fit from the anchor's start, from its end.
+	place := ui.Placement{Offset: 8}
+	if b := anchor.Bounds(); b.X+width > ui.Current().Size().Peek().Width-4 {
+		place.Align = style.End
 	}
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		panel.Style(style.Width(width), style.Padding(8), style.Radius(Large), style.Background(func() style.Color { return sc().SurfaceContainerHigh }),
+			style.TextColor(func() style.Color { return sc().OnSurface }), shadowFor(th, 3))
+		ui.Column().Style(style.Gap(2)).Role(ui.RoleMenu).Modal().OnPressOutside(func() { open.Set(false) }).FocusGroup(ui.Vertical).Children(build)
+	}, place)
 }
 
-// MenuItem is one entry of a menu.
-func MenuItem(c *ui.Context, label string, icon *ui.SVG) ui.Element {
-	sc := Of(c).Scheme
-	b := ui.ButtonBase(c.Key("menu-" + label))
-	b.Height(48).PaddingX(12).Gap(12).AlignItems(ui.Center).Radius(Medium).Cursor(ui.CursorPointer).Label(label).Role(ui.RoleMenuItem).
-		Background(StateFill(ui.Transparent, sc.OnSurface, b.Hovered(), b.Pressed(), b.FocusVisible()))
+func MenuItem(label string, icon *ui.SVG) ui.Element {
+	sc := palette()
+	b := ui.ButtonBase().Key("menu-" + label)
+	b.Style(style.Height(48), style.PaddingX(12), style.Gap(12), style.Align(style.Center), style.Radius(Medium), style.Cursor(style.CursorPointer),
+		ownStateFill(b, sc, func(s *Scheme) (style.Color, style.Color) { return style.Transparent, s.OnSurface })).Label(label).Role(ui.RoleMenuItem)
 	b.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).FontSize(24).TextColor(sc.OnSurfaceVariant)
+			ui.Icon(icon).Style(style.FontSize(24), style.TextColor(func() style.Color { return sc().OnSurfaceVariant }))
 		}
-		LabelLarge.Style(ui.Text(c, label), false).TextColor(sc.OnSurface).SingleLine().Grow(1).FontSize(15)
+		LabelLarge.Style(ui.Text(label), false).Style(style.TextColor(func() style.Color { return sc().OnSurface }), style.SingleLine(true), style.Grow(1), style.FontSize(15))
 	})
 	return b
 }
 
-// Art shows artwork in a rounded frame, or a tonal placeholder with a note
-// while the picture loads or has failed. A zero size leaves it to the layout.
-//
-// The picture is rounded as it is drawn. Overlays are built on top of it, so
-// one that covers the corners rounds itself.
-func Art(c *ui.Context, art *ui.Bitmap, size, radius float32, overlays ...func()) ui.Element {
-	sc := Of(c).Scheme
-	box := ui.Box(c).Radius(radius).Background(sc.SurfaceContainerHighest).Shrink(0)
+func Art(art *ui.Bitmap, size, radius float32, overlays ...func()) ui.Element {
+	sc := palette()
+	box := ui.Box().Style(style.Radius(radius), style.Background(func() style.Color { return sc().SurfaceContainerHighest }), style.NoShrink(true))
 	if size > 0 {
-		box.Size(size, size)
+		box.Style(style.Width(size), style.Height(size))
 	}
 	box.Children(func() {
 		if art == nil {
-			ui.Box(c).Fill().Center().Children(func() {
-				ui.Icon(c, IconMusicNote).FontSize(max(size*0.4, 18)).TextColor(sc.OnSurfaceVariant.Alpha(0.6))
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Icon(IconMusicNote).Style(style.FontSize(max(size*0.4, 18)), style.TextColor(func() style.Color { return sc().OnSurfaceVariant.Alpha(0.6) }))
 			})
 		} else {
-			ui.Image(c, art).Fit(ui.Cover).Fill().Radius(radius)
+			ui.Image(art).Fit(ui.Cover).Key("art").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(radius)).ContentTransition(ui.ContentTransition{})
 		}
 		for _, overlay := range overlays {
 			overlay()
@@ -213,30 +183,25 @@ func Art(c *ui.Context, art *ui.Bitmap, size, radius float32, overlays ...func()
 	return box
 }
 
-// VideoBadge marks artwork for a video that is being played as audio.
-func VideoBadge(c *ui.Context, artSize float32) {
-	sc := Of(c).Scheme
+func VideoBadge(artSize float32) {
+	sc := palette()
 	inset := min(max(artSize*0.08, 6), 24)
 	available := artSize - inset*2
 	fontSize := min(max(available/5.8, 6), 13)
 	height := fontSize * 1.8
 	width := min(fontSize*5.8, available)
-	badge := ui.Box(c).Size(width, height).Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).
-		Top(inset).Left(inset).Radius(Full).Background(sc.Scrim.Alpha(0.55)).Center().Label("Video")
+	badge := ui.Box().Style(style.Width(width), style.Height(height), style.Attach(style.AnchorTopLeft, style.AnchorTopLeft), style.Top(inset), style.Left(inset), style.Radius(Full), style.Background(func() style.Color { return sc().Scrim.Alpha(0.55) }), style.Align(style.Center), style.Justify(style.Center)).Label("Video")
 	badge.Children(func() {
-		LabelSmall.Style(ui.Text(c, "VIDEO"), true).Width(width).FontSize(fontSize).FixedLineHeight(height).
-			TextColor(ui.RGB(255, 255, 255)).TextAlign(ui.Center).SingleLine().Shrink(0)
+		LabelSmall.Style(ui.Text("VIDEO"), true).Style(style.Width(width), style.FontSize(fontSize), style.FixedLineHeight(height), style.TextColor(style.RGB(255, 255, 255)), style.TextAlign(style.Center), style.SingleLine(true), style.NoShrink(true))
 	})
 }
 
-// Avatar shows a person's picture, or the first letter of their name on a
-// tonal disc.
-func Avatar(c *ui.Context, name string, pic *ui.Bitmap, size float32) ui.Element {
-	sc := Of(c).Scheme
-	disc := ui.Box(c).Size(size, size).Radius(Full).Background(sc.PrimaryContainer).Shrink(0)
+func Avatar(name string, pic *ui.Bitmap, size float32) ui.Element {
+	sc := palette()
+	disc := ui.Box().Style(style.Width(size), style.Height(size), style.Radius(Full), style.Background(func() style.Color { return sc().PrimaryContainer }), style.NoShrink(true))
 	disc.Children(func() {
 		if pic != nil {
-			ui.Image(c, pic).Fit(ui.Cover).Fill().Radius(Full)
+			ui.Image(pic).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(Full))
 			return
 		}
 		initial := "?"
@@ -244,127 +209,133 @@ func Avatar(c *ui.Context, name string, pic *ui.Bitmap, size float32) ui.Element
 			initial = string(unicode.ToUpper(r))
 			break
 		}
-		ui.Box(c).Fill().Center().Children(func() {
-			ui.Text(c, initial).FontSize(size * 0.42).FontWeight(600).TextColor(sc.OnPrimaryContainer)
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Text(initial).Style(style.FontSize(size*0.42), style.FontWeight(600), style.TextColor(func() style.Color { return sc().OnPrimaryContainer }))
 		})
 	})
 	return disc
 }
 
-// CarouselState is the scroll of a carousel, which can page by a spring-less
-// ease so that the arrows glide instead of jumping.
 type CarouselState struct {
-	ui.ScrollState
-	target  float32
-	gliding bool
-	view    float32
-	// asked records that a caller was told the carousel needs measuring, so
-	// it asks only once.
-	asked bool
+	scroll *ui.ScrollState
+	width  *ui.Signal[float32]
+	target float32
+	view   float32
+	asked  bool
 }
 
-// Page glides a carousel one page toward the end (1) or the start (-1).
+func (s *CarouselState) state() *ui.ScrollState {
+	if s.scroll == nil {
+		s.scroll = ui.NewScrollState()
+	}
+	return s.scroll
+}
+
+// X and MaxX are how far the shelf scrolled and can scroll: read in a binding
+// they follow the scroll.
+func (s *CarouselState) X() float32    { return s.state().X() }
+func (s *CarouselState) MaxX() float32 { return s.state().MaxX() }
+
+// Width is how wide the shelf shows, once laid out; a binding reading it
+// follows it.
+func (s *CarouselState) Width() float32 {
+	if s.width == nil {
+		s.width = ui.NewSignal(s.view)
+	}
+	return s.width.Get()
+}
+
+func (s *CarouselState) x() float32 { return ui.Untrack(func() float32 { return s.state().X() }) }
+
+func (s *CarouselState) maxX() float32 { return ui.Untrack(func() float32 { return s.state().MaxX() }) }
+
+func (s *CarouselState) gliding() bool {
+	return ui.Untrack(func() bool { return s.state().Scrolling() })
+}
+
+// carouselGlide is how long a page takes to slide in.
+const carouselGlide = 350 * time.Millisecond
+
 func (s *CarouselState) Page(direction int) {
-	from := s.X
-	if s.gliding {
+	from := s.x()
+	if s.gliding() {
 		from = s.target
 	}
-	s.target = min(max(from+float32(direction)*max(s.view*0.85, 200), 0), s.MaxX)
-	s.gliding = true
+	s.target = min(max(from+float32(direction)*max(s.view*0.85, 200), 0), s.maxX())
+	s.state().ScrollTo(s.target, 0, ui.Animation{Duration: carouselGlide, Ease: ui.EaseOut})
 }
 
-// CanPage reports whether there is more to scroll toward direction.
+// CanPage, VisibleRange and NeedsMeasurement follow the scroll and the width
+// of the shelf when read in a binding, as they did when every frame read them.
 func (s *CarouselState) CanPage(direction int) bool {
 	if direction < 0 {
-		return s.X > 1
+		return s.X() > 1
 	}
-	return s.X < s.MaxX-1
+	return s.X() < s.MaxX()-1
 }
 
-// NeedsMeasurement reports whether the carousel has not been laid out yet, so
-// a caller that planned its items from the viewport asks for the frame that
-// measures it. It answers true once, so a carousel that is never laid out
-// does not ask again every frame.
 func (s *CarouselState) NeedsMeasurement() bool {
-	if s.view > 0 || s.asked {
+	if s.Width() > 0 || s.asked {
 		return false
 	}
 	s.asked = true
 	return true
 }
 
-// VisibleRange returns the item indices to show or prefetch for a carousel.
-// The first index is inclusive and the last is exclusive. It uses the
-// viewport measured in the previous frame, with room for four items before
-// the first layout has measured it.
 func (s *CarouselState) VisibleRange(count int, itemWidth, gap, padding float32, prefetch int) (first, last int) {
 	if count <= 0 || itemWidth <= 0 || gap < 0 {
 		return 0, 0
 	}
 	prefetch = max(prefetch, 0)
 	step := itemWidth + gap
-	view := s.view
+	view := s.Width()
 	if view <= 0 {
-		view = itemWidth*4 + gap*3
+		view = itemWidth*carouselUnmeasuredItems + gap*(carouselUnmeasuredItems-1)
 	}
-	first = int(math.Floor(float64((s.X-padding-itemWidth)/step))) + 1 - prefetch
-	last = int(math.Ceil(float64((s.X+view-padding)/step))) + prefetch
+	x := s.X()
+	first = int(math.Floor(float64((x-padding-itemWidth)/step))) + 1 - prefetch
+	last = int(math.Ceil(float64((x+view-padding)/step))) + prefetch
 	first = max(0, min(count, first))
 	last = max(first, min(count, last))
 	return first, last
 }
 
-// carouselFoot is the room a shelf leaves under its cards, between them and
-// whatever follows.
+const carouselUnmeasuredItems = 4
+
 const carouselFoot float32 = 8
 
-// Carousel lays items out in one row that scrolls sideways, as a shelf of
-// cards does.
-//
-// A carousel shows where it is with the arrows of its own heading, so it
-// draws no scroll bar of MyGo's: the wheel, the touchpad and the arrows still
-// move it, and the bar only took room under the cards.
-func Carousel(c *ui.Context, s *CarouselState, key any, gap, padX float32, items func()) ui.Element {
-	if s.gliding {
-		delta := s.target - s.X
-		if delta > -0.5 && delta < 0.5 {
-			s.X, s.gliding = s.target, false
-		} else {
-			s.X += delta * 0.2
-			c.Invalidate()
+func Carousel(s *CarouselState, key any, gap, padX float32, items func()) ui.Element {
+	row := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Gap(gap), style.Align(style.Start), style.Padding(0, padX, carouselFoot, padX), style.Margin(0, 0, 12)).Key(key).TrackScroll(s.state()).
+		Scrollbars(false)
+	ui.Untrack(s.Width) // made here, in the shelf, not in a binding that first reads it
+	size := row.Size()
+	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
+		s.view = w
+		if s.width != nil {
+			s.width.Set(w)
 		}
-	}
-	row := ui.ScrollHorizontal(c.Key(key)).TrackScroll(&s.ScrollState).Gap(gap).AlignItems(ui.Start).
-		Padding(0, padX, carouselFoot, padX).Scrollbars(false).Margin(0, 0, 12)
+	})
 	row.Children(items)
-	s.view = row.Bounds().W
 	return row
 }
 
-// KeyPart is one piece of a KeyBadge: a word or symbol, or an icon.
 type KeyPart struct {
 	Text string
 	Icon *ui.SVG
 }
 
-// KeyBadge is a small tile naming the key that does what the control beside
-// it does, for a view that shows its shortcuts while a modifier is held. It
-// is a tertiary container, so it reads as part of the interface and apart
-// from the primary and secondary controls it sits on, with the lift of a
-// level 1 surface and a fade in. The caller places it: it is an ordinary box,
-// so put it in an absolutely positioned one.
-func KeyBadge(c *ui.Context, parts ...KeyPart) ui.Element {
-	sc := Of(c).Scheme
-	badge := ui.Box(c).Row().Height(22).PaddingX(7).MinWidth(22).Gap(2).Shrink(0).Center().AlignItems(ui.Center).Radius(Full).
-		Background(sc.TertiaryContainer).Transition(Fade(EffectsFast))
-	Elevation(c, badge, 1)
+func KeyBadge(parts ...KeyPart) ui.Element {
+	sc := palette()
+	onTertiary := func() style.Color { return sc().OnTertiaryContainer }
+	badge := ui.Box().Style(style.Direction(style.Horizontal), style.Height(22), style.Padding(0, 7, 0, 7), style.MinWidth(22), style.Gap(2), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(Full), style.Background(func() style.Color { return sc().TertiaryContainer }), Fade(EffectsFast))
+	Elevation(badge, 1)
 	return badge.Children(func() {
 		for _, p := range parts {
 			if p.Icon != nil {
-				ui.Icon(c, p.Icon).FontSize(14).TextColor(sc.OnTertiaryContainer).Shrink(0)
+				ui.Icon(p.Icon).Style(style.FontSize(14), style.TextColor(onTertiary), style.NoShrink(true))
 				continue
 			}
-			Text(c, LabelMedium, p.Text).TextColor(sc.OnTertiaryContainer).NoWrap().Shrink(0)
+			Text(LabelMedium, p.Text).Style(style.TextColor(onTertiary), style.NoWrap(true), style.NoShrink(true))
 		}
 	})
 }

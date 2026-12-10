@@ -6,9 +6,170 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Lyrics start at the top.** At the start of a song the lyrics sit right below their controls, and the line being sung moves down until it reaches the middle. Only then does the list scroll to keep it there, so no blank space opens above the first line when the second one starts.
+- **Now Playing in a tall window.** In a portrait window the artwork and playback controls take the top half and Up next, Lyrics and Related the bottom half, across the full width, instead of squeezing the panel beside the artwork.
+
 ### Added
 
+- **Like and dislike from the mini player.** When you are signed in, the mini player shows the heart and thumbs down beside the song, as Now Playing does.
 - **Songs have their own place in your library.** A signed-in song's menu offers Add to library, or Remove from library once it is there, so you can save a song without liking it. Liking a song also saves it to your library. Unliking or disliking a song leaves it in your library.
+
+## [0.9.2] - 2026-12-09
+
+### Added
+
+- **ListenBrainz scrobbling, also to your own server.** In Settings, enter your ListenBrainz user token, or the address of any server that speaks the ListenBrainz API, such as Koito. Meiro sends what is playing and each play by the same rules as Last.fm, and you can use both at once. Plays that could not be sent are kept and retried, also after a restart, and the token is encrypted on disk.
+
+### Changed
+
+- **Text fields follow Material 3.** The playlist name, songs to cache and Cookie header fields keep their label in view while you type, and the songs to cache field shows its error right under it.
+
+## [0.9.1] - 2026-12-08
+
+### Changed
+
+- **Songs start up to 2 seconds sooner with loudness normalization.** Meiro looks up a song's loudness while it finds the audio, instead of before.
+- **Player tabs sit in a pill.** Up next, Lyrics and Related share a rounded track in the player and the miniplayer, so the row reads as one control.
+
+## [0.9.0] - 2026-12-08
+
+### Changed
+
+- **Faster, lighter window.** Meiro now runs on the new MyGo 1.0 engine, which redraws only what changed. Idle windows use almost no CPU and scrolling and typing stay smooth. Linux builds move to GTK 4.
+- **Lower memory use on Linux.** Meiro gives memory back to the system as it draws and no longer keeps a second copy of its font in memory, about 11 MB less at idle.
+
+## [0.8.5] - 2026-12-05
+
+### Added
+
+- **Command palette.** Press Ctrl+Shift+P (Cmd+Shift+P on a Mac) to search every action, such as Zoom in, Shuffle or Settings, and run it with Enter. Each one shows the key you bound to it.
+
+### Changed
+
+- **Songs glide into place.** When you remove or move a song in the queue, or change a playlist's order, the rows around it slide to their new places instead of jumping.
+- **Search loads more results before you reach the end.** The next page starts loading a few rows before the bottom, so the list rarely stops while you scroll.
+- **Playback buttons in the Windows taskbar preview.** Hover the taskbar button to go to the previous track, play or pause, or skip to the next.
+
+## [0.8.4] - 2026-11-26
+
+### Added
+
+- **Browse your listening history.** History in the navigation rail lists the songs you played, grouped by day. When you are signed in, it also shows your YouTube Music account history and merges it into the same list, so plays from your phone show up next to plays on this computer.
+
+### Changed
+
+- **A song row keeps its length at the right edge.** In playlists, albums, search results, Up next and the mini player, the length sits against the row's edge, and the three-dot menu takes its place under the pointer.
+- **The mini player uses smaller controls.** The Auto-play switch, Clear queue, Open Meiro and Quit are sized for the narrow window.
+
+## [0.8.3] - 2026-11-25
+
+### Changed
+
+- **Disliking the song that is playing skips to the next one.** This matches YouTube Music. Disliking any other song does not change playback.
+
+### Fixed
+
+- **Dislikes in the queue survive a restart.** After reopening Meiro, songs you disliked still show as disliked and Auto-skip disliked songs keeps skipping them. Before, the queue came back without knowing which songs were disliked.
+
+### Added
+
+- **Block artists you never want to hear.** Choose Block artist in a song's menu, or Block on an artist's page, and Meiro skips their songs, removes them from your queue, and hides them from search, recommendations and autoplay. On albums, playlists and artist pages their songs stay in the list, greyed out. A song that only features a blocked artist still plays. Unblock them from the same places or from Settings, where Blocked artists lists everyone you blocked.
+
+## [0.8.2] - 2026-11-25
+
+### Fixed
+
+- **Songs no longer fail when Bun is installed.** yt-dlp cannot use newer Bun versions to solve YouTube's challenges, so every song failed with “The page needs to be reloaded”. Meiro now uses Node.js, or the QuickJS in the full build. Minimal builds need Node.js on `PATH`.
+
+## [0.8.1] - 2026-11-24
+
+### Fixed
+
+- **A late artist lookup no longer shifts a Last.fm scrobble.** When Meiro finds the artist after a track starts, the scrobble keeps the real start time, and the listening before the lookup finishes counts.
+- **Repeats count as plays in History and Stats.** Playing the same song again, including repeat-one, adds a new play instead of being skipped.
+
+## [0.8.0] - 2026-11-24
+
+### Added
+
+- **Connect local AI assistants to Meiro.** Turn on AI control in Desktop settings and copy the setup prompt to connect a local MCP client for search, track and collection playback, radio, queue editing, and ratings. MCP clients can read the ratings Meiro knows.
+- **The progress bar can be flat again.** Appearance has a Wavy progress bar switch. Turn it off and the position bar stays a flat line instead of a travelling wave. The wave is still on by default, and the choice is saved between runs.
+- **Lyrics come from more sources.** Meiro now looks for lyrics in Unison, LyricsPlus and KuGou as well as Better Lyrics and LRCLIB, prefers word-synced results, and keeps YouTube Music as the fallback. A repeat listen reads them from a cache, and the next track's lyrics are fetched while the current one plays.
+
+### Fixed
+
+- **Keep the saved playback position.** Meiro restores it even when the track duration is still unknown.
+- **The first lyric starts below its controls.** A song's opening line no longer sits halfway down the lyrics panel with a large blank gap above it.
+- **More songs get their lyrics from Better Lyrics.** Better Lyrics keeps some songs under the track's length and others under its artist and title, so a lookup that found nothing one way is now asked the other way too. Songs Meiro used to pass over can show timed lyrics, word by word where Better Lyrics has them.
+
+## [0.7.2] - 2026-11-17
+
+### Changed
+
+- **A queue row keeps its actions beside its length.** The cross that takes a song out of the queue sits just left of the length, and the three-dot menu shows under the pointer as the cross does, with the download mark gone from queue rows.
+- **A music list row can play a song next.** Hovering a song in a playlist, album, artist or search result shows Play next beside Add to queue, which queues the song directly after the track playing.
+
+### Fixed
+
+- **Skipping fast no longer leaves yt-dlp running.** A track you skip before its audio is found now stops its yt-dlp and QuickJS processes at once, so playing audio as your account no longer piles them up and spikes the CPU.
+
+## [0.7.1] - 2026-11-14
+
+### Changed
+
+- **A card's cover flies into the page it opens.** Opening an album, playlist, artist or show from a card, or from the card's menu, carries its artwork across the window into the page's larger picture, growing and turning into the corner it takes there, instead of the page arriving with the cover already in place.
+- **Home leads with its songs.** Quick picks lists four songs in each of three columns, with a Play all button and paging arrows, instead of a row of album cards. The columns narrow to fit the window.
+- **Card shelves sit closer together.** The cards of a shelf keep a smaller gap, so more of a row fits on screen.
+- **A new track fades in.** The player's title, artist and cover crossfade to the next song instead of cutting. A cover stays on screen while the next one loads, so the player never flashes a placeholder between tracks.
+- **The search suggestions read as a list.** Screen readers announce the panel as a list of options, say which one the arrow keys are on, and hear that the search field completes what is typed.
+
+### Fixed
+
+- **Downloads keep their speed in the background.** Hiding Meiro in the menu bar while songs download no longer lets macOS slow the work: Meiro holds the app at full speed until the last queued track finishes.
+- **Missing artwork centers its note.** A cover that has not loaded, or has no picture, centers the music note in its frame instead of setting it in the top half.
+- **Playback no longer closes the window on Windows and Linux.** The track notification check called a nil function. A track now plays, or skips with the sign-in message, without a crash.
+- **Signing in opens Zen on Windows.** Meiro could not find Zen's Windows install, and Windows reports a Zen default the same way it reports Firefox, so the sign-in opened Firefox instead. Meiro now finds Zen and opens it.
+
+## [0.7.0] - 2026-11-13
+
+### Added
+
+- **Meiro asks before it counts an install.** The first run lets you send one anonymous message with your OS, architecture and the Meiro version, send it as a bare ping, or send nothing. A sent message holds a random ID and nothing about you. Crash reports are a second switch, off by default, which sends a crash to Sentry with secrets and web addresses removed.
+- **Meiro starts from a terminal on Linux.** The Debian and Arch packages, and the tarball's `install.sh`, add a `meiro` command, so `meiro` in a terminal opens the app.
+- **The media controls show the album.** The media controls on Linux, the status bars, lock screens and desktop widgets that read them, and the macOS Now Playing panel now get the album along with the title, artist and cover. Windows already did.
+- **A song in the queue can play next.** The menu on a song in the queue has Play next, which adds it directly after the track playing and leaves the queue as it was, so the same song can be queued twice.
+
+### Changed
+
+- **Track notifications show the cover on Linux.** They now pass the cover to MyGo's own notification image, which also replaces the temporary tray icon Windows used to show it.
+- **The Linux packages recommend a CJK font.** A fresh install can have no font for Korean, Chinese or Japanese text, which then drew as nothing. The `.deb` and `.rpm` packages now recommend Noto CJK, which covers all three.
+- **Rows name the artist, not the kind of thing it is.** A song in search results read "Song • Ariana Grande & The Weeknd"; it now reads "Ariana Grande & The Weeknd". Album and playlist rows lose their label the same way, so an album in search results reads "Someone • 2019". A line that links no artist keeps YouTube's own wording.
+
+### Fixed
+
+- **The media controls and the listening history name the artist.** Both took the row's whole byline as the artist, so the media controls read "Song • Ariana Grande & The Weeknd", and a song played from an album was filed in the stats under "Ariana Grande & The Weeknd • My Everything • 2014". They now name the artists the song credits.
+- **A row adds its track to the queue under the pointer.** Hovering a song in a playlist, album, artist, search result or the player's related list shows an add-to-queue button beside its length, and hovering a row of the queue shows a cross that takes it out. The track playing stays in the queue and offers no cross. The same actions remain in the row's menu for the keyboard.
+- **Shift and a sideways drag swipe a row.** Dragging a song row to either side with Shift held adds it to the queue, and dragging a queue row that way takes it out; the row slides aside and uncovers the action as it moves. A drag without Shift leaves the rows as they are, and a drag short of the mark springs back.
+- **Playing an artist plays all of their songs.** The Play and Shuffle buttons on an artist's page, and on the artist's card and search result, queued only the handful of songs the page lists and then moved on to recommendations. They now play the artist's whole Songs list, as YouTube Music does, and an artist's card has a button that shuffles it.
+- **The queue's menu has even gaps.** Move up, Move down and Remove from queue were taller than the song's other actions, so the space around them looked wider. Every row is now the same height.
+- **Logging out keeps your place.** When macOS or Windows logs out or shuts down with Meiro open, Meiro now saves the queue, your place in the track, your settings and the listening history before it exits.
+
+## [0.6.2] - 2026-11-11
+
+### Added
+
+- **A song's menu is shorter.** Copy title, Copy artist and Copy link moved under one Copy row, which opens them on a second page with a back button.
+- **Playback details.** The three-dot menu on the playing song's cover, and the player's own three-dot menu, have a Playback details row. It shows how the song's audio was found (the player request, yt-dlp or a file), the yt-dlp arguments, the format and average bitrate, the output device, and whether your account was used. Copy URL copies the stream address.
+- **Play audio as your account.** A new switch under Playback in Settings makes yt-dlp sign in with your YouTube account, so YouTube Premium gets its higher bitrate. It is off by default, and a song takes a few seconds longer to start. When yt-dlp finds a YouTube Premium subscription on your account, Meiro offers to turn it on, once.
+- **The arrow keys walk the search suggestions.** While the search field shows suggestions, Down and Up highlight them in order, and Enter opens the highlighted one as a click would. Past either end the highlight goes back to the text typed, so Enter searches it. Typing clears the highlight, and Escape closes the suggestions and keeps the text.
+- **Settings offers to support the project.** A new Ko-fi card under About and support has a button that opens the tip page in your browser.
+- **A song's menu copies its title or artist.** The menu on a song, from a right click or its three-dot button, offers Copy title and Copy artist next to Copy link. Copy artist copies every artist the song credits, and a song whose byline names no artist offers only its title.
+
+### Fixed
+
+- **A song picked from the search suggestions plays its radio.** Picking a song under the search field queued the other songs the text matched around it, and on a playlist's page it asked YouTube Music for that playlist's queue. The song now plays alone with the mix YouTube Music generates for it, as Start radio does. Albums, artists and playlists in the suggestions still open their page.
 
 ## [0.6.1] - 2026-11-05
 

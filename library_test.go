@@ -10,8 +10,6 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-// libraryWrite is the last write the fake YouTube was asked for to a playlist's
-// like: its endpoint, and the playlist its target names.
 func libraryWrite() (endpoint, playlistID string) {
 	write := written()
 	return write.endpoint[strings.LastIndex(write.endpoint, "/like/"):], writtenPlaylist()
@@ -21,7 +19,7 @@ func TestSavingAnAlbumToTheLibraryAndTakingItOut(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	if !tt.HasText("Save to library") || tt.HasText("Remove from library") {
@@ -31,8 +29,6 @@ func TestSavingAnAlbumToTheLibraryAndTakingItOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	// The write names the album's audio playlist, which the page carried, and
-	// not the browse ID the page was opened with.
 	if endpoint, id := libraryWrite(); endpoint != "/like/like" || id != "OLAK5uy_test" || likeWrites.Load() != 1 {
 		t.Fatalf("saving wrote %s for %q (%d writes)", endpoint, id, likeWrites.Load())
 	}
@@ -40,7 +36,6 @@ func TestSavingAnAlbumToTheLibraryAndTakingItOut(t *testing.T) {
 		t.Fatalf("the page did not show the album saved: %q", tt.Texts())
 	}
 
-	// The library is read again, and holds the album.
 	libraryLoads.Store(0)
 	a.router.Push("/library")
 	tt.Frame()
@@ -48,11 +43,10 @@ func TestSavingAnAlbumToTheLibraryAndTakingItOut(t *testing.T) {
 		t.Fatalf("the library was read %d times, and shows: %q", libraryLoads.Load(), tt.Texts())
 	}
 
-	// The album page says what YouTube now says, and takes the album out.
 	a.router.Push("/album/MPREb_test")
 	tt.Frame()
-	if !tt.HasText("Remove from library") || a.page.library != (youtube.LibraryState{ID: "OLAK5uy_test", Saved: true}) {
-		t.Fatalf("the album page did not read its state back: %+v %q", a.page.library, tt.Texts())
+	if !tt.HasText("Remove from library") || a.page.Peek().library != (youtube.LibraryState{ID: "OLAK5uy_test", Saved: true}) {
+		t.Fatalf("the album page did not read its state back: %+v %q", a.page.Peek().library, tt.Texts())
 	}
 	if err := tt.Click("Remove from library"); err != nil {
 		t.Fatal(err)
@@ -72,7 +66,7 @@ func TestARejectedSaveIsTakenBack(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	var held []func()
@@ -97,7 +91,7 @@ func TestARejectedSaveIsTakenBack(t *testing.T) {
 		work()
 	}
 	tt.Frame()
-	if !tt.HasText("Save to library") || tt.HasText("Remove from library") || a.page.library.Saved {
+	if !tt.HasText("Save to library") || tt.HasText("Remove from library") || a.page.Peek().library.Saved {
 		t.Fatalf("the button stayed flipped after a rejection: %q", tt.Texts())
 	}
 	if !tt.HasText("Could not save “Deep Focus”") {
@@ -112,12 +106,12 @@ func TestSignedOutHasNoLibraryButtons(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	if tt.HasText("Save to library") || tt.HasText("Remove from library") {
 		t.Fatalf("a signed-out album page offers the library: %q", tt.Texts())
 	}
-	a.toggleLibrary(youtube.LibraryState{ID: fakeAlbumPlaylist}, "x") // nothing may reach YouTube
+	a.toggleLibrary(youtube.LibraryState{ID: fakeAlbumPlaylist}, "x")
 	if likeWrites.Load() != 0 {
 		t.Fatalf("a signed-out save wrote %d times", likeWrites.Load())
 	}
@@ -127,13 +121,13 @@ func TestTakingAPlaylistOutOfTheLibraryFromItsCard(t *testing.T) {
 	resetFakes()
 	a := signedInApp(t)
 	a.router.Push("/library")
-	tt := ui.NewTester(a.view, 1180, 850)
+	tt := newTester(t, a.view, 1180, 850)
 	tt.Frame()
 	card, ok := tt.Find("Hype")
 	if !ok {
 		t.Fatalf("the library has no Hype: %q", tt.Texts())
 	}
-	tt.Move(card.X+card.W/2, card.Y+card.H/2)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tt.Frame()
 	if err := tt.Click("More options for Hype"); err != nil {
 		t.Fatal(err)
@@ -156,9 +150,8 @@ func TestTakingAPlaylistOutOfTheLibraryFromItsCard(t *testing.T) {
 	if !tt.HasText("Removed “Hype” from your library") {
 		t.Fatalf("the removal was not announced: %q", tt.Texts())
 	}
-	// The card with no way to save, as a playlist the account made, offers none.
 	card, _ = tt.Find("car radio")
-	tt.Move(card.X+card.W/2, card.Y+card.H/2)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tt.Frame()
 	if err := tt.Click("More options for car radio"); err != nil {
 		t.Fatal(err)
@@ -176,9 +169,9 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 			t.Cleanup(resetFakes)
 			a := signedInApp(t)
 			a.router.Push("/playlist/VLPLhype")
-			tt := ui.NewTester(a.view, 1000, 850)
+			tt := newTester(t, a.view, 1000, 850)
 			tt.Frame()
-			if len(a.page.playable) != 0 {
+			if len(a.page.Peek().playable) != 0 {
 				t.Fatal("the playlist should start empty")
 			}
 			if scenario == "cached" {
@@ -191,7 +184,7 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 			if !ok {
 				t.Fatalf("no suggested song: %q", tt.Texts())
 			}
-			tt.Move(card.X+card.W/2, card.Y+card.H/2)
+			tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 			tt.Frame()
 			for _, label := range []string{"More options for Suggestion One", "Add to playlist", "Add to Hype"} {
 				if err := tt.Click(label); err != nil {
@@ -204,26 +197,24 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 				t.Fatalf("write = %#v", write)
 			}
 			if scenario == "cached" {
-				if len(a.page.playable) != 3 {
+				if len(a.page.Peek().playable) != 3 {
 					t.Fatal("adding to Hype changed the other playlist")
 				}
 				a.router.Push("/playlist/VLPLhype")
 				tt.Frame()
 			}
 			if scenario == "refused" || scenario == "duplicate" {
-				if hypeSongAdded.Load() || len(a.page.playable) != 0 {
+				if hypeSongAdded.Load() || len(a.page.Peek().playable) != 0 {
 					t.Fatal("an unsuccessful add changed the playlist")
 				}
 				return
 			}
-			if !hypeSongAdded.Load() || len(a.page.playable) != 1 || a.page.playable[0].VideoID != "suggestion-one" {
-				t.Fatalf("the added song is missing from the playlist: %+v", a.page.playable)
+			if !hypeSongAdded.Load() || len(a.page.Peek().playable) != 1 || a.page.Peek().playable[0].VideoID != "suggestion-one" {
+				t.Fatalf("the added song is missing from the playlist: %+v", a.page.Peek().playable)
 			}
 		})
 	}
 }
-
-// A control that looks small still takes a press 48 DIPs wide and high.
 
 // songLibraryToken is the token the last feedback write sent to YouTube.
 func songLibraryToken() string {
@@ -240,7 +231,7 @@ func TestAddingASongToTheLibraryWithoutLikingIt(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 
 	openTrackMenu(t, tt, "Album Track One")
@@ -254,7 +245,7 @@ func TestAddingASongToTheLibraryWithoutLikingIt(t *testing.T) {
 	if token := songLibraryToken(); token != "add-vid-3" || songLibraryWrites.Load() != 1 || likeWrites.Load() != 0 {
 		t.Fatalf("adding wrote %q (%d library writes, %d like writes)", token, songLibraryWrites.Load(), likeWrites.Load())
 	}
-	song := a.page.feed.sections[0].Items[0]
+	song := a.page.Peek().feed.sections[0].Items[0]
 	if song.SongLibrary == nil || !song.SongLibrary.Saved || song.Like == youtube.Liked {
 		t.Fatalf("the song says library %+v, like %v after adding", song.SongLibrary, song.Like)
 	}
@@ -293,7 +284,7 @@ func TestAddingASongToTheLibraryWithoutLikingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if library := a.page.feed.sections[0].Items[0].SongLibrary; library == nil || library.Saved || !tt.HasText("Could not add “Album Track One” to your library") {
+	if library := a.page.Peek().feed.sections[0].Items[0].SongLibrary; library == nil || library.Saved || !tt.HasText("Could not add “Album Track One” to your library") {
 		t.Fatalf("a refused add was not taken back: %+v %q", library, tt.Texts())
 	}
 }
@@ -303,7 +294,7 @@ func TestLikingASongSavesItToTheLibrary(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := signedInApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -319,7 +310,7 @@ func TestLikingASongSavesItToTheLibrary(t *testing.T) {
 	if token := songLibraryToken(); token != "add-vid-3" || songLibraryWrites.Load() != 1 || !fakeSaved("song:vid-3") {
 		t.Fatalf("liking saved %q (%d library writes)", token, songLibraryWrites.Load())
 	}
-	if library := a.page.feed.sections[0].Items[0].SongLibrary; library == nil || !library.Saved {
+	if library := a.page.Peek().feed.sections[0].Items[0].SongLibrary; library == nil || !library.Saved {
 		t.Fatalf("the liked song does not show saved: %+v", library)
 	}
 
@@ -343,7 +334,7 @@ func TestSignedOutSongsOfferNoLibrary(t *testing.T) {
 	resetFakes()
 	a := newTestApp(t)
 	a.router.Push("/album/MPREb_test")
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
 	openTrackMenu(t, tt, "Album Track One")
 	if tt.HasText("Add to library") {

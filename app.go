@@ -2,142 +2,147 @@ package main
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 
 	"github.com/elianiva/meiro/internal/artwork"
 	"github.com/elianiva/meiro/internal/audio"
-	"github.com/elianiva/meiro/internal/betterlyrics"
 	"github.com/elianiva/meiro/internal/cookies"
 	"github.com/elianiva/meiro/internal/discordrpc"
 	"github.com/elianiva/meiro/internal/history"
-	"github.com/elianiva/meiro/internal/lrclib"
 	"github.com/elianiva/meiro/internal/lru"
 	"github.com/elianiva/meiro/internal/lyrics"
+	"github.com/elianiva/meiro/internal/mcpcontrol"
+	"github.com/elianiva/meiro/internal/posthog"
 	"github.com/elianiva/meiro/internal/proc"
 	"github.com/elianiva/meiro/internal/report"
+	"github.com/elianiva/meiro/internal/sentry"
 	"github.com/elianiva/meiro/internal/settings"
+	"github.com/elianiva/meiro/internal/ytdlp"
 	"github.com/elianiva/meiro/m3"
 	"github.com/elianiva/meiro/player"
 	"github.com/elianiva/meiro/systemmedia"
 	"github.com/elianiva/meiro/youtube"
 )
 
-// app is the state the window shows. It is owned by the main thread: the
-// view reads and changes it there, and background work hands its results
-// back through update, or through a task.
-//
-// The state is grouped by what owns it. A group with rules of its own, as
-// the queue, the account session and the page shown, is a type of its own
-// whose methods keep those rules.
 type app struct {
-	// desktop is the window and the system around it; nil in tests.
-	desktop *desktop
-	router  *ui.Router
-	player  *player.Player
-	media   systemmedia.Session
-	discord *discordrpc.Session
-	thumbs  *artwork.Cache
-	// displayScale is the largest scale of the displays, which sizes the
-	// artwork asked for; 0 in tests, which ask for the sizes the views name.
+	mcp                                  *mcpcontrol.Server
+	mcpSearch, mcpAdd, mcpPlayback       mcpcontrol.Limiter
+	mcpLocal, mcpRatings, mcpCollections mcpcontrol.Limiter
+	mcpSearchCache                       *lru.Cache[string, youtube.MusicItem]
+	mcpError                             string
+	mcpAdvanced                          bool
+	mcpLastTool                          string
+	mcpLastAt                            time.Time
+	mcpLastFailed                        bool
+
+	desktop      *desktop
+	router       *ui.Router
+	player       *player.Player
+	media        systemmedia.Session
+	discord      *discordrpc.Session
+	thumbs       *artwork.Cache
 	displayScale float32
 
-	// run runs work off the main thread. Tests replace it with a runner
-	// that runs the work inline, so a frame sees its result at once.
-	run func(work func())
-	// sleep waits for a delay, or until ctx ends. Tests do not wait.
-	sleep func(ctx context.Context, delay time.Duration) error
-	// openURL opens a link in the default browser. Tests record it.
-	openURL func(url string) error
-	// bundled reports whether a helper program is the one inside the app.
-	// Tests replace it.
-	bundled func(name string) bool
+	run           func(work func())
+	sleep         func(ctx context.Context, delay time.Duration) error
+	openURL       func(url string) error
+	keepRunning   func(reason string) func()
+	capture       func(event string, properties map[string]any) error
+	sendCrash     func(crash sentry.Crash) error
+	bundled       func(name string) bool
+	notifications func() bool
 
-	// What the user chose, and the writer that keeps it.
-	settings settings.Settings
-	saver    settings.Writer
-	// settingsSeen is the last settings.json content the watcher read, so it
-	// notices only a change it has not handled. watchSettings starts it, and
-	// then only the watcher's goroutine touches it.
+	settings     settings.Settings
+	saver        settings.Writer
 	settingsSeen []byte
-	// colors are the theme colours another program wrote to colors.json, or
-	// nil. colorsSeen is the content they came from, kept like settingsSeen.
-	colors     *m3.Colors
-	colorsPath string
-	colorsSeen []byte
-	// playSave keeps the queue and position for the next run.
-	playSave playbackSave
+	colors       *m3.Colors
+	colorsPath   string
+	colorsSeen   []byte
+	playSave     playbackSave
 
-	account accountState
-	// scrobble is the Last.fm connection and the plays waiting for it.
-	scrobble scrobbler
-	// keyboard is the shortcuts, and the recording of a new one.
-	keyboard keyboardState
-	// openPath shows a file or folder in the system; tests replace it.
-	openPath func(path string) error
-	// logsDir is the folder the log file is in; empty when there is none.
-	logsDir string
-	// notice is a message for the next frame to show as a toast.
-	notice string
-	// noticeHelp adds a Learn more button to the notice that opens the
-	// explanation of an outdated yt-dlp.
-	noticeHelp bool
+	account       accountState
+	scrobble      scrobbler
+	keyboard      keyboardState
+	palette       *command.State
+	openPath      func(path string) error
+	hasPremium    func(ctx context.Context, cookie string) (bool, error)
+	logsDir       string
+	notice        string // the last message shown as a toast; set it with a.say
+	noticeSeq     uint64
+	noticeShown   uint64
+	noticeHelp    bool // set before a.say: the toast offers "Learn more"
+	noticePremium bool // set before a.say: the toast offers "Turn on"
 
 	theme themeState
 
-	// page is the page shown. It moves between here and pages, the cache of
-	// recent ones, so exactly one place holds each.
-	page     *pageData
-	location string
-	routed   routed
-	pageLoad task // the load of the page shown
-	pageMore task // the next part of the page shown
-	// pageSimilar reads what a playlist page has after its own songs: more of
-	// the playlist, and what YouTube suggests under it.
-	pageSimilar task
-	pages       *lru.Cache[string, *pageData]
-	details     *lru.Cache[string, detail]
-	carousels   *lru.Cache[string, *m3.CarouselState]
-	list        *ui.ListState
-	listWidth   float32 // width the page's list had in the last frame
-	// detailCompact is whether a detail page's hero has scrolled out of
-	// view, so the top bar carries its artwork, name and actions instead.
-	detailCompact bool
-	// pull is the pull-to-refresh gesture of the page shown.
-	pull   pullState
-	search searchState
-	// searchField and detailSearchField move the keyboard to the top bar's
-	// search and to the playlist page's, where Focus waits while one is hidden.
-	searchField, detailSearchField ui.Handle
-	// settingsSearch is the filter in the Settings top bar.
-	settingsSearch settingsSearchState
-	// writing holds the writes to a like, the library or a subscription that
-	// are out, by what they change, so that one is not asked for twice.
-	writing  map[string]bool
-	menuOpen bool // the account menu
-	// detailFilter narrows a playlist page to the songs that match. It is
-	// part of the page's rows key, so a change asks for the rows again.
-	// detailSearchOpen is whether the bar that types it is open.
-	detailFilter         string
-	detailSearchOpen     bool
-	detailSearchHadFocus bool
-	detailSort           playlistSort
-	detailSortOpen       bool
-	menu                 itemMenu
+	// t holds the topics: counters that wake the regions of the window
+	// reading them (see topic.go). hints is true while the shortcut keys
+	// are held long enough to show their badges.
+	t     topics
+	hints *ui.Signal[bool]
+	// pos is the playback position in seconds and vol the volume (0-100):
+	// the values that change every tick, bound straight to the elements
+	// showing them. a.scrub and a.volume stay the plain truth; write them
+	// with a.setPos and a.setVol, which keep the signals in step.
+	pos, vol   *ui.Signal[float64]
+	engine     *ui.Signal[engineState]
+	artPending atomic.Bool
+	// loc is the location the page region shows. It follows the router
+	// once a.onNavigate has run for it. th is the m3 theme, a memo of the
+	// settings, the dynamic colour and the system appearance. crashShown: a
+	// crash dialog region exists in the view.
+	loc        *ui.Signal[string]
+	pageShown  string // the location of the page made last, to tell how the next one comes
+	th         *ui.Memo[*m3.Theme]
+	crashShown bool
+	ctx        *ui.Context // the main window's, for timers and the clock outside handlers
+	pullTimer  func()
 
-	// Dialogs.
-	crash          *crashState
-	toolHelp       *toolHelpState
-	newPlaylist    *newPlaylistState
-	deletePlaylist *deletePlaylistState
-	addToPlaylist  *addToPlaylistState
-	// knownPlaylists are the playlists the library last showed, offered at
-	// once by the playlist picker.
+	page                           *ui.Signal[*pageData]
+	location                       string
+	routed                         routed
+	pageLoad                       task
+	pageMore                       task
+	pageSimilar                    task
+	pages                          *lru.Cache[string, *pageData]
+	details                        *lru.Cache[string, detail]
+	carousels                      *lru.Cache[string, *m3.CarouselState]
+	detailCompact                  *ui.Signal[bool]
+	listWidth                      *ui.Signal[float32] // the page list's width, for the grid and the hero
+	pull                           pullState
+	swipeMods                      ui.Modifiers
+	search                         searchState
+	searchField, detailSearchField ui.Element
+	settingsSearch                 settingsSearchState
+	writing                        map[string]bool
+	detailFilter                   string
+	detailSearchOpen               bool
+	detailSearchHadFocus           bool
+	detailSort                     playlistSort
+	detailSortOpen                 bool
+	menu                           itemMenu
+	cover                          cardCover
+	playerCover                    coverState
+	miniCover                      coverState
+	bylineFor                      bylineKey
+	bylineParts                    []youtube.BylinePart
+
+	crash          *ui.Signal[*crashState]
+	toolHelp       *ui.Signal[*toolHelpState]
+	newPlaylist    *ui.Signal[*newPlaylistState]
+	deletePlaylist *ui.Signal[*deletePlaylistState]
+	addToPlaylist  *ui.Signal[*addToPlaylistState]
+	privacy        privacyState
+
 	knownPlaylists knownPlaylists
 
 	playback
@@ -145,86 +150,95 @@ type app struct {
 	nowPlaying nowPlayingState
 	notch      notchState
 
-	// The local listening history and the stats page built from it.
-	historyPath    string
-	history        []history.Entry
-	historyLoaded  bool
-	historyLoading bool
-	// historyDiscard drops the plays the read in flight brings: the user
-	// cleared the history while it was being read.
-	historyDiscard bool
-	// confirmClearHistory is set once the user has asked to clear the history,
-	// until they confirm or keep it.
-	confirmClearHistory bool
+	historyPath         string
+	blockedVersion      *ui.Signal[uint64] // counts blocked-artist changes, so the rows are built again
+	history             *ui.Signal[[]history.Entry]
+	historyRev          *ui.Signal[int] // changes whenever the plays or the account history do
+	historyLoaded       *ui.Signal[bool]
+	historyLoading      bool
+	historyDiscard      bool
+	confirmClearHistory *ui.Signal[bool]
 	historyWriter       history.Writer
-	statsRange          int // days the stats page covers: 7, 14 or 30
+	historyRemote       remoteHistoryState
+	statsRangeDays      int
 	stats               statsMemo
 
-	// downloads is the music saved to play offline.
 	downloads downloads
 
-	// audioCache is the cache playback uses now; the settings page swaps it
-	// from the main thread while background work holds on to the one it
-	// started with.
 	audioCacheMu       sync.RWMutex
 	audioCache         *audio.Cache
+	audioAuth          audioAuth
+	traces             resolveTraces
+	nerd               *ui.Signal[bool]
+	playing            playingAudio
 	retiredAudioCaches []*audio.Cache
 	cacheSongsText     string
 	cacheLimitError    string
 	cacheDirectoryText string
 	cacheDirError      string
-	// report is the lookup of tool versions for a problem report, and
-	// reportError what went wrong opening it.
-	report      task
-	reportError string
-	// tools are the versions of the bundled programs, shown in Settings once
-	// toolsLookup has read them.
-	tools       report.Info
-	toolsLoaded bool
-	toolsLookup task
+	report             task
+	reportError        string
+	tools              report.Info
+	toolsLoaded        bool
+	toolsLookup        task
 
-	// eqApplied is the band table the player last received, so slider changes
-	// update the live filter only when a gain actually changes.
-	eqApplied [player.EQBandCount]float64
-	// eqDebounce waits out a quiet moment after slider changes before saving
-	// settings.
+	eqApplied  [player.EQBandCount]float64
 	eqDebounce task
 
-	// betterLyrics finds a track's lyrics on Better Lyrics, which times each
-	// word; tests replace it.
-	betterLyrics func(ctx context.Context, q betterlyrics.Query) ([]lyrics.Line, error)
-	// lyricsSource finds a track's lyrics on LRCLIB; tests replace it.
-	lyricsSource lyricsSource
-	// collectInfo reads the versions of the helper programs, which runs
-	// them; tests replace it.
-	collectInfo func(ctx context.Context, app string) report.Info
+	lyricsSource   lyrics.Source
+	lyricsPrefetch task
+	collectInfo    func(ctx context.Context, app string) report.Info
 
-	// stop ends the periodic work; stopOnce closes it once.
-	stop     chan struct{}
-	stopOnce sync.Once
+	stop         chan struct{}
+	stopOnce     sync.Once
+	shutdownOnce sync.Once
 }
 
-// newApp builds the app with no window. setup gives it one.
 func newApp() *app {
 	a := &app{
-		router:     ui.NewRouter(routeByID(routeHome).path("")),
-		player:     player.New(playerOptions()...),
-		settings:   settings.Defaults(),
-		openURL:    mygo.Shell.OpenExternal,
-		bundled:    proc.Bundled,
-		nowPlaying: nowPlayingState{queueSelectionAnchor: -1, queueSelectionCursor: -1},
-		page:       &pageData{scroll: &ui.ScrollState{}},
-		list:       &ui.ListState{},
-		pages:      lru.New[string, *pageData](pageCacheLimit),
-		details:    lru.New[string, detail](pageCacheLimit),
-		carousels:  lru.New[string, *m3.CarouselState](pageCacheLimit * 4),
-		writing:    make(map[string]bool),
-		stop:       make(chan struct{}),
-		statsRange: 14,
-		keyboard:   keyboardState{hintDelay: hintDelay},
+		router:         ui.NewRouter(routeByID(routeHome).path("")),
+		player:         player.New(playerOptions()...),
+		settings:       settings.Defaults(),
+		openURL:        mygo.Shell.OpenExternal,
+		keepRunning:    mygo.Power.KeepRunning,
+		bundled:        proc.Bundled,
+		nowPlaying:     nowPlayingState{open: ui.NewSignal(false), closing: ui.NewSignal(false), tab: ui.NewSignal(tabQueue), queueOnly: ui.NewSignal(false), miniOpen: ui.NewSignal(false), volumePopup: ui.NewSignal(false), speedMenu: ui.NewSignal(""), queueFollow: ui.NewSignal(""), queueDrops: ui.NewSignal(0), queueSelectionAnchor: -1, queueSelectionCursor: -1, queueSelection: ui.NewSet[string](), lyricsScroll: ui.NewScrollState(), lyrics: lyricsState{explain: ui.NewSignal(false)}},
+		pages:          lru.New[string, *pageData](pageCacheLimit),
+		details:        lru.New[string, detail](pageCacheLimit),
+		carousels:      lru.New[string, *m3.CarouselState](pageCacheLimit * 4),
+		writing:        make(map[string]bool),
+		stop:           make(chan struct{}),
+		statsRangeDays: 14,
+		swipeMods:      ui.Shift,
+		keyboard:       keyboardState{hintDelay: hintDelay},
 	}
+	a.menu = newItemMenu()
+	a.notch = newNotchState()
+	a.blockedVersion = ui.NewSignal(uint64(0))
+	a.history = ui.NewSignalFunc[[]history.Entry](nil, nil)
+	a.historyRev = ui.NewSignal(0)
+	a.historyLoaded = ui.NewSignal(false)
+	a.confirmClearHistory = ui.NewSignal(false)
+	a.crash = ui.NewSignal[*crashState](nil)
+	a.page = ui.NewSignal(newPageData())
+	a.search = newSearchState()
+	a.detailCompact = ui.NewSignal(false)
+	a.listWidth = ui.NewSignal(float32(0))
+	a.hints = ui.NewSignal(false)
+	a.settingsSearch = newSettingsSearch()
+	a.loc = ui.NewSignal("")
+	a.pos = ui.NewSignal(0.0)
+	a.engine = ui.NewSignal(engineState{})
+	a.vol = ui.NewSignal(a.settings.Volume)
+	a.t = newTopics()
+	a.toolHelp, a.newPlaylist = ui.NewSignal[*toolHelpState](nil), ui.NewSignal[*newPlaylistState](nil)
+	a.deletePlaylist, a.addToPlaylist = ui.NewSignal[*deletePlaylistState](nil), ui.NewSignal[*addToPlaylistState](nil)
+	a.nerd = ui.NewSignal(false)
+	a.privacy.ask = ui.NewSignal(false)
+	a.palette = command.NewState()
+	a.notifications = mygo.NotificationsSupported
 	a.scrobble = newScrobbler()
-	a.playback = newPlayback(audio.NewURLs(resolveAudio(youtube.NewClient(youtube.Options{}))), a.settings.Volume)
+	a.playback = newPlayback(audio.NewURLs(resolveAudio(youtube.NewClient(youtube.Options{}), &a.audioAuth, &a.traces)), a.settings.Volume)
 	a.aiFilter = newAIFilter()
 	a.cacheSongsText = strconv.Itoa(a.settings.CacheSongs)
 	a.run = func(work func()) {
@@ -234,58 +248,78 @@ func newApp() *app {
 		}()
 	}
 	a.sleep = sleep
+	if key := posthogKey(); key != "" {
+		client := &posthog.Client{Key: key}
+		a.capture = client.Capture
+	}
+	if dsn := sentryDSN(); dsn != "" {
+		client, err := sentry.New(dsn, mygo.App.Version())
+		if err != nil {
+			log.Printf("setting up crash reports: %v", err)
+		} else {
+			a.sendCrash = client.Capture
+		}
+	}
+	a.hasPremium = ytdlp.HasPremium
 	a.openPath = func(path string) error { return a.desktop.openPath(path) }
 	a.account = newAccountState(func(auth *youtube.CookieAuth) *youtube.Client {
 		return youtube.NewClient(youtube.Options{CookieAuth: auth})
 	}, cookies.Sources)
-	a.thumbs = artwork.New(&http.Client{Timeout: 30 * time.Second}, a.refresh)
-	a.betterLyrics = new(betterlyrics.Client).Get
-	a.lyricsSource = new(lrclib.Client).Get
+	a.thumbs = artwork.New(&http.Client{Timeout: 30 * time.Second}, a.artLoaded)
 	a.collectInfo = report.Collect
 	return a
 }
 
-// update runs fn where the view can see its result, on the main thread, and
-// draws a frame. Without a desktop, as in tests, it runs fn at once.
+// update runs fn on the main thread, where signals are written, the way
+// win.Update does for goroutines. Without a window (tests) it runs fn at
+// once. A signal fn writes wakes the regions and bindings of every window
+// of the app, the mini player and the notch included.
 func (a *app) update(fn func()) {
-	if a.desktop != nil {
-		inner := fn
-		fn = func() {
+	inner := fn
+	fn = func() {
+		if a.desktop != nil {
 			defer a.recoverMain("updating the window")
-			inner()
 		}
+		inner()
+		a.sync()
 	}
 	a.desktop.update(fn)
 }
 
-// refresh draws a frame with what background work produced.
-func (a *app) refresh() { a.desktop.invalidate() }
+// on wraps an event handler: it runs fn, then a.sync brings the engine,
+// position and volume signals in step with what the handler changed.
+func (a *app) on(fn func()) func() {
+	return func() {
+		fn()
+		a.sync()
+	}
+}
 
-// saveSettings keeps the settings, off the main thread.
-func (a *app) saveSettings() { a.saver.Save(&a.settings) }
+// refresh is the coarse "something changed outside the signals": it wakes
+// every region (see touchAll). Prefer a.touch of the topics that changed.
+func (a *app) refresh() { a.update(a.touchAll) }
 
-// client returns the client to use for a request: the account's when the
-// user is signed in, the public one otherwise.
+// saveSettings persists a.settings and wakes what shows a setting.
+func (a *app) saveSettings() {
+	a.saver.Save(&a.settings)
+	a.touch(a.t.settings)
+}
+
 func (a *app) client() *youtube.Client {
-	if s := a.account.session; s != nil {
+	if s := a.account.session.Peek(); s != nil {
 		return s.client
 	}
 	return a.account.public
 }
 
-// signedIn reports whether an account is in use.
-func (a *app) signedIn() bool { return a.account.session != nil }
+func (a *app) signedIn() bool { return a.account.session.Peek() != nil }
 
-// currentAudioCache is the audio cache playback uses now. Background work
-// keeps the one it was handed, which stays usable until shutdown.
 func (a *app) currentAudioCache() *audio.Cache {
 	a.audioCacheMu.RLock()
 	defer a.audioCacheMu.RUnlock()
 	return a.audioCache
 }
 
-// replaceAudioCache makes cache the one playback uses, and returns the one it
-// replaces, which is closed at shutdown.
 func (a *app) replaceAudioCache(cache *audio.Cache) *audio.Cache {
 	a.audioCacheMu.Lock()
 	defer a.audioCacheMu.Unlock()
@@ -297,7 +331,6 @@ func (a *app) replaceAudioCache(cache *audio.Cache) *audio.Cache {
 	return previous
 }
 
-// closeAudioCaches stops every cache's downloads and waits for them.
 func (a *app) closeAudioCaches() {
 	a.audioCacheMu.Lock()
 	caches := a.retiredAudioCaches
@@ -309,7 +342,6 @@ func (a *app) closeAudioCaches() {
 	}
 }
 
-// sleep waits for delay, or until ctx ends, and reports why it stopped.
 func sleep(ctx context.Context, delay time.Duration) error {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()

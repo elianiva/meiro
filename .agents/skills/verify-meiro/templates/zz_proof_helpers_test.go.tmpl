@@ -65,7 +65,7 @@ func (p *proof) openMenu(title, label string) {
 	if !ok {
 		p.t.Fatalf("no row %q: %q", title, p.tt.Texts())
 	}
-	p.tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	p.tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	p.tt.Frame()
 	p.click("More options for "+title, label)
 }

@@ -16,12 +16,13 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(t *testing.T) {
 		return nil
 	}
 	boom := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.guard(c, func(c *ui.Context) {
+	// Not newTester: the view panics on purpose, and the crash writes a topic.
+	tt := ui.NewTester(func() {
+		a.guard(func() {
 			if boom {
 				panic("boom Cookie: SAPISID=hunter2")
 			}
-			a.view(c)
+			a.view()
 		})
 	}, 1000, 900)
 	tt.Frame()
@@ -50,10 +51,8 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(t *testing.T) {
 		t.Errorf("opened %v, want the logs folder", opened)
 	}
 
-	// While drawing is what panics, the dialog stays up on its own, and
-	// Continue goes home and draws the window again.
 	tt.Frame()
-	if a.crash == nil {
+	if a.crash.Peek() == nil {
 		t.Fatal("the dialog went away by itself")
 	}
 	boom = false
@@ -62,7 +61,7 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.crash != nil || tt.HasText("Meiro hit a problem") {
+	if a.crash.Peek() != nil || tt.HasText("Meiro hit a problem") {
 		t.Errorf("the dialog is still there: %q", tt.Texts())
 	}
 	if a.path() != routeByID(routeHome).path("") {
@@ -72,7 +71,7 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(t *testing.T) {
 
 func TestAPanicInBackgroundWorkShowsTheCrashDialog(t *testing.T) {
 	a := newTestApp(t)
-	tt := ui.NewTester(a.view, 1000, 900)
+	tt := newTester(t, a.view, 1000, 900)
 	func() {
 		defer a.recoverBackground("loading a thing")
 		panic("worker failed")
@@ -81,13 +80,13 @@ func TestAPanicInBackgroundWorkShowsTheCrashDialog(t *testing.T) {
 	if !tt.HasText("Meiro hit a problem") || !tt.HasText("worker failed") {
 		t.Fatalf("no crash dialog for a background panic: %q", tt.Texts())
 	}
-	if a.crash.inView {
+	if a.crash.Peek().inView {
 		t.Error("a background panic must not replace the window")
 	}
 	if err := tt.Click("Continue"); err != nil {
 		t.Fatal(err)
 	}
-	if a.crash != nil {
+	if a.crash.Peek() != nil {
 		t.Error("Continue left the crash open")
 	}
 }

@@ -3,47 +3,52 @@ package main
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/history"
 	"github.com/elianiva/meiro/m3"
 )
 
-// historyCard is where the user sees what the listening history holds, and
-// clears it. Clearing asks twice: it cannot be undone.
-func (a *app) historyCard(c *ui.Context) {
-	a.settingsCard(c, "Listening history", m3.IconHistory, func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			body := fmt.Sprintf("%d plays are kept on this device, for the stats. Meiro keeps the latest %d.", len(a.history), history.MaxEntries)
-			if len(a.history) == 0 {
-				body = "No plays are kept on this device."
-			}
-			settingLabel(c, "Plays", body).Grow(1)
-			switch {
-			case len(a.history) == 0:
-				a.confirmClearHistory = false
-				m3.Button(c, m3.ButtonSpec{Label: "Clear history", Kind: m3.Tonal, Size: m3.Medium56, Disabled: true, Key: "clear-history"})
-			case !a.confirmClearHistory:
-				if m3.Button(c, m3.ButtonSpec{Label: "Clear history", Kind: m3.Tonal, Size: m3.Medium56, Key: "clear-history"}).Clicked() {
-					a.confirmClearHistory = true
+func (a *app) historyCard() {
+	type historyKey struct {
+		plays   int
+		confirm bool
+	}
+	a.settingsCard("Listening history", m3.IconHistory, func() {
+		region(a, "the history settings", func() historyKey {
+			plays := len(a.history.Get())
+			return historyKey{plays, plays > 0 && a.confirmClearHistory.Get()}
+		}, func(k historyKey) {
+			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+				body := fmt.Sprintf("%d plays are kept on this device, for History and the stats. Meiro keeps the latest %d.", k.plays, history.MaxEntries)
+				if k.plays == 0 {
+					body = "No plays are kept on this device."
 				}
-			default:
-				ui.Row(c).Gap(8).Children(func() {
-					if m3.Button(c, m3.ButtonSpec{Label: "Keep", Kind: m3.Outlined, Size: m3.Medium56, Key: "keep-history"}).Clicked() {
-						a.confirmClearHistory = false
-					}
-					if m3.Button(c, m3.ButtonSpec{Label: "Delete all plays", Kind: m3.Filled, Size: m3.Medium56, Key: "confirm-clear-history"}).Clicked() {
-						a.confirmClearHistory = false
-						a.clearHistory()
-					}
-				})
-			}
+				settingLabel("Plays", body).Style(s.Grow(1))
+				switch {
+				case k.plays == 0:
+					m3.Button(m3.ButtonSpec{Label: "Clear history", Kind: m3.Tonal, Size: m3.Medium56, Disabled: true, Key: "clear-history"})
+				case !k.confirm:
+					m3.Button(m3.ButtonSpec{Label: "Clear history", Kind: m3.Tonal, Size: m3.Medium56, Key: "clear-history", OnClick: a.on(func() {
+						a.confirmClearHistory.Set(true)
+					})})
+				default:
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						m3.Button(m3.ButtonSpec{Label: "Keep", Kind: m3.Outlined, Size: m3.Medium56, Key: "keep-history", OnClick: a.on(func() {
+							a.confirmClearHistory.Set(false)
+						})})
+						m3.Button(m3.ButtonSpec{Label: "Delete all plays", Kind: m3.Filled, Size: m3.Medium56, Key: "confirm-clear-history", OnClick: a.on(func() {
+							a.confirmClearHistory.Set(false)
+							a.clearHistory()
+						})})
+					})
+				}
+			})
 		})
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			settingLabel(c, "Listening stats", "Plays per day, most played tracks and artists.").Grow(1)
-			if m3.Button(c, m3.ButtonSpec{Label: "Show stats", Kind: m3.Tonal, Size: m3.Medium56, Key: "show-stats"}).Clicked() {
-				a.navigate(routeStats)
-			}
+		ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+			settingLabel("Listening stats", "Plays per day, most played tracks and artists.").Style(s.Grow(1))
+			m3.Button(m3.ButtonSpec{Label: "Show stats", Kind: m3.Tonal, Size: m3.Medium56, Key: "show-stats", OnClick: a.on(func() { a.navigate(routeStats) })})
 		})
 	})
 }

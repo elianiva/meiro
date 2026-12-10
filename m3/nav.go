@@ -1,203 +1,174 @@
 package m3
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// NavItem is a destination of a navigation rail.
 type NavItem struct {
-	ID    string
-	Label string
-	// Icon is drawn while the destination is idle, Selected while it is
-	// chosen: Material fills the icon of the current destination.
+	ID             string
+	Label          string
 	Icon, Selected *ui.SVG
-	// Hint, when set, is shown over the destination's icon as the key that
-	// opens it.
-	Hint []KeyPart
+	Hint           []KeyPart
 }
 
-// Rail widths, in DIPs.
 const (
 	RailCollapsed float32 = 96
 	RailExpanded  float32 = 236
 )
 
-// railInset is the space either side of an expanded destination: the
-// collapsed indicator's left edge, which the expanded pill grows from.
-// railIconInset puts the icon on the collapsed icon's centre line.
 const (
 	railInset     float32 = 20
 	railIconInset float32 = 16
 )
 
-// railSpring moves the rail's width: critically damped, and slower than the
-// default spatial spring so the labels have frames to fade in and out.
+const (
+	navRowHeight             = 64
+	collapsedIndicatorHeight = 32
+	expandedIndicatorHeight  = 56
+)
+
 var railSpring = Spring{260, 1}
 
-// railFadeGain sets how much of the travel the labels are hidden for: they
-// are opaque once the rail is 1/railFadeGain of the way from the midpoint.
 const railFadeGain = 3
 
-// RailSpec describes a navigation rail.
 type RailSpec struct {
 	Items    []NavItem
-	Footer   []NavItem // destinations pinned to the bottom
-	Selected string
-	Expanded bool
-	// TopInset keeps the rail clear of the window controls of a window with
-	// a hidden title bar, and lets the band they sit in drag the window.
+	Footer   []NavItem
+	Selected ui.Reader[string]
+	Expanded ui.Reader[bool]
 	TopInset float32
+	OnSelect func(id string)
+	OnToggle func()
 }
 
-// RailEvent is what the user did to a rail this frame.
-type RailEvent struct {
-	Item   string // the destination chosen, or ""
-	Toggle bool   // the menu button was pressed
-}
-
-// Rail builds a navigation rail, collapsed to icons over labels or expanded to
-// icons beside labels. Its width follows a spring when it changes, and the
-// pill behind each icon grows with it.
-func Rail(c *ui.Context, spec RailSpec) RailEvent {
-	var event RailEvent
-	sc := Of(c).Scheme
-	rail := ui.Column(c.Key("m3-rail"))
-	// One progress drives the width and the layout, so they stay in step:
-	// labels fade between two fixed layouts while the toggle glyph rotates
-	// through its change and the selected pill grows with the rail.
-	// The spring does not overshoot: a rail that rings past its width
-	// re-lays out the whole page on every frame of the wobble.
-	p := Animate(rail, "expand", pick(spec.Expanded, float32(1), 0), railSpring)
-	p = min(max(p, 0), 1)
-	railWidth := RailCollapsed + (RailExpanded-RailCollapsed)*p
-	expanded := p > 0.5
-	fade := min(abs32(2*p-1)*railFadeGain, 1)
-	rail.Width(railWidth).Shrink(0).FillHeight().ClipX().PaddingY(12).Gap(4).
-		Background(sc.SurfaceContainerLow)
-	rail.AlignItems(ui.Start).Children(func() {
+func Rail(spec RailSpec) ui.Element {
+	sc := palette()
+	rail := ui.Column().Key("m3-rail")
+	p := Animate(func() float32 { return pick(spec.Expanded.Get(), float32(1), 0) }, railSpring)
+	progress := func() float32 { return min(max(p.Get(), 0), 1) }
+	width := func() float32 { return RailCollapsed + (RailExpanded-RailCollapsed)*progress() }
+	expanded := func() bool { return progress() > 0.5 }
+	fade := func() float32 { return min(abs32(2*progress()-1)*railFadeGain, 1) }
+	rail.Style(s.Width(width), s.Shrink(0), s.Height(s.Fill), s.Overflow(s.ClipX), s.PaddingY(12), s.Gap(4), s.Background(func() s.Color { return sc().SurfaceContainerLow }), s.Align(s.Start))
+	rail.Children(func() {
 		if spec.TopInset > 0 {
-			ui.Box(c).Height(spec.TopInset).FillWidth().Shrink(0).DragWindow()
+			ui.Box().Style(s.Height(spec.TopInset), s.Width(s.Fill), s.NoShrink(true)).DragWindow()
 		}
-		menu := railMenu(c, p, expanded)
-		// The button sits on the collapsed icon's centre line at every width:
-		// centring it in the rail would slide it while the rail grows.
-		// Its pointer target is MinTarget wide and its shape is
-		// narrower, so it reaches past the shape without moving it.
+		menu := railMenu(progress, expanded, sc)
 		reachBy := slop(32)
-		menu.Margin(-reachBy, -reachBy, -reachBy, RailCollapsed/2-MinTarget/2)
-		if menu.Clicked() {
-			event.Toggle = true
-		}
-		ui.Box(c).Height(16)
+		menu.Style(s.Margin(-reachBy, -reachBy, -reachBy, RailCollapsed/2-MinTarget/2))
+		menu.OnClick(func() {
+			if spec.OnToggle != nil {
+				spec.OnToggle()
+			}
+		})
+		ui.Box().Style(s.Height(16))
 		for _, item := range spec.Items {
-			if navItem(c, item, item.ID == spec.Selected, expanded, fade, railWidth) {
-				event.Item = item.ID
-			}
+			navItem(item, spec, progress, expanded, fade, width, sc)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		for _, item := range spec.Footer {
-			if navItem(c, item, item.ID == spec.Selected, expanded, fade, railWidth) {
-				event.Item = item.ID
-			}
+			navItem(item, spec, progress, expanded, fade, width, sc)
 		}
 	})
-	return event
+	return rail
 }
 
-// railMenu rotates the old and new glyphs through the transition, without
-// changing the button's hit target or moving it off the collapsed icon's
-// centre line.
-func railMenu(c *ui.Context, open float32, expanded bool) ui.Element {
-	sc := Of(c).Scheme
-	label := pick(expanded, "Collapse navigation", "Expand navigation")
-	b := ui.ButtonBase(c.Key("rail-menu"))
-	b.Size(MinTarget, MinTarget).Center().Cursor(ui.CursorPointer).Label(label).Tooltip(label).Transition(Fade(EffectsFast))
+func railMenu(open func() float32, expanded func() bool, sc pal) ui.Element {
+	label := func() string { return pick(expanded(), "Collapse navigation", "Expand navigation") }
+	b := ui.ButtonBase().Key("rail-menu").Group()
+	b.Style(s.Width(MinTarget), s.Height(MinTarget), s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorPointer), Fade(EffectsFast)).Label(label).Tooltip(label)
 	b.Children(func() {
-		fill := StateFill(ui.Transparent, sc.OnSurfaceVariant, b.Hovered(), b.Pressed(), b.FocusVisible())
-		shape := ui.Box(c).Size(32, 32).Radius(16).Background(fill).Center()
-		focusRing(c, b, shape, 16)
+		shape := ui.Box().Style(s.Width(32), s.Height(32), s.Radius(16), s.Align(s.Center), s.Justify(s.Center), stateFill(b, sc, func(sc *Scheme) (s.Color, s.Color) { return s.Transparent, sc.OnSurfaceVariant }, yes), Fade(EffectsFast))
+		focusRing(b, shape, fixed(16), sc)
 		shape.Children(func() {
-			icons := ui.Box(c).Size(24, 24).Center()
+			icons := ui.Box().Style(s.Width(24), s.Height(24), s.Align(s.Center), s.Justify(s.Center))
 			icons.Children(func() {
-				ui.Icon(c, IconMenu).Absolute().Top(0).Left(0).Size(24, 24).
-					Rotate(180 * open).Opacity(1 - open)
-				ui.Icon(c, IconMenuOpen).Absolute().Top(0).Left(0).Size(24, 24).
-					Rotate(180 * (open - 1)).Opacity(open)
+				ui.Icon(IconMenu).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(24), s.Height(24),
+					s.Opacity(func() float32 { return 1 - open() }), s.Rotate(func() float32 { return 180 * open() }))
+				ui.Icon(IconMenuOpen).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(24), s.Height(24),
+					s.Opacity(open), s.Rotate(func() float32 { return 180 * (open() - 1) }))
 			})
 		})
 	})
 	return b
 }
 
-// navItem is one destination. Its icon and pill keep their identities as the
-// rail changes width: the pill is the collapsed indicator at one end and the
-// expanded row at the other. The label switches between its stacked and
-// inline positions while faded out, rather than travelling between them.
-func navItem(c *ui.Context, item NavItem, selected, expanded bool, fade, railWidth float32) bool {
-	sc := Of(c).Scheme
-	open := min(max((railWidth-RailCollapsed)/(RailExpanded-RailCollapsed), 0), 1)
-	b := ui.ButtonBase(c.Key("nav-" + item.ID))
-	icon := item.Icon
-	if selected && item.Selected != nil {
-		icon = item.Selected
-	}
-	iconColor, labelColor := sc.OnSurfaceVariant, sc.OnSurfaceVariant
-	if selected {
-		iconColor, labelColor = sc.OnSecondaryContainer, sc.OnSecondaryContainer
-	}
-
-	// Keep each destination's row anchored while the icon shifts down inside
-	// the taller expanded pill; shrinking the rows would pull later icons up.
-	b.Column().Width(railWidth).Height(64).Justify(ui.Start).AlignItems(ui.Start).Cursor(ui.CursorPointer).Label(item.Label)
-	b.Children(func() {
-		pill := ui.Row(c).Radius(Full).AlignItems(ui.Center)
-		target := float32(0)
-		if selected {
-			target = 1
-		}
-		sel := min(max(Animate(pill, "sel", target, SpatialDefault), 0), 1)
-		// In the expanded rail, the selected indicator grows down from its
-		// anchor to give the icon and label more vertical padding.
-		height := 32 + 24*open
-		marginTop := 22 + 6*open - height/2
-		fill := ui.Transparent
-		if selected {
-			fill = sc.SecondaryContainer.Alpha(sel)
-		}
-		pill.Width(railWidth - 2*railInset)
-		pill.Height(height).Margin(marginTop, railInset, 0, railInset).Shrink(0).ClipX().
-			Background(StateFill(fill, sc.OnSurface, b.Hovered() && !selected, b.Pressed(), b.FocusVisible()))
-		focusRing(c, b, pill, Full)
-		pill.PaddingX(railIconInset).Gap(8)
-		pill.Children(func() {
-			ui.Icon(c, icon).FontSize(24).TextColor(iconColor).Shrink(0)
-		})
-		expandedLabelLeft := railInset + railIconInset + 24 + 8
-		if expanded {
-			label := ui.Box(c.Key("nav-label-" + item.ID)).Absolute().Top(18).Left(expandedLabelLeft).
-				Width(railWidth - expandedLabelLeft).Height(LabelLarge.Line).Opacity(fade)
-			label.Children(func() {
-				LabelLarge.Style(ui.Text(c, item.Label), false).TextColor(labelColor).SingleLine()
-			})
-		} else {
-			label := ui.Box(c.Key("nav-label-" + item.ID)).Absolute().Top(42).Left(0).
-				Width(RailCollapsed).Height(LabelMedium.Line).Opacity(fade)
-			label.Children(func() {
-				LabelMedium.Style(ui.Text(c, item.Label), selected).TextColor(labelColor).
-					TextAlign(ui.Center).SingleLine()
-			})
-		}
-		if len(item.Hint) > 0 {
-			at := ui.Box(c).Absolute().PassThrough()
-			if expanded {
-				at.Top(18).Right(railInset + 14)
-			} else {
-				at.Top(20).Left(RailCollapsed/2 + 6)
-			}
-			at.Children(func() { KeyBadge(c, item.Hint...) })
+func navItem(item NavItem, spec RailSpec, progress func() float32, expanded func() bool, fade, railWidth func() float32, sc pal) {
+	selected := func() bool { return spec.Selected.Get() == item.ID }
+	b := ui.ButtonBase().Key(item.ID).Group()
+	b.OnClick(func() {
+		if spec.OnSelect != nil {
+			spec.OnSelect(item.ID)
 		}
 	})
-	return b.Clicked()
+	b.Style(s.Direction(s.Vertical), s.Width(railWidth), s.Height(navRowHeight), s.Justify(s.Start), s.Align(s.Start), s.Cursor(s.CursorPointer)).Label(item.Label)
+	b.Children(func() {
+		selAnim := Animate(func() float32 { return pick(selected(), float32(1), 0) }, SpatialDefault)
+		height := func() float32 {
+			return collapsedIndicatorHeight + (expandedIndicatorHeight-collapsedIndicatorHeight)*progress()
+		}
+		pill := ui.Row().Style(s.Radius(Full), s.Align(s.Center),
+			s.Width(func() float32 { return railWidth() - 2*railInset }),
+			s.Height(height),
+			s.Margin(func() s.Edges {
+				return s.Pad(22+6*progress()-height()/2, railInset, 0, railInset)
+			}),
+			s.Shrink(0), s.Overflow(s.ClipX), s.PaddingX(railIconInset), s.Gap(8),
+			s.Dynamic(func() s.Attr {
+				c := sc()
+				sel := selected()
+				fill := s.Transparent
+				if sel {
+					fill = c.SecondaryContainer.Alpha(min(max(selAnim.Get(), 0), 1))
+				}
+				hover := StateFill(s.Transparent, c.OnSurface, true, false, false)
+				press := StateFill(s.Transparent, c.OnSurface, false, true, false)
+				if sel {
+					press = StateFill(c.SecondaryContainer, c.OnSurface, false, true, false)
+				}
+				focus := StateFill(fill, c.OnSurface, false, false, true)
+				var onHover, focusHover s.Attr
+				if !sel {
+					onHover, focusHover = s.GroupHover(s.Background(hover)), s.GroupHover(s.Background(focus))
+				}
+				return s.Of(s.Background(fill), onHover, s.GroupPressed(s.Background(press)),
+					s.When(b.FocusVisible, s.Of(s.Background(focus), focusHover, s.GroupPressed(s.Background(press)))))
+			}),
+			Fade(EffectsFast))
+		focusRing(b, pill, fixed(Full), sc)
+		pill.Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if selected() && item.Selected != nil {
+					return item.Selected
+				}
+				return item.Icon
+			}).Style(s.FontSize(24), s.TextColor(func() s.Color { return pick(selected(), sc().OnSecondaryContainer, sc().OnSurfaceVariant) }), s.NoShrink(true))
+		})
+		labelColor := s.TextColor(func() s.Color { return pick(selected(), sc().OnSecondaryContainer, sc().OnSurfaceVariant) })
+		expandedLabelLeft := railInset + railIconInset + 24 + 8
+		ui.Show(expanded, func() {
+			label := ui.Box().Key(item.Label).Style(s.Position(s.Absolute), s.Top(18), s.Left(expandedLabelLeft),
+				s.Width(func() float32 { return railWidth() - expandedLabelLeft }), s.Height(LabelLarge.Line), s.Opacity(fade))
+			label.Children(func() {
+				LabelLarge.Style(ui.Text(item.Label), false).Style(labelColor, s.SingleLine(true))
+			})
+		}, func() {
+			label := ui.Box().Key(item.Label).Style(s.Position(s.Absolute), s.Top(42), s.Left(0), s.Width(RailCollapsed), s.Height(LabelMedium.Line), s.Opacity(fade))
+			label.Children(func() {
+				LabelMedium.Style(ui.Text(item.Label), false).Style(labelColor, s.TextAlign(s.Center), s.SingleLine(true),
+					s.FontWeight(func() s.Weight { return s.Weight(pick(selected(), LabelMedium.Emphasis, LabelMedium.Weight)) }))
+			})
+		})
+		if len(item.Hint) > 0 {
+			ui.Show(expanded, func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Top(18), s.Right(railInset+14)).PassThrough(true).Children(func() { KeyBadge(item.Hint...) })
+			}, func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Top(20), s.Left(RailCollapsed/2+6)).PassThrough(true).Children(func() { KeyBadge(item.Hint...) })
+			})
+		}
+	})
 }
 
 func abs32(x float32) float32 {

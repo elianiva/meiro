@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"log"
+	"math"
+	"slices"
 	"strconv"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/keymap"
@@ -13,10 +16,8 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-// playerArt is the size, in pixels, the player asks artwork for.
 const playerArt = 160
 
-// panelTab is a tab of the full-screen player's side panel.
 type panelTab uint8
 
 const (
@@ -25,62 +26,57 @@ const (
 	tabRelated
 )
 
-// panelTabs are the side panel's tabs, in the order they show.
 var panelTabs = [...]struct {
 	tab   panelTab
 	label string
 }{{tabQueue, "Up next"}, {tabLyrics, "Lyrics"}, {tabRelated, "Related"}}
 
-// nowPlayingState is the full-screen player, and what its side panel shows.
 type nowPlayingState struct {
-	open bool
-	// closing is set while the player sinks away, before open is cleared.
-	closing bool
-	// navigateTo is a metadata destination waiting for the close animation.
-	navigateTo *youtube.BylinePart
-	tab        panelTab
-	// playerShown says the player has been built, so its rise starts on its
-	// first frame only.
-	playerShown bool
-	// queueOnly shows the side panel alone, in a window too narrow for both.
-	queueOnly            bool
-	queueList            ui.ListState
-	queueSelection       ui.Selection[string]
+	// open, closing, queueOnly, tab, miniOpen, volumePopup and speedMenu are
+	// the panel's state: signals that the main thread writes, which what
+	// shows the panel follows.
+	open          *ui.Signal[bool]
+	closing       *ui.Signal[bool]
+	navigateTo    youtube.BylinePart
+	navigateToSet bool
+	tab           *ui.Signal[panelTab]
+	playerShown   bool
+	queueOnly     *ui.Signal[bool]
+	// queueList is the queue's list while it shows, nil otherwise.
+	queueList            *ui.ListElement[queueRef, string]
+	queueSelection       *ui.Set[string]
 	queueSelectionAnchor int
 	queueSelectionCursor int
-	// queueFollow is the track the queue's list last scrolled to.
-	queueFollow  string
-	volumeHeld   bool
-	volumePopup  bool
+	// queueCursorRev counts the moves of queueSelectionCursor, for a row to
+	// follow it.
+	queueCursorRev *ui.Signal[int]
+	// queueFollow is the song the queue list last scrolled to, "" to scroll
+	// to the one playing again.
+	queueFollow *ui.Signal[string]
+	// queueDrops counts the drops of dragged rows, which make the rows anew.
+	queueDrops   *ui.Signal[int]
+	queueViews   map[queueCallKey]queueRowView
+	cover        coverState
+	volumePopup  *ui.Signal[bool]
 	lyrics       lyricsState
-	lyricsScroll ui.ScrollState
+	lyricsScroll *ui.ScrollState
 	details      detailsState
 	related      relatedState
-	relatedList  ui.ListState
-	// miniOpen is whether the tray's mini player shows. Its side panel then
-	// loads what its tab shows, as the full-screen player's does.
-	miniOpen bool
-	// speedMenu is the key of the overflow button whose speed menu is open,
-	// or empty, and speedChoices says that menu shows the speeds rather than
-	// the row that leads to them.
-	speedMenu    string
-	speedChoices bool
+	// lift is how far the panel is below its place: it rises as it opens
+	// and sinks as it closes.
+	lift      *ui.Animated
+	miniOpen  *ui.Signal[bool]
+	speedMenu *ui.Signal[string]
 }
 
-// relatedState is the related songs of the track playing.
 type relatedState struct {
 	load    task
 	videoID string
 	items   []youtube.MusicItem
-	// tracks are the items that play, which become the queue when one of
-	// them is chosen; the playlists, albums, artists and shows among the
-	// items open a page instead.
-	tracks []youtube.MusicItem
-	err    string
+	tracks  []youtube.MusicItem
+	err     string
 }
 
-// detailsState is the Details tab of the podcast episode playing, which it
-// shows in the place of lyrics.
 type detailsState struct {
 	load    task
 	videoID string
@@ -88,34 +84,30 @@ type detailsState struct {
 	err     string
 }
 
-// openPlayer opens the full-screen player on a tab.
 func (a *app) openPlayer(tab panelTab, queueOnly bool) {
-	a.nowPlaying.navigateTo = nil
-	a.nowPlaying.open, a.nowPlaying.closing = true, false
-	a.nowPlaying.tab, a.nowPlaying.queueOnly = tab, queueOnly
+	a.nowPlaying.navigateToSet = false
+	a.nowPlaying.open.Set(true)
+	a.nowPlaying.closing.Set(false)
+	a.nowPlaying.tab.Set(tab)
+	a.nowPlaying.queueOnly.Set(queueOnly)
 	a.loadPanel()
 }
 
-// setMiniShown records that the mini player opened or closed, and loads its
-// panel when it opens.
 func (a *app) setMiniShown(open bool) {
-	a.nowPlaying.miniOpen = open
+	a.nowPlaying.miniOpen.Set(open)
 	a.loadPanel()
 }
 
-// loadPanel starts the load behind the tab of the side panel that is showing.
-// Opening the panel, choosing a tab and starting a track call it; building the
-// view never does.
 func (a *app) loadPanel() {
-	if a.notch.expanded {
+	if a.notch.expanded.Peek() {
 		a.loadLyrics()
 	}
-	if !a.nowPlaying.open && !a.nowPlaying.miniOpen {
+	if !a.nowPlaying.open.Peek() && !a.nowPlaying.miniOpen.Peek() {
 		return
 	}
-	switch a.nowPlaying.tab {
+	switch a.nowPlaying.tab.Peek() {
 	case tabLyrics:
-		if a.current.IsEpisode() {
+		if a.current.Peek().IsEpisode() {
 			a.loadDetails()
 		} else {
 			a.loadLyrics()
@@ -126,25 +118,24 @@ func (a *app) loadPanel() {
 	}
 }
 
-// panelTimeout bounds the load of a side panel tab.
 const panelTimeout = time.Minute
 
-// loadRelated fetches related songs for the track playing, once per track.
 func (a *app) loadRelated() {
 	r := &a.nowPlaying.related
-	id := a.current.VideoID
+	id := a.current.Peek().VideoID
 	if id == "" || r.videoID == id {
 		return
 	}
 	r.videoID, r.items, r.tracks, r.err = id, nil, nil, ""
 	client := a.client()
 	unavailable, none := "Related songs aren't available.", "No related songs for this track."
-	if a.current.IsEpisode() {
+	if a.current.Peek().IsEpisode() {
 		unavailable, none = "Related episodes aren't available.", "Nothing related to this episode."
 	}
 	startTask(a, &r.load, panelTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
 		return client.GetRelated(ctx, id)
 	}, func(result *youtube.BrowseResult, err error) {
+		defer a.touch(a.t.lyrics)
 		switch {
 		case err != nil:
 			r.err = unavailable
@@ -159,12 +150,12 @@ func (a *app) loadRelated() {
 			}
 		}
 	})
+	a.touch(a.t.lyrics)
 }
 
-// loadDetails fetches the details of the episode playing, once per episode.
 func (a *app) loadDetails() {
 	d := &a.nowPlaying.details
-	id := a.current.VideoID
+	id := a.current.Peek().VideoID
 	if id == "" || d.videoID == id {
 		return
 	}
@@ -173,487 +164,759 @@ func (a *app) loadDetails() {
 	startTask(a, &d.load, panelTimeout, func(ctx context.Context) (*youtube.EpisodeDetails, error) {
 		return client.GetEpisodeDetails(ctx, id)
 	}, func(details *youtube.EpisodeDetails, err error) {
+		defer a.touch(a.t.lyrics)
 		if err != nil {
 			log.Printf("details: video_id=%s: %v", id, err)
-			// Not remembered, so opening the tab or the next episode tries again.
 			d.err, d.videoID = "Couldn't load the details. Try again in a moment.", ""
 			return
 		}
 		d.details = details
 	})
+	a.touch(a.t.lyrics)
 }
 
-// riseDistance is how far below its place the player starts, and ends.
 const riseDistance = 80
 
-// nowPlayingView is the full-screen player: the artwork large, the controls,
-// and beside them the queue or the lyrics. It rises over the sheet, and sinks
-// away when it closes.
-func (a *app) nowPlayingView(c *ui.Context) {
-	m3.Provide(c, a.resolveTheme(c))
-	sc := m3.Of(c).Scheme
-	w, h := c.Size()
-	wide := w > 1040 && (h >= 700 || w > 1320)
-	panel := ui.Column(c.Key("now-playing")).Absolute().Left(0).Right(0).
-		Background(sc.Surface).Radius(m3.ExtraLarge).Clip()
-	// The player is pinned to the sheet's edges, so it rises and sinks by
-	// moving its Top and its Bottom, through m3.Rise.
-	away := float32(0)
-	if a.nowPlaying.closing {
-		away = riseDistance
+// panelLayout is how the now playing panel lays itself out, in the steps
+// that remake it.
+type panelLayout struct {
+	wide, short bool
+	portrait    bool
+	queueOnly   bool
+}
+
+func (a *app) nowPlayingView() {
+	c := ui.Current()
+	sc := m3.Live()
+	np := &a.nowPlaying
+	size := c.Size()
+	target := float32(0)
+	if np.closing.Peek() {
+		target = riseDistance
 	}
-	lift := m3.Rise(panel, "rise", riseDistance, away, !a.nowPlaying.playerShown, m3.SpatialDefault)
-	panel.Top(lift).Bottom(-lift).Opacity(1 - min(max(lift/riseDistance, 0), 1))
-	a.nowPlaying.playerShown = true
-	// The sheet has already built the page beneath the closing player; drop
-	// the player when its slide reaches the end.
-	if a.nowPlaying.closing && lift >= riseDistance-0.5 {
-		a.nowPlaying.open, a.nowPlaying.closing = false, false
-		if part := a.nowPlaying.navigateTo; part != nil {
-			a.nowPlaying.navigateTo = nil
-			a.openTarget(part.Target(), detail{title: part.Text})
+	// The animated value belongs to the region that made it, so each run
+	// makes its own, from where the last one was.
+	// It rises only when the player was not shown yet.
+	from := float32(riseDistance)
+	switch {
+	case np.playerShown && np.lift != nil:
+		from = np.lift.Peek()
+	case np.playerShown:
+		from = target
+	}
+	np.lift = m3.Rise(from, target, true, m3.SpatialDefault)
+	np.playerShown = true
+	lift := np.lift
+	if np.closing.Peek() {
+		ui.Watch(func() bool { return lift.Get() >= riseDistance-0.5 }, func(done, _ bool) {
+			if !done || !np.closing.Peek() {
+				return
+			}
+			np.open.Set(false)
+			np.closing.Set(false)
+			if np.navigateToSet {
+				part := np.navigateTo
+				np.navigateToSet = false
+				a.openTarget(part.Target(), detail{title: part.Text})
+			}
+			a.sync()
+		})
+	}
+	ui.Column().Key("now-playing").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Background(sc.Surface), s.Radius(m3.ExtraLarge), s.Overflow(s.Clip),
+		ui.LivePose(ui.AnimatedPose{Y: lift}),
+		ui.LiveOpacity(func() float32 { return 1 - min(max(lift.Get()/riseDistance, 0), 1) })).Children(func() {
+		layout := func() panelLayout {
+			sz := size.Get()
+			portrait := sz.Height > sz.Width*1.2 && sz.Height >= 900
+			wide := !portrait && sz.Width > 1040 && (sz.Height >= 700 || sz.Width > 1320)
+			return panelLayout{wide: wide, short: sz.Height < 700, portrait: portrait, queueOnly: np.queueOnly.Get()}
 		}
+		region(a, "the player header", func() panelLayout {
+			l := layout()
+			return panelLayout{wide: l.wide, portrait: l.portrait, queueOnly: l.queueOnly}
+		}, func(l panelLayout) {
+			ui.Row().Style(s.Height(76), s.Padding(0, pageGutter-8, 0, pageGutter-8), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				a.hinted(func() {
+					m3.IconButton(m3.IconButtonSpec{Icon: m3.IconExpandMore, Label: "Close the player", Key: "np-close", OnClick: a.on(func() { np.closing.Set(true) })})
+				}, keymap.ClosePlayer)
+				m3.EmphasizedText(m3.TitleMedium, "Now playing").Style(s.TextColor(sc.OnSurfaceVariant), s.Grow(1))
+				if !l.wide && !l.portrait {
+					m3.IconButton(m3.IconButtonSpec{
+						Icon: m3.IconQueue, Label: "Up next", Toggle: true, Selected: l.queueOnly, Kind: m3.TonalIcon, Key: "np-queue",
+						OnClick: a.on(func() { np.queueOnly.Set(!np.queueOnly.Peek()) }),
+					})
+				}
+			})
+		})
+		region(a, "the player body", func() bool { return layout().portrait }, func(portrait bool) {
+			if portrait {
+				a.nowPlayingPortrait()
+				return
+			}
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(32), s.Align(s.Stretch), s.Padding(0, pageGutter, pageGutter)).Children(func() {
+				type mainKey struct {
+					show, short bool
+					art         float32
+				}
+				region(a, "the player main", func() mainKey {
+					l := layout()
+					if !l.wide && l.queueOnly {
+						return mainKey{}
+					}
+					h := size.Get().Height
+					art := min(max(h-420, 300), 440)
+					if l.short {
+						art = min(max(h-200, 160), 320)
+					}
+					return mainKey{true, l.short, art}
+				}, func(k mainKey) {
+					if k.show {
+						a.nowPlayingMain(k.short, k.art)
+					}
+				})
+				type sideKey struct{ show, wide bool }
+				region(a, "the player side", func() sideKey {
+					l := layout()
+					return sideKey{l.wide || l.queueOnly, l.wide}
+				}, func(k sideKey) {
+					if k.show {
+						a.sidePanel(k.wide, false)
+					}
+				})
+			})
+		})
+	})
+}
+
+func (a *app) nowPlayingControls() {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		a.trackLine(m3.HeadlineSmall, m3.TitleMedium, true).Style(s.Grow(1))
+		a.likeButton()
+		a.dislikeButton()
+	})
+	a.scrubber()
+	ui.Row().Style(s.Justify(s.Center)).Children(func() {
+		a.transport(72, 10)
+	})
+	ui.Row().Style(s.Justify(s.Center), s.Align(s.Center), s.Gap(8)).Children(func() {
+		a.volumeControl(200)
+		a.speedButton("np-speed")
+	})
+}
+
+// nowPlayingPortrait is the player of a tall window: the artwork and its
+// controls on top, the side panel across the width below.
+func (a *app) nowPlayingPortrait() {
+	size := ui.Current().Size()
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, pageGutter, pageGutter), s.Gap(24)).Children(func() {
+		region(a, "the portrait player main", func() float32 {
+			sz := size.Get()
+			half := (sz.Height - 76 - pageGutter) / 2
+			return min(max(half-280, 200), sz.Width-2*pageGutter, 640)
+		}, func(art float32) {
+			ui.Column().Style(s.Shrink(0), s.Align(s.Center), s.Gap(20)).Children(func() {
+				a.nowPlayingArtwork(640, art, m3.ExtraLargeInc+8)
+				ui.Column().Style(s.Width(max(art, 320)), s.Gap(14)).Children(a.nowPlayingControls)
+			})
+		})
+		a.sidePanel(false, false)
+	})
+}
+
+func (a *app) nowPlayingMain(short bool, art float32) {
+	controls := a.nowPlayingControls
+	if short {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(28)).Children(func() {
+			a.nowPlayingArtwork(512, art, m3.ExtraLarge)
+			ui.Column().Style(s.Grow(1), s.MinWidth(260), s.MaxWidth(420), s.Gap(10)).Children(controls)
+		})
 		return
 	}
-	panel.Children(func() {
-		ui.Row(c).Height(76).PaddingX(pageGutter - 8).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-			a.hinted(c, func() {
-				if m3.IconButton(c, m3.IconButtonSpec{Icon: m3.IconExpandMore, Label: "Close the player", Key: "np-close"}).Clicked() {
-					a.nowPlaying.closing = true
-				}
-			}, keymap.ClosePlayer)
-			m3.EmphasizedText(c, m3.TitleMedium, "Now playing").TextColor(sc.OnSurfaceVariant).Grow(1)
-			if !wide {
-				if m3.IconButton(c, m3.IconButtonSpec{
-					Icon: m3.IconQueue, Label: "Up next", Toggle: true, Selected: a.nowPlaying.queueOnly, Kind: m3.TonalIcon, Key: "np-queue",
-				}).Clicked() {
-					a.nowPlaying.queueOnly = !a.nowPlaying.queueOnly
-				}
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(20)).Children(func() {
+		a.nowPlayingArtwork(640, art, m3.ExtraLargeInc+8)
+		ui.Column().Style(s.Width(art), s.Gap(14)).Children(controls)
+	})
+}
+
+// artworkKey is what decides the artwork of the player and its menu.
+type artworkKey struct {
+	key, thumb string
+	video      bool
+}
+
+func (a *app) nowPlayingArtwork(imageSize int, artSize, radius float32) {
+	region(a, "the player artwork", func() artworkKey {
+		return artworkKey{itemKey("now-playing-menu", a.current.Get()), a.current.Get().Thumbnail, a.current.Get().IsVideo()}
+	}, func(k artworkKey) {
+		var menuButton ui.Element
+		artwork := a.playerArtwork(&a.nowPlaying.cover, k.thumb, imageSize, artSize, radius, func() {
+			if k.video {
+				m3.VideoBadge(artSize)
 			}
+			menuButton = m3.IconButton(m3.IconButtonSpec{
+				Icon: m3.IconMore, Label: "More options for " + a.current.Peek().Title, Key: k.key + "-button",
+				Container: m3.Alpha(m3.Live().SurfaceContainerHighest, 0.85),
+				OnClick:   a.on(func() { a.menu.show(k.key, false, 0, 0) }),
+			}).Style(s.Attach(s.AnchorTopRight, s.AnchorTopRight), s.Top(8), s.Right(8))
 		})
-		ui.Row(c).Grow(1).MinHeight(0).Padding(0, pageGutter, pageGutter).Gap(32).AlignItems(ui.Stretch).Children(func() {
-			if wide || !a.nowPlaying.queueOnly {
-				a.nowPlayingMain(c, h)
-			}
-			if wide || a.nowPlaying.queueOnly {
-				a.sidePanel(c, wide, false)
-			}
+		m3.Elevation(artwork, 3)
+		ui.Show(a.menuOpen(k.key), func() {
+			a.songMenu(menuButton, k.key, a.current.Peek(), songOptions{})
 		})
 	})
 }
 
-// nowPlayingMain is the artwork, the name, the scrubber and the controls:
-// stacked in a tall window, side by side in a short one.
-func (a *app) nowPlayingMain(c *ui.Context, windowHeight float32) {
-	controls := func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.trackLine(c, m3.HeadlineSmall, m3.TitleMedium, true).Grow(1)
-			a.likeButton(c)
-			a.dislikeButton(c)
-		})
-		a.scrubber(c)
-		ui.Row(c).Justify(ui.Center).Children(func() {
-			a.transport(c, 72, 10)
-		})
-		ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
-			a.volumeControl(c, 200)
-			a.speedButton(c, "np-speed")
-		})
-	}
-	if windowHeight < 700 {
-		art := min(max(windowHeight-200, 160), 320)
-		ui.Row(c).Grow(1).MinWidth(0).Center().Gap(28).Children(func() {
-			a.nowPlayingArtwork(c, 512, art, m3.ExtraLarge)
-			ui.Column(c).Grow(1).MinWidth(260).MaxWidth(420).Gap(10).Children(controls)
-		})
-		return
-	}
-	art := min(max(windowHeight-420, 300), 440)
-	ui.Column(c).Grow(1).MinWidth(0).Center().Gap(20).Children(func() {
-		a.nowPlayingArtwork(c, 640, art, m3.ExtraLargeInc+8)
-		ui.Column(c).Width(art).Gap(14).Children(controls)
-	})
-}
+func panelSurface(sc m3.Roles) m3.Source { return m3.Alpha(sc.SurfaceContainerLow, 0.9) }
 
-// nowPlayingArtwork shows the cover with its video badge and track menu.
-func (a *app) nowPlayingArtwork(c *ui.Context, imageSize int, artSize, radius float32) {
-	key := itemKey("now-playing-menu", a.current)
-	var menuButton ui.Element
-	artwork := a.art(c, a.current.Thumbnail, imageSize, artSize, radius, func() {
-		if a.current.IsVideo() {
-			m3.VideoBadge(c, artSize)
-		}
-		menuButton = m3.IconButton(c, m3.IconButtonSpec{
-			Icon: m3.IconMore, Label: "More options for " + a.current.Title, Key: key + "-button",
-			// On a picture the dots need a ground of their own.
-			Container: m3.Of(c).Scheme.SurfaceContainerHighest.Alpha(0.85),
-			// Off the corner by the margin a card keeps around its own: on the
-			// artwork itself a flush button reads as touching the edge.
-		}).Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(8).Right(8)
-	})
-	m3.Elevation(c, artwork, 3)
-	if menuButton.Clicked() {
-		a.menu.show(key, false, 0, 0)
-	}
-	if a.menu.owns(key) {
-		a.songMenu(c, menuButton, key, a.current, songOptions{})
-	}
-}
-
-// panelSurface is the tone of the card the queue, lyrics and related songs
-// sit on. The lyrics dissolve into it where the card ends.
-func panelSurface(sc m3.Scheme) ui.Color { return sc.SurfaceContainerLow.Alpha(0.9) }
-
-// sidePanel holds the queue, lyrics and related songs under tabs, on a tonal card.
-func (a *app) sidePanel(c *ui.Context, wide, compactQueue bool) {
-	sc := m3.Of(c).Scheme
-	card := ui.Column(c.Key("np-side")).Radius(m3.ExtraLarge).Background(panelSurface(sc)).Clip().
-		Gap(4)
+func (a *app) sidePanel(wide, compactQueue bool) {
+	sc := m3.Live()
+	card := ui.Column().Key("np-side").Style(s.Radius(m3.ExtraLarge), s.Background(panelSurface(sc)), s.Overflow(s.Clip), s.Gap(4))
 	if compactQueue {
-		card.Padding(4, 0, 0)
+		card.Style(s.Padding(4, 0, 0))
 	} else {
-		card.Padding(8, 0, 0)
+		card.Style(s.Padding(8, 0, 0))
 	}
 	if wide {
-		card.Width(480).Shrink(0)
+		card.Style(s.Width(480), s.Shrink(0))
 	} else {
-		card.Grow(1).MinWidth(0).MinHeight(0)
+		card.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	}
+	type contentKey struct {
+		tab     panelTab
+		episode bool
 	}
 	card.Children(func() {
-		a.nowPlayingTabs(c, compactQueue)
-		switch a.nowPlaying.tab {
-		case tabLyrics:
-			if a.current.IsEpisode() {
-				a.detailsView(c)
-			} else {
-				a.lyricsView(c)
+		a.nowPlayingTabs(compactQueue)
+		region(a, "the player tab", func() contentKey {
+			return contentKey{a.nowPlaying.tab.Get(), a.current.Get().IsEpisode()}
+		}, func(k contentKey) {
+			switch k.tab {
+			case tabLyrics:
+				if k.episode {
+					a.detailsView()
+				} else {
+					a.lyricsView()
+				}
+			case tabRelated:
+				a.relatedView()
+			case tabQueue:
+				a.queueView(compactQueue)
 			}
-		case tabRelated:
-			a.relatedView(c)
-		case tabQueue:
-			a.queueView(c, compactQueue)
-		}
+		})
 	})
-	a.lyricsSourceDialog(c)
+	a.lyricsSourceDialog()
 }
 
-func (a *app) nowPlayingTabs(c *ui.Context, compact bool) {
-	sc := m3.Of(c).Scheme
-	selectedTab := int(a.nowPlaying.tab)
-	group := ui.TabsBase(c.Key("np-tabs"), &selectedTab, len(panelTabs))
-	tabs := group.List
+func (a *app) nowPlayingTabs(compact bool) {
+	sc := m3.Live()
+	np := &a.nowPlaying
+	selected := ui.NewSignal(int(np.tab.Peek()))
+	ui.Watch(np.tab.Get, func(tab, _ panelTab) { selected.Set(int(tab)) })
+	ui.Watch(selected.Get, func(v, _ int) {
+		if tab := panelTabs[v].tab; tab != np.tab.Peek() {
+			np.tab.Set(tab)
+			a.loadPanel()
+			a.sync()
+		}
+	})
+	episode := derive(func() bool { return a.current.Get().IsEpisode() })
+	group := ui.TabsBase(selected)
+	tabs := group.List.Key("np-tabs")
 	if compact {
-		tabs.Padding(4, 8, 0)
+		tabs.Style(s.Margin(4, 8, 0))
 	} else {
-		// The card keeps 8 above the tabs, so 4 here gives the row the same
-		// 12 the card's sides give it.
-		tabs.Padding(4, 12, 8)
+		tabs.Style(s.Margin(4, 12, 8))
 	}
-	tabs.Gap(4).Children(func() {
+	tabs.Style(s.Radius(m3.Full), s.Background(sc.SurfaceContainer), s.Overflow(s.Clip)).Children(func() {
 		for i, t := range panelTabs {
-			button := group.Tab(i)
-			selected := selectedTab == i
-			container, content := ui.Transparent, sc.OnSurfaceVariant
-			if selected {
-				container, content = sc.SecondaryContainer, sc.OnSecondaryContainer
+			isLyrics := t.tab == tabLyrics
+			label := derive(func() string {
+				if isLyrics && episode.Get() {
+					return "Details"
+				}
+				return t.label
+			})
+			colors := func() (container, content s.Color) {
+				if selected.Get() == i {
+					return sc.SecondaryContainer(), sc.OnSecondaryContainer()
+				}
+				return s.Transparent, sc.OnSurfaceVariant()
 			}
-			label := t.label
-			if t.tab == tabLyrics && a.current.IsEpisode() {
-				// An episode has its details where a song has its lyrics.
-				label = "Details"
-			}
-			button.Grow(1).Basis(0).MinWidth(0).Height(m3.MinTarget).Center().Radius(m3.Full).
-				Cursor(ui.CursorPointer).Label(label).Tooltip(label).Background(ui.Transparent)
+			button := group.Tab()
+			button.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(m3.MinTarget), s.Align(s.Center), s.Justify(s.Center), s.Radius(m3.Full),
+				s.Cursor(s.CursorPointer)).Label(label).Tooltip(label)
+			role := m3.LabelMedium
 			if compact {
-				button.Margin(-4, 0).Draw(func(p *ui.Painter, r ui.Rect) {
-					r.Y += (r.H - 40) / 2
-					r.H = 40
-					p.Fill(r, m3.StateFill(container, content, button.Hovered(), button.Pressed(), button.FocusVisible()), r.H/2)
-				})
-			} else {
-				button.Background(m3.StateFill(container, content, button.Hovered(), button.Pressed(), button.FocusVisible()))
+				role = m3.LabelSmall
 			}
-			button.Children(func() {
-				role := m3.LabelMedium
-				if compact {
-					role = m3.LabelSmall
-				}
-				text := m3.Text(c, role, label).SingleLine().TextAlign(ui.Center).TextColor(content)
-				if selected {
-					text.FontWeight(600)
-				}
+			text := func() {
+				role.Style(ui.Text(label), false).Style(s.SingleLine(true), s.TextAlign(s.Center), s.Dynamic(func() s.Attr {
+					_, content := colors()
+					if selected.Get() == i {
+						return s.Of(s.TextColor(content), s.FontWeight(s.Semibold))
+					}
+					return s.TextColor(content)
+				}))
+			}
+			if !compact {
+				button.Style(s.Background(s.Transparent), s.Dynamic(func() s.Attr {
+					container, content := colors()
+					return s.Of(s.Background(m3.StateFill(container, content, false, false, button.FocusVisible())),
+						s.Hover(s.Background(m3.StateFill(container, content, true, false, false))),
+						s.Pressed(s.Background(m3.StateFill(container, content, false, true, false))),
+						s.FocusVisible(s.Background(m3.StateFill(container, content, false, false, true))))
+				}))
+				button.Children(text)
+				continue
+			}
+			hovered, pressed := ui.NewSignal(false), ui.NewSignal(false)
+			button.OnHover(func(in bool) { hovered.Set(in) }).OnPress(func(down bool) { pressed.Set(down) })
+			button.Style(s.Margin(-4, 0), s.Background(s.Transparent)).Children(func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(40), s.Radius(20), s.Align(s.Center), s.Justify(s.Center), s.Background(func() s.Color {
+					container, content := colors()
+					return m3.StateFill(container, content, hovered.Get(), pressed.Get(), button.FocusVisible())
+				})).Children(text)
 			})
 		}
 	})
-	if tabs.Changed() {
-		a.nowPlaying.tab = panelTabs[selectedTab].tab
-		a.loadPanel()
-	}
 }
 
-// queueSourceLine names the list the queue plays from, on one line: "Playing
-// from" and the playlist in the same size, the playlist in bold. The label
-// roles are used because their emphasis weight is the bold one.
-func (a *app) queueSourceLine(c *ui.Context, compact bool) {
-	sc := m3.Of(c).Scheme
+func (a *app) queueSourceLine(compact bool) {
+	sc := m3.Live()
 	role := m3.LabelLarge
 	if compact {
 		role = m3.LabelMedium
 	}
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		m3.Text(c, role, "Playing from").Shrink(0).TextColor(sc.OnSurfaceVariant)
-		m3.EmphasizedText(c, role, a.queue.source).Grow(1).MinWidth(0).SingleLine()
+	source := a.queue.st.Select(func(d *queueData) string { return d.source })
+	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		m3.Text(role, "Playing from").Style(s.Shrink(0), s.TextColor(sc.OnSurfaceVariant))
+		role.Style(ui.Text(source), true).Style(s.TextColor(sc.OnSurface), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 	})
 }
 
-// queueRowKey is the list identity of a queue row, including repeated
-// occurrences of the same track. The divider has an identity of its own.
+// queueGlide is a quick glide that is most of the way in its first frames:
+// a row is dragged to its place in the queue as the others settle, and the
+// list works out where a drag drops from the rows' places, not from where
+// they show, so a row should not show far from its place for long.
+var queueGlide = ui.Animation{Duration: 120 * time.Millisecond, Ease: func(t float32) float32 {
+	if t >= 1 {
+		return 1
+	}
+	return 1 - float32(math.Pow(2, float64(-10*t)))
+}}
+
+// queueRef is what the queue list holds of a row: its key.
+type queueRef struct {
+	key string
+	// drops counts the drops of dragged rows, which make the rows anew.
+	drops int
+}
+
+// queueItem is a row of the queue list: its place and its key.
+type queueItem struct {
+	row int
+	key string
+}
+
+// queueCountKey tells two entries of a song queued twice apart.
+type queueCountKey struct {
+	videoID string
+	id      any
+}
+
+// queueItems are the rows of the queue with their keys, the same as
+// queueRowKey gives them, made in one pass.
+func (a *app) queueItems() []queueItem {
+	q := &a.queue
+	keys := make([]string, len(q.items()))
+	seen := make(map[queueCountKey]int, len(q.items()))
+	for i, item := range q.items() {
+		ck := queueCountKey{item.VideoID, item.ID}
+		keys[i] = itemKey("queue", item) + "#" + strconv.Itoa(seen[ck])
+		seen[ck]++
+	}
+	items := make([]queueItem, q.rows())
+	for row := range items {
+		if q.isDivider(row) {
+			items[row] = queueItem{row, "queue-recommendations"}
+			continue
+		}
+		index, _ := q.trackAt(row)
+		items[row] = queueItem{row, keys[index]}
+	}
+	return items
+}
+
 func queueRowKey(q *queue, row int) string {
 	if q.isDivider(row) {
 		return "queue-recommendations"
 	}
 	if index, ok := q.trackAt(row); ok {
-		return itemKey("queue", q.at(index)) + "#" + strconv.Itoa(index)
+		// A song queued twice is told apart by which time it comes, not by
+		// its place, so a row keeps its key as others around it move.
+		item := q.at(index)
+		same := 0
+		for _, before := range q.items()[:index] {
+			if before.VideoID == item.VideoID && before.ID == item.ID {
+				same++
+			}
+		}
+		return itemKey("queue", item) + "#" + strconv.Itoa(same)
 	}
 	return ""
 }
 
-// selectQueueRow applies a modifier-click to the queue's multi-selection.
 func (a *app) selectQueueRow(index int, mods ui.Modifiers) {
 	row := a.queue.rowOf(index)
 	key := queueRowKey(&a.queue, row)
+	sel := a.nowPlaying.queueSelection
 	if mods&ui.Shift != 0 {
 		anchor := a.nowPlaying.queueSelectionAnchor
 		if anchor < 0 || anchor >= a.queue.len() {
-			a.nowPlaying.queueSelection.Clear()
-			a.nowPlaying.queueSelection.Add(key)
+			sel.Replace(key)
 			a.nowPlaying.queueSelectionAnchor = index
 		} else {
-			a.nowPlaying.queueSelection.Clear()
+			keys := make([]string, 0, max(anchor, index)-min(anchor, index)+1)
 			for i := min(anchor, index); i <= max(anchor, index); i++ {
-				a.nowPlaying.queueSelection.Add(queueRowKey(&a.queue, a.queue.rowOf(i)))
+				keys = append(keys, queueRowKey(&a.queue, a.queue.rowOf(i)))
 			}
+			sel.Replace(keys...)
 		}
 	} else {
-		selection := &a.nowPlaying.queueSelection
-		if selection.Has(key) {
-			selection.Remove(key)
-		} else {
-			selection.Add(key)
-		}
+		sel.Toggle(key)
 		a.nowPlaying.queueSelectionAnchor = index
 	}
-	// ListState.Selected is a rendered row index, which can differ from the
-	// queue item index when generated tracks add the recommendations divider.
-	a.nowPlaying.queueSelectionCursor = row
+	a.nowPlaying.setCursor(row)
 }
 
-// queueView lists the tracks of the queue, with the current one picked out.
-func (a *app) queueView(c *ui.Context, compact bool) {
-	sc := m3.Of(c).Scheme
+func (a *app) queueView(compact bool) {
+	sc := m3.Live()
 	q := &a.queue
-	// One rhythm down the panel: the source, the switch and the count sit the
-	// same distance apart, measured to their text, and the list follows at
-	// the same distance. The switch's row is 28 tall around its 16 line in
-	// the mini player, so its text sits 6 lower there; the count's row holds
-	// the Clear queue button, whose 48 target draws 8 above and below the 32
-	// the row takes.
 	gap, top, pull, pad := float32(20), float32(8), float32(8), float32(16)
 	rowGap := float32(12)
 	if compact {
 		gap, top, pull, pad, rowGap = 8, 0, 8, 10, 8
 	}
-	ui.Column(c).Padding(top, 16, 0).Gap(gap).Children(func() {
-		if q.source != "" {
-			a.queueSourceLine(c, compact)
-		}
-		ui.Row(c).Gap(rowGap).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+	ui.Column().Style(s.Padding(top, 16, 0), s.Gap(gap)).Children(func() {
+		ui.Show(q.st.Select(func(d *queueData) bool { return d.source != "" }), func() { a.queueSourceLine(compact) })
+		ui.Row().Style(s.Gap(rowGap), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				if compact {
-					m3.EmphasizedText(c, m3.LabelMedium, "Auto-play")
+					m3.EmphasizedText(m3.LabelMedium, "Auto-play")
 				} else {
-					m3.EmphasizedText(c, m3.TitleMedium, "Auto-play")
-					m3.Text(c, m3.BodySmall, "Add similar music when this queue ends.").TextColor(sc.OnSurfaceVariant).SingleLine()
+					m3.EmphasizedText(m3.TitleMedium, "Auto-play")
+					m3.Text(m3.BodySmall, "Add similar music when this queue ends.").Style(s.TextColor(sc.OnSurfaceVariant), s.SingleLine(true))
 				}
 			})
-			on := a.settings.AutoPlay
+			on := ui.NewSignal(a.settings.AutoPlay)
+			ui.Watch(a.t.settings.Get, func(_, _ uint64) { on.Set(a.settings.AutoPlay) })
+			ui.Watch(on.Get, func(v, _ bool) {
+				if v != a.settings.AutoPlay {
+					a.setAutoPlay(v)
+					a.sync()
+				}
+			})
 			switchControl := m3.Switch
 			if compact {
-				switchControl = m3.CompactSwitch
+				switchControl = m3.MiniSwitch
 			}
-			if switchControl(c, &on, "Toggle auto-play").Changed() {
-				a.setAutoPlay(on)
-			}
+			switchControl(on, "Toggle auto-play")
 		})
-		if a.upNext.err != "" {
-			m3.Text(c, m3.BodySmall, "Recommendations aren't available right now.").TextColor(sc.Error).Shrink(0)
-		}
-		// The count's row: pulled up and padded by the target the Clear queue
-		// button draws around its layout.
-		ui.Row(c).Margin(-pull, 0).Padding(0, 0, pad).AlignItems(ui.Center).Children(func() {
-			m3.Text(c, m3.BodySmall, strconv.Itoa(q.remaining())+" up next").Grow(1).TextColor(sc.OnSurfaceVariant)
+		ui.Show(derive(func() bool { return a.upNext.err.Get() != "" }), func() {
+			m3.Text(m3.BodySmall, "Recommendations aren't available right now.").Style(s.TextColor(sc.Error), s.Shrink(0))
+		})
+		ui.Row().Style(s.Margin(-pull, 0), s.Align(s.Center), s.Padding(0, 0, pad)).Children(func() {
+			m3.BodySmall.Style(ui.Text(q.st.Select(func(d *queueData) string { return strconv.Itoa(d.remaining()) + " up next" })), false).
+				Style(s.Grow(1), s.TextColor(sc.OnSurfaceVariant))
 			clear := func() {
-				m3.Button(c, m3.ButtonSpec{Label: "Clear queue", Kind: m3.TextOnly, Size: m3.ExtraSmall32, Disabled: q.remaining() < 1, Key: "queue-clear"}).OnClick(a.clearUpcoming)
+				region(a, "the clear queue button", q.st.Select(func(d *queueData) bool { return d.remaining() < 1 }).Get, func(none bool) {
+					size := m3.ExtraSmall32
+					if compact {
+						size = m3.Compact32
+					}
+					m3.Button(m3.ButtonSpec{Label: "Clear queue", Kind: m3.TextOnly, Size: size, Disabled: none, Key: "queue-clear", OnClick: a.on(a.clearUpcoming)})
+				})
 			}
 			if compact {
-				// The button's shape keeps 12 beside its label and the label's
-				// last letter stops 4 short of that; the margin puts the label
-				// on the list's edge, where the lengths end.
-				ui.Row(c).Shrink(0).Margin(0, -16, 0, 0).Children(clear)
+				ui.Row().Style(s.NoShrink(true), s.Margin(0, -16, 0, 0)).Children(clear)
 				return
 			}
 			clear()
 		})
 	})
-	if q.len() == 0 {
-		a.message(c, m3.IconQueue, "The queue is empty", "", "", nil)
-		return
-	}
-	list := &a.nowPlaying.queueList
-	// A press in a row can replace the queue while the list still asks about
-	// a row of the one before, so every question checks the row is there.
-	list.Key = func(row int) any { return queueRowKey(q, row) }
-	list.Selection = &a.nowPlaying.queueSelection
-	list.Selected = &a.nowPlaying.queueSelectionCursor
-	list.MenuKeepsSelection = true
-	list.Label = func(row int) string {
-		if q.isDivider(row) {
-			return "Auto-play recommendations"
+	region(a, "the queue list", q.st.Select(func(d *queueData) bool { return len(d.items) == 0 }).Get, func(empty bool) {
+		if empty {
+			a.message(m3.IconQueue, "The queue is empty", "", "", nil)
+			return
 		}
-		if index, ok := q.trackAt(row); ok {
-			return q.at(index).Title
+		a.queueList(compact)
+	})
+}
+
+func (a *app) queueList(compact bool) {
+	sc := m3.Live()
+	q := &a.queue
+	np := &a.nowPlaying
+	// The list's items are the keys alone: a row whose item changes is made
+	// anew, and a removal or a move changes the place of the rows below it,
+	// which they follow as they glide, not by being made again.
+	refs := ui.NewMemoFunc(func() []queueRef {
+		q.st.Get()
+		drops := np.queueDrops.Get()
+		its := a.queueItems()
+		out := make([]queueRef, len(its))
+		for i, it := range its {
+			out[i] = queueRef{it.key, drops}
 		}
-		return ""
-	}
-	list.Header = q.isDivider
-	// Rows drag to a new place in the queue; the divider between chosen and
-	// generated tracks is not draggable itself.
-	list.Reorder = a.moveQueue
-	if a.nowPlaying.queueFollow != a.current.VideoID {
-		a.nowPlaying.queueFollow = a.current.VideoID
-		list.ScrollTo(q.rowOf(q.index), ui.Start)
-	}
+		return out
+	}, func(x, y []queueRef) bool { return slices.Equal(x, y) })
+	cursor := ui.NewSignal("")
 	listBottomPadding := float32(16)
 	if compact {
 		listBottomPadding = 4
 	}
-	view := ui.List(c, list, q.rows(), func(row int) {
+	rowOf := func(key string) (int, bool) {
+		// From the queue as it is: a memo may not have caught up with an edit
+		// just made.
+		for _, it := range a.queueItems() {
+			if it.key == key {
+				return it.row, true
+			}
+		}
+		return 0, false
+	}
+	list := ui.List(refs, func(it queueRef) string { return it.key }, func(it queueRef, _ ui.ListRow) {
+		row, _ := rowOf(it.key)
 		index, ok := q.trackAt(row)
 		if !ok {
-			// Center the heading between the visible rows, including the next row's artwork inset.
 			height := float32(40)
 			topPadding := float32(8)
 			if compact {
 				height = 32
 				topPadding = 4
 			}
-			ui.Column(c).Height(height).Padding(topPadding, 8, 0).Justify(ui.Center).Background(sc.SurfaceContainerLow.Mix(sc.Surface, 0.1)).Children(func() {
-				m3.EmphasizedText(c, m3.TitleSmall, "Recommended").TextColor(sc.OnSurfaceVariant).SingleLine()
+			ui.Column().Style(s.Height(height), s.Justify(s.Center), s.Background(m3.Mix(sc.SurfaceContainerLow, sc.Surface, 0.1)), s.Padding(topPadding, 8, 0)).Children(func() {
+				m3.EmphasizedText(m3.TitleSmall, "Recommended").Style(s.TextColor(sc.OnSurfaceVariant), s.SingleLine(true))
 			})
 			return
 		}
-		a.songRow(c, q.at(index), q.items, songOptions{directQueue: true, source: q.source, list: "queue", position: index, compact: compact})
-	}).Grow(1).Padding(0, 8, listBottomPadding).FocusRing(false)
-	if index, ok := q.trackAt(a.nowPlaying.queueSelectionCursor); ok {
-		if view.Submitted() {
+		o := songOptions{directQueue: true, source: q.source(), list: "queue", position: index, row: row, compact: compact}
+		o.calls, o.rowKey = a.queueRowCalls(q.at(index), o, row)
+		o.callsSet = true
+		o.place = func() (int, int) {
+			row, _ := rowOf(it.key)
+			index, _ := q.trackAt(row)
+			return index, row
+		}
+		a.songRow(q.at(index), q.items(), o)
+	}).Select(cursor).SelectMany(np.queueSelection).SelectionColor(s.Palette.Accent).MenuKeepsSelection().
+		RowLabel(func(it queueRef) string {
+			row, _ := rowOf(it.key)
+			if q.isDivider(row) {
+				return "Auto-play recommendations"
+			}
+			if index, ok := q.trackAt(row); ok {
+				return q.at(index).Title
+			}
+			return ""
+		}).
+		Header(func(it queueRef) bool { row, _ := rowOf(it.key); return q.isDivider(row) }).
+		Reorder(func(rows []int, to int) {
+			if a.swipeAllowed() {
+				return
+			}
+			// The rows dragged land where the line showed, and the rest show at
+			// their places: the rows are made anew, which shows them there, rather
+			// than glided.
+			np.queueDrops.Set(np.queueDrops.Peek() + 1)
+			a.moveQueue(rows, to)
+			a.sync()
+		}).
+		MoveAnimation(queueGlide).
+		Style(s.Grow(1), s.Padding(0, 8, listBottomPadding))
+	list.FocusRing(false)
+	np.queueList = list
+	ui.OnCleanup(func() {
+		if np.queueList == list {
+			np.queueList = nil
+		}
+	})
+	ui.Watch(cursor.Get, func(key, _ string) {
+		if row, ok := rowOf(key); ok {
+			np.setCursor(row)
+		}
+	})
+	list.OnShortcut(0, ui.KeyEnter, a.on(func() {
+		row, ok := rowOf(cursor.Peek())
+		if !ok {
+			return
+		}
+		if index, ok := q.trackAt(row); ok {
 			a.clearQueueSelection()
 			a.start(q.moveTo(index))
 		}
-		if list.Shortcut(c, ui.Shift, ui.KeyF10) {
+	}))
+	list.OnShortcut(ui.Shift, ui.KeyF10, a.on(func() {
+		row, ok := rowOf(cursor.Peek())
+		if !ok {
+			return
+		}
+		if index, ok := q.trackAt(row); ok {
 			a.menu.show(songKey(q.at(index), songOptions{list: "queue", position: index}), false, 0, 0)
-			c.Invalidate()
+		}
+	}))
+	follow := func() {
+		if np.queueFollow.Peek() != a.current.Peek().VideoID {
+			np.queueFollow.Set(a.current.Peek().VideoID)
+			list.ScrollTo(q.rowOf(q.index()), s.Start)
 		}
 	}
+	ui.Watch(func() followKey {
+		return followKey{a.current.Get().VideoID, q.playing.Get(), np.queueFollow.Get()}
+	}, func(_, _ followKey) { follow() })
 }
 
-func (a *app) relatedView(c *ui.Context) {
+// followKey is what makes the queue list scroll to the song playing: the
+// song, its place, and queueFollow, which an edit of the queue clears.
+type followKey struct {
+	videoID  string
+	index    int
+	followed string
+}
+
+// relatedKey decides what the related tab shows.
+type relatedKey struct {
+	state   int
+	videoID string
+	err     string
+}
+
+func (a *app) relatedView() {
 	r := &a.nowPlaying.related
-	switch {
-	case r.load.busy():
-		ui.Column(c).Grow(1).Center().Children(func() { m3.LoadingIndicator(c, 56, true) })
-	case r.err != "":
-		a.message(c, m3.IconExplore, r.err, "", "", nil)
-	default:
-		items, tracks := r.items, r.tracks
-		list := &a.nowPlaying.relatedList
-		list.Key = func(i int) any {
-			if i >= len(items) {
-				return nil
-			}
-			return itemKey("related", items[i]) + "#" + strconv.Itoa(i)
+	region(a, "the related tab", func() relatedKey {
+		a.t.lyrics.Get()
+		switch {
+		case r.load.busy():
+			return relatedKey{}
+		case r.err != "":
+			return relatedKey{state: 1, err: r.err}
 		}
-		list.Label = func(i int) string {
-			if i >= len(items) {
-				return ""
+		return relatedKey{state: 2, videoID: r.videoID}
+	}, func(k relatedKey) {
+		switch k.state {
+		case 0:
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { m3.LoadingIndicator(56, true) })
+		case 1:
+			a.message(m3.IconExplore, k.err, "", "", nil)
+		default:
+			items, tracks := r.items, r.tracks
+			rows := make([]int, len(items))
+			for i := range rows {
+				rows[i] = i
 			}
-			return items[i].Title
+			ui.List(rows, func(i int) string { return itemKey("related", items[i]) + "#" + strconv.Itoa(i) }, func(i int, _ ui.ListRow) {
+				a.songRow(items[i], tracks, songOptions{directQueue: true, source: "Related", list: "related", position: i, track: -1})
+			}).RowLabel(func(i int) string { return items[i].Title }).Style(s.Grow(1), s.Padding(0, 8, 16))
 		}
-		ui.List(c, list, len(items), func(i int) {
-			a.songRow(c, items[i], tracks, songOptions{directQueue: true, source: "Related", list: "related", position: i, track: -1})
-		}).Grow(1).Padding(0, 8, 16)
-	}
+	})
 }
 
-// detailsView shows the Details tab of the episode playing, as YouTube Music
-// does: its views, date and length, its title, its show, and its description,
-// whose timestamps seek and whose links open in the browser.
-func (a *app) detailsView(c *ui.Context) {
-	sc := m3.Of(c).Scheme
+// detailsKey decides what the details tab shows.
+type detailsKey struct {
+	state   int
+	videoID string
+	err     string
+}
+
+func (a *app) detailsView() {
+	sc := m3.Live()
 	d := &a.nowPlaying.details
-	switch {
-	case d.load.busy():
-		ui.Column(c).Grow(1).Center().Children(func() { m3.LoadingIndicator(c, 56, true) })
-	case d.err != "":
-		a.message(c, m3.IconLyrics, d.err, "", "", nil)
-	case d.details != nil:
-		details := d.details
-		// Keyed by the episode, so the next one starts at the top.
-		ui.Scroll(c.Key("details-"+d.videoID)).Grow(1).Padding(8, 24, 24).Children(func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				if details.Strapline != "" {
-					m3.Text(c, m3.BodyMedium, details.Strapline).TextColor(sc.OnSurfaceVariant)
-				}
-				m3.EmphasizedText(c, m3.TitleLarge, details.Title).TextColor(sc.OnSurface).Selectable()
-				if details.Show != "" {
-					a.detailsShow(c, details)
-				}
-				m3.BodyMedium.Style(ui.RichText(c), false).Margin(8, 0, 0).TextColor(sc.OnSurfaceVariant).Selectable().Children(func() {
-					for i, run := range details.Description {
-						part := ui.Text(c.Key(i), run.Text)
-						switch {
-						case run.Timestamp:
-							part.TextColor(sc.Primary).FontWeight(600).Cursor(ui.CursorPointer)
-							if part.Clicked() {
-								a.seek(run.At)
-							}
-						case run.URL != "":
-							part.TextColor(sc.Primary).Cursor(ui.CursorPointer).Tooltip(run.URL)
-							if part.Clicked() {
-								if err := a.openURL(run.URL); err != nil {
-									log.Printf("details: could not open %s: %v", run.URL, err)
-								}
+	region(a, "the details tab", func() detailsKey {
+		a.t.lyrics.Get()
+		switch {
+		case d.load.busy():
+			return detailsKey{}
+		case d.err != "":
+			return detailsKey{state: 1, err: d.err}
+		case d.details != nil:
+			return detailsKey{state: 2, videoID: d.videoID}
+		}
+		return detailsKey{state: 3}
+	}, func(k detailsKey) {
+		switch k.state {
+		case 0:
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { m3.LoadingIndicator(56, true) })
+		case 1:
+			a.message(m3.IconLyrics, k.err, "", "", nil)
+		case 2:
+			details := d.details
+			ui.ScrollView().Key("details-"+k.videoID).Style(s.Grow(1), s.Padding(8, 24, 24)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+					if details.Strapline != "" {
+						m3.Text(m3.BodyMedium, details.Strapline).Style(s.TextColor(sc.OnSurfaceVariant))
+					}
+					m3.EmphasizedText(m3.TitleLarge, details.Title).Style(s.TextColor(sc.OnSurface)).Selectable()
+					if details.Show != "" {
+						a.detailsShow(details)
+					}
+					m3.BodyMedium.Style(ui.RichText(func() {
+						for i, run := range details.Description {
+							part := ui.Text(run.Text).Key(i)
+							switch {
+							case run.Timestamp:
+								part.Style(s.TextColor(sc.Primary), s.FontWeight(s.Semibold), s.Cursor(s.CursorPointer))
+								part.OnClick(func() {
+									a.seek(run.At)
+								})
+							case run.URL != "":
+								part.Style(s.TextColor(sc.Primary), s.Cursor(s.CursorPointer)).Tooltip(run.URL)
+								part.OnClick(func() {
+									if err := a.openURL(run.URL); err != nil {
+										log.Printf("details: could not open %s: %v", run.URL, err)
+									}
+								})
 							}
 						}
-					}
+					}), false).Style(s.Margin(8, 0, 0), s.TextColor(sc.OnSurfaceVariant)).Selectable()
 				})
 			})
-		})
-	}
+		}
+	})
 }
 
-// detailsShow is the episode's show, which opens the show's page.
-func (a *app) detailsShow(c *ui.Context, details *youtube.EpisodeDetails) {
-	sc := m3.Of(c).Scheme
-	show := ui.ButtonBase(c.Key("details-show")).Row().AlignSelf(ui.Start).Gap(8).AlignItems(ui.Center).
-		Padding(4, 8, 4, 4).Margin(0, -4).Radius(m3.Full).Cursor(ui.CursorPointer).Label(details.Show)
-	show.Background(m3.Layer(sc.SurfaceContainerLow, sc.OnSurface, hoverOpacity(show.Hovered() || show.FocusVisible())))
+func (a *app) detailsShow(details *youtube.EpisodeDetails) {
+	sc := m3.Live()
+	show := ui.ButtonBase().Key("details-show")
+	hov := ui.NewSignal(false)
+	show.Style(s.Direction(s.Horizontal), s.AlignSelf(s.Start), s.Gap(8), s.Align(s.Center), s.Padding(4, 8, 4, 4), s.Margin(0, -4), s.Radius(m3.Full), s.Cursor(s.CursorPointer),
+		s.Background(func() s.Color {
+			return m3.Layer(sc.SurfaceContainerLow(), sc.OnSurface(), hoverOpacity(hov.Get() || show.FocusVisible()))
+		})).Label(details.Show)
+	show.OnHover(func(in bool) { hov.Set(in) })
 	show.Children(func() {
 		if details.ShowThumbnail != "" {
-			a.art(c, details.ShowThumbnail, 48, 24, m3.Full)
+			a.art(details.ShowThumbnail, 48, 24, m3.Full)
 		}
-		m3.Text(c, m3.TitleSmall, details.Show).TextColor(sc.OnSurface).SingleLine()
+		m3.Text(m3.TitleSmall, details.Show).Style(s.TextColor(sc.OnSurface), s.SingleLine(true))
 	})
-	if show.Clicked() && details.ShowID != "" {
-		a.openTarget(youtube.Target{Kind: youtube.TargetPodcast, ID: details.ShowID}, detail{title: details.Show, art: details.ShowThumbnail})
+	show.OnClick(a.on(func() {
+		if details.ShowID != "" {
+			a.openTarget(youtube.Target{Kind: youtube.TargetPodcast, ID: details.ShowID}, detail{title: details.Show, art: details.ShowThumbnail})
+		}
+	}))
+}
+
+// setCursor moves the queue's cursor to row, and tells the rows that show it.
+func (np *nowPlayingState) setCursor(row int) {
+	np.queueSelectionCursor = row
+	np.cursorMoved().Set(np.cursorMoved().Peek() + 1)
+}
+
+// cursorMoved is the count of moves of the queue's cursor; read it in a
+// binding to follow queueSelectionCursor.
+func (np *nowPlayingState) cursorMoved() *ui.Signal[int] {
+	if np.queueCursorRev == nil {
+		np.queueCursorRev = ui.NewSignal(0)
 	}
+	return np.queueCursorRev
 }

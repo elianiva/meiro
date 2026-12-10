@@ -9,12 +9,8 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-// Discord Rich Presence uses Meiro's public Discord application ID.
 const discordPresenceApplicationID = "1561435721456296087"
 
-// systemMediaControls maps operating-system commands to the app's playback
-// actions. Platform callbacks arrive on other goroutines, so each goes
-// through update before it touches the app.
 func (a *app) systemMediaControls() systemmedia.Controls {
 	on := func(fn func()) func() { return func() { a.update(fn) } }
 	return systemmedia.Controls{
@@ -38,14 +34,13 @@ func (a *app) systemMediaControls() systemmedia.Controls {
 		},
 		SetLoop: func(loop systemmedia.Loop) {
 			a.update(func() {
-				a.repeat = repeatFromLoop(loop)
+				a.repeat.Set(repeatFromLoop(loop))
 				a.syncSystemMedia()
 			})
 		},
 	}
 }
 
-// repeatLoops pairs each repeat mode with the loop status the system shows.
 var repeatLoops = [...]systemmedia.Loop{
 	repeatOff:   systemmedia.LoopNone,
 	repeatQueue: systemmedia.LoopPlaylist,
@@ -61,9 +56,6 @@ func repeatFromLoop(loop systemmedia.Loop) repeatMode {
 	return repeatOff
 }
 
-// syncSystemMedia publishes a snapshot of playback to the system's media
-// controls, and lines the sleep assertion and the tray up with it. Every
-// path that changes playback calls it.
 func (a *app) syncSystemMedia() {
 	a.syncDesktop()
 	a.syncDiscordPresence()
@@ -81,32 +73,32 @@ func (a *app) syncSystemMedia() {
 	if a.player.Active() {
 		position = a.player.Position()
 	}
-	hasTrack := a.current.VideoID != ""
+	hasTrack := a.current.Peek().VideoID != ""
 	canNext := false
 	if hasTrack {
-		_, canNext = a.queue.nextEligible(a.settings.AutoPlay, a.repeat, a.settings.AutoSkipDisliked)
+		_, canNext = a.queue.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked)
 		if !canNext && a.settings.AutoPlay {
 			canNext = a.upNext.load.busy() || !a.upNext.fetched || a.upNext.token != ""
 		}
 	}
 	if err := a.media.Update(systemmedia.State{
-		VideoID:     a.current.VideoID,
-		Title:       a.current.Title,
-		Artist:      a.current.Subtitle,
-		Album:       a.current.Album,
-		ArtworkURL:  a.current.Thumbnail,
-		Duration:    a.total,
+		VideoID:     a.current.Peek().VideoID,
+		Title:       a.current.Peek().Title,
+		Artist:      shownArtist(a.current.Peek()),
+		Album:       a.current.Peek().Album,
+		ArtworkURL:  a.current.Peek().Thumbnail,
+		Duration:    a.total.Peek(),
 		Position:    position,
 		SeekVersion: a.seekVersion,
 		Status:      status,
-		Loop:        repeatLoops[a.repeat],
+		Loop:        repeatLoops[a.repeat.Peek()],
 		Volume:      a.volume / 100,
 		CanPlay:     hasTrack,
 		CanPause:    a.player.Playing(),
 		CanNext:     canNext,
 		CanPrevious: hasTrack,
-		CanSeek:     a.total > 0 && a.player.Active(),
-		Shuffle:     a.shuffle,
+		CanSeek:     a.total.Peek() > 0 && a.player.Active(),
+		Shuffle:     a.shuffle.Peek(),
 	}); err != nil {
 		log.Printf("system media controls unavailable: %v", err)
 		if closeErr := a.media.Close(); closeErr != nil {
@@ -116,8 +108,6 @@ func (a *app) syncSystemMedia() {
 	}
 }
 
-// syncDiscordPresence publishes only while playback is audible and the user
-// has enabled sharing. Discord IPC runs on its own worker, not the UI thread.
 func (a *app) syncDiscordPresence() {
 	if !a.settings.DiscordPresence {
 		a.closeDiscordPresence()
@@ -131,7 +121,7 @@ func (a *app) syncDiscordPresence() {
 	if a.desktop == nil {
 		return
 	}
-	if !a.player.Playing() || a.current.VideoID == "" {
+	if !a.player.Playing() || a.current.Peek().VideoID == "" {
 		if a.discord != nil {
 			a.discord.Update(discordrpc.State{})
 		}
@@ -140,12 +130,9 @@ func (a *app) syncDiscordPresence() {
 	if a.discord == nil {
 		a.discord = discordrpc.New(id)
 	}
-	a.discord.Update(discordPresenceState(a.current, a.player.Position(), a.total, a.seekVersion))
+	a.discord.Update(discordPresenceState(a.current.Peek(), a.player.Position(), a.total.Peek(), a.seekVersion))
 }
 
-// shownArtist is the artist line for a track: the credited artists, else the
-// one credit an older saved queue kept, else the byline the player shows for a
-// row that links none.
 func shownArtist(item youtube.MusicItem) string {
 	if item.Artists != "" {
 		return item.Artists
@@ -153,14 +140,12 @@ func shownArtist(item youtube.MusicItem) string {
 	if item.Artist != "" {
 		return item.Artist
 	}
-	if item.Kind != youtube.KindTrack {
+	if item.Kind == youtube.KindEpisode {
 		return ""
 	}
 	return item.Subtitle
 }
 
-// discordPresenceState selects the fields from the current track that belong
-// in Discord's compact activity.
 func discordPresenceState(item youtube.MusicItem, position, total time.Duration, seekVersion uint64) discordrpc.State {
 	return discordrpc.State{
 		VideoID:     item.VideoID,
@@ -174,7 +159,6 @@ func discordPresenceState(item youtube.MusicItem, position, total time.Duration,
 	}
 }
 
-// closeDiscordPresence stops the old IPC worker away from the UI thread.
 func (a *app) closeDiscordPresence() {
 	if a.discord == nil {
 		return

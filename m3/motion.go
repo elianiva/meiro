@@ -3,19 +3,15 @@ package m3
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// Spring is a motion token: a damped spring, given by its stiffness and
-// damping ratio, that an element settles along. Material 3 Expressive moves
-// by springs instead of fixed curves: spatial springs (position, size, shape)
-// overshoot a little, and effects springs (colour, opacity) never do.
 type Spring struct {
 	Stiffness float64
 	Damping   float64
 }
 
-// The motion tokens of Material 3 Expressive.
 var (
 	SpatialFast    = Spring{800, 0.6}
 	SpatialDefault = Spring{380, 0.8}
@@ -25,10 +21,6 @@ var (
 	EffectsSlow    = Spring{800, 1}
 )
 
-// animation is the token as MyGo's motion core sees it: a physical spring
-// with the token's stiffness and damping, so a target that changes on the
-// way keeps its velocity instead of starting over, and the desktop's
-// reduced-motion preference cuts the motion short.
 func (s Spring) animation() ui.Animation {
 	return ui.Animation{Spring: ui.SpringOptions{
 		Mass:      1,
@@ -37,32 +29,34 @@ func (s Spring) animation() ui.Animation {
 	}}
 }
 
-// Motion is the token as a transition: changes ride the token's spring and
-// keep their velocity when they are interrupted.
-func (s Spring) Motion() ui.ElementTransition {
-	a := s.animation()
-	return ui.ElementTransition{Animation: &a}
+// Motion is the style attribute that animates a change of position, size,
+// colour and shadow along the spring.
+func (s Spring) Motion() style.Attr {
+	return ui.Animate(&ui.Transition{Animation: s.animation(), Position: true, Size: true, Colors: true, Shadow: true})
 }
 
-// Animate eases a value of an element to its target along a spring,
-// keeping its velocity when the target changes on the way.
-func Animate(e ui.Element, key any, target float32, s Spring) float32 {
-	return e.AnimateTo(key, target, s.animation())
+// Shared is Motion for an element that flies in from the element of another
+// place that has the same match, fading over it.
+func (s Spring) Shared(match any) style.Attr {
+	return ui.Animate(&ui.Transition{Animation: s.animation(), Position: true, Size: true, Colors: true, Shadow: true, Match: match, Fly: true})
 }
 
-// Fade is the transition of an element that only changes colour.
-func Fade(s Spring) ui.ElementTransition {
-	a := s.animation()
-	return ui.ElementTransition{Colors: true, Animation: &a}
+// Animate returns a value that follows target along the spring.
+func Animate(target func() float32, s Spring) *ui.Animated {
+	return ui.AnimateTo(target, s.animation())
 }
 
-// Rise is how far below its place, in DIPs, an element is while it comes in
-// or goes out: from when entering is true, which is its first frame, and
-// easing to to along the token's spring; 0 for an element in its place. The
-// caller moves the element by it with its layout, Top or Bottom.
-func Rise(e ui.Element, key any, from, to float32, entering bool, s Spring) float32 {
-	if entering {
-		e.Jump(key, from)
+// Fade is the style attribute that animates colour changes along the spring.
+func Fade(s Spring) style.Attr {
+	return ui.Animate(&ui.Transition{Colors: true, Animation: s.animation()})
+}
+
+// Rise returns a value heading to `to`, starting from `from` when entering.
+func Rise(from, to float32, entering bool, s Spring) *ui.Animated {
+	if !entering {
+		from = to
 	}
-	return Animate(e, key, to, s)
+	a := ui.NewAnimated(from, s.animation())
+	a.Set(to)
+	return a
 }

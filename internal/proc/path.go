@@ -7,12 +7,6 @@ import (
 	"strings"
 )
 
-// ExtendPath adds the folders where package managers put tools to PATH, for
-// the minimal build on macOS. An app opened from the Dock or Finder gets
-// launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin), not the one of the user's
-// shell, so ffmpeg, yt-dlp and Node.js from Homebrew or Nix are not found
-// even though a terminal finds them. Folders already on PATH keep their place
-// and come first, and ones that do not exist are left out.
 func ExtendPath() {
 	if runtime.GOOS != "darwin" {
 		return
@@ -33,13 +27,11 @@ func ExtendPath() {
 	if home != "" {
 		extra = append(extra,
 			filepath.Join(home, ".nix-profile/bin"),
-			filepath.Join(home, ".local/bin"),
-			filepath.Join(home, ".bun/bin"))
+			filepath.Join(home, ".local/bin"))
 	}
 	os.Setenv("PATH", extendedPath(os.Getenv("PATH"), extra))
 }
 
-// extendedPath appends the existing folders of extra that path lacks.
 func extendedPath(path string, extra []string) string {
 	have := map[string]bool{}
 	for _, dir := range filepath.SplitList(path) {

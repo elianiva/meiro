@@ -3,68 +3,166 @@ package main
 import (
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/elianiva/meiro/m3"
 	"github.com/elianiva/meiro/youtube"
 )
 
-// songOptions shape a row of a song.
+const rowActionGap float32 = 9
+
+const rowEdgeGap float32 = 4
+
+const queueList = "queue"
+
 type songOptions struct {
-	// number shows a place in the list where the artwork would be.
-	number int
-	// list names the list the row belongs to, so that the same song in two
-	// lists, as in the queue behind a page of quick picks, is two rows with
-	// two keys rather than one shared menu.
-	list     string
-	position int
-	// track is the exact occurrence in the queue. It differs from position
-	// when a playlist search hides entries before this row.
-	track int
-	// inset puts the row in from the edges of the page, as the rows of a
-	// page of songs are; rows in a shelf sit flush.
-	inset bool
-	// directQueue plays the row's song from the list it is in, named source,
-	// rather than from the page.
+	number      int
+	list        string
+	position    int
+	track       int
+	inset       bool
 	directQueue bool
 	source      string
-	// compact fits queue rows in the tray mini player.
-	compact bool
+	compact     bool
+	calls       rowCalls
+	callsSet    bool
+	rowKey      string
+	row         int
+	// live gives the track and queue of a page's row as they are when it is
+	// used, for a row a sort moves without making it anew.
+	live func() (int, []youtube.MusicItem)
+	// place gives the place of a queue row in the queue and the list as it is
+	// when used, for a row that stays as others come and go around it.
+	place func() (position, row int)
 }
 
-// songKey identifies a row of a song in its list, for the element tree and
-// for the menu state that a row opens.
+type rowCalls struct {
+	key        string
+	menu       string
+	menuLabel  string
+	queue      string
+	queueLabel string
+}
+
+func newRowCalls(item youtube.MusicItem, key, list string) rowCalls {
+	calls := rowCalls{
+		key:       key,
+		menu:      key + "-menu",
+		menuLabel: "More options for " + item.Title,
+	}
+	if list == queueList {
+		calls.queue = key + "-remove"
+		calls.queueLabel = "Remove " + item.Title + " from queue"
+	}
+	return calls
+}
+
+type queueCallKey struct {
+	videoID, title string
+	position       int
+	row            int
+}
+
+type queueRowView struct {
+	calls  rowCalls
+	rowKey string
+}
+
+const queueViewsKept = 64
+
+func (a *app) queueRowCalls(item youtube.MusicItem, o songOptions, row int) (rowCalls, string) {
+	key := queueCallKey{item.VideoID, item.Title, o.position, row}
+	if view, ok := a.nowPlaying.queueViews[key]; ok {
+		return view.calls, view.rowKey
+	}
+	if len(a.nowPlaying.queueViews) >= queueViewsKept {
+		clear(a.nowPlaying.queueViews)
+	}
+	if a.nowPlaying.queueViews == nil {
+		a.nowPlaying.queueViews = make(map[queueCallKey]queueRowView, 32)
+	}
+	view := queueRowView{calls: newRowCalls(item, songKey(item, o), o.list), rowKey: queueRowKey(&a.queue, row)}
+	a.nowPlaying.queueViews[key] = view
+	return view.calls, view.rowKey
+}
+
 func songKey(item youtube.MusicItem, o songOptions) string {
 	return itemKey("song", item) + "\x00" + strconv.Itoa(o.number) + "\x00" + o.list + "#" + strconv.Itoa(o.position)
 }
 
-// playingRow says whether a row is picked out as the one playing. In the
-// queue, which can hold the same song twice, it is the place that plays; in
-// every other list it is the song playing, by its own ID.
 func (a *app) playingRow(item youtube.MusicItem, o songOptions) bool {
 	if !item.IsTrack() {
 		return false
 	}
-	if o.list == "queue" {
-		return o.position == a.queue.index
+	if o.list == queueList {
+		return o.position == a.queue.playing.Get()
 	}
-	return item.VideoID == a.current.VideoID
+	return item.VideoID == a.current.Get().VideoID
 }
 
-// songRow shows a song, an album, an artist or a playlist as a row: artwork,
-// name over details, and the length. The song playing is picked out in a
-// tonal container with dancing bars.
-func (a *app) songRow(c *ui.Context, item youtube.MusicItem, queue []youtube.MusicItem, o songOptions) {
-	sc := m3.Of(c).Scheme
+func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songOptions) {
+	c := ui.Current()
+	sc := m3.Live()
 	isSong := item.IsTrack()
-	playing := a.playingRow(item, o)
-	selected := o.list == "queue" && a.nowPlaying.queueSelection.Has(queueRowKey(&a.queue, a.queue.rowOf(o.position)))
-	queueCursor := o.list == "queue" && a.nowPlaying.queueList.Focused(c) && a.nowPlaying.queueSelectionCursor == a.queue.rowOf(o.position)
-	key := songKey(item, o)
+	rowKey := o.rowKey
+	if o.list == queueList && rowKey == "" {
+		rowKey = queueRowKey(&a.queue, o.row)
+	}
+	calls := o.calls
+	if !o.callsSet {
+		calls = newRowCalls(item, songKey(item, o), o.list)
+	}
+	key := calls.key
+	// What changes while the row stays: it is bound, not remade.
+	now := func() songOptions {
+		cur := o
+		if o.place != nil {
+			cur.position, cur.row = o.place()
+		}
+		return cur
+	}
+	playing := ui.NewMemo(func() bool { return a.playingRow(item, now()) })
+	loading := derive(func() bool { return a.engine.Get().loading })
+	blocked := ui.NewMemo(func() bool { a.blockedVersion.Get(); return o.list != queueList && a.artistBlocks(item) })
+	downloaded := derive(func() bool { return isSong && o.list != queueList && a.isDownloaded(item.VideoID) }, a.t.downloads)
+	playingQueueRow := ui.NewMemo(func() bool { return o.list == queueList && now().position == a.queue.playing.Get() })
+	selected := func() bool {
+		sel := a.nowPlaying.queueSelection
+		return o.list == queueList && sel != nil && sel.Has(rowKey)
+	}
+	queueCursor := func() bool {
+		if o.list != queueList {
+			return false
+		}
+		a.nowPlaying.cursorMoved().Get()
+		list := a.nowPlaying.queueList
+		return list != nil && list.Focused() && a.nowPlaying.queueSelectionCursor == now().row
+	}
+	pointerIn := ui.NewSignal(false)
+	pressed := ui.NewSignal(false)
+	menuOpened := a.menuOpen(key)
+	// The row stays as hovered as it was while its menu is open, as the
+	// pointer leaves for the menu.
+	heldHover := ui.NewSignal(false)
+	buttonIn := ui.NewSignal(false)
+	heldButton := ui.NewSignal(false)
+	ui.Watch(menuOpened.Get, func(open, _ bool) {
+		heldHover.Set(open && pointerIn.Peek())
+		heldButton.Set(open && buttonIn.Peek())
+	})
+	// The pointer going onto the menu ends the hold: the row is hovered no more.
+	ui.Watch(a.menu.entered.Get, func(in, _ bool) {
+		if in && menuOpened.Peek() {
+			heldHover.Set(false)
+			heldButton.Set(false)
+		}
+	})
+	hov := func() bool { return pointerIn.Get() || heldHover.Get() && menuOpened.Get() }
+
+	radius := c.Theme().Radius
 	height, artSize, padding, gap, iconSize := float32(rowHeight), float32(48), float32(8), float32(12), float32(24)
 	titleRole, subtitleRole := m3.BodyLarge, m3.BodyMedium
 	artPixels := 128
-	// An episode on its show's page says what it is about under its title,
-	// as YouTube Music's does, so its row is taller and its picture larger.
 	described := o.inset && item.Description != ""
 	switch {
 	case o.compact:
@@ -73,158 +171,383 @@ func (a *app) songRow(c *ui.Context, item youtube.MusicItem, queue []youtube.Mus
 	case described:
 		height, artSize, gap, artPixels = 120, 96, 16, 256
 	}
-	row := ui.Row(c.Key(key))
-	row.Height(height).Shrink(0).Padding(padding, 8).Gap(4).AlignItems(ui.Center).Radius(m3.Large)
-	if o.inset {
-		row.Margin(0, pageGutter-8)
-	}
-	container := ui.Transparent
-	if playing {
-		container = sc.SecondaryContainer
-	}
-	var main, menuButton, menuAnchor ui.Element
-	hasAnchor := false
-	row.Children(func() {
-		main = ui.ButtonBase(c.Key(key + "-activate")).FocusRing(false)
-		hovered := row.Hovered()
-		main.Grow(1).Basis(0).MinWidth(0).Height(height - 2*padding).Gap(gap).AlignItems(ui.Center).
-			Radius(m3.Large).Cursor(ui.CursorPointer).Label(item.Title).Background(ui.Transparent)
-		row.Background(m3.StateFill(container, sc.OnSurface, hovered && !playing, main.Pressed(), false))
-		// The list already outlines an unselected cursor. Selected rows and
-		// the row's own button need one outline around the whole row instead.
-		if main.FocusVisible() || queueCursor && selected {
-			focusColor := sc.Primary
-			if selected && !playing {
-				focusColor = sc.OnPrimary
-			}
-			row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, focusColor, m3.Large, 2)
-			})
+	titleColour := func() s.Color {
+		switch {
+		case playing.Get():
+			return sc.OnSecondaryContainer()
+		case selected():
+			return sc.OnPrimary()
+		case blocked.Get():
+			return sc.OnSurface().Alpha(0.38)
 		}
-		main.Children(func() {
-			titleColour, subColour := sc.OnSurface, sc.OnSurfaceVariant
-			if playing {
-				titleColour, subColour = sc.OnSecondaryContainer, sc.OnSecondaryContainer.Alpha(0.8)
-			} else if selected {
-				titleColour, subColour = sc.OnPrimary, sc.OnPrimary.Alpha(0.8)
+		return sc.OnSurface()
+	}
+	subColour := func() s.Color {
+		switch {
+		case playing.Get():
+			return sc.OnSecondaryContainer().Alpha(0.8)
+		case selected():
+			return sc.OnPrimary().Alpha(0.8)
+		case blocked.Get():
+			return sc.OnSurfaceVariant().Alpha(0.38)
+		}
+		return sc.OnSurfaceVariant()
+	}
+	// slot is what the number or the artwork shows: the loading ring, the
+	// equalizer, the play glyph on hover, or nothing special.
+	const (
+		slotPlain = iota
+		slotLoading
+		slotPlaying
+		slotPlay
+	)
+	slot := func() int {
+		switch {
+		case playing.Get() && loading.Get():
+			return slotLoading
+		case playing.Get():
+			return slotPlaying
+		case hov() && isSong:
+			return slotPlay
+		}
+		return slotPlain
+	}
+
+	row := ui.Row().Key(key)
+	row.Style(s.Height(height), s.Shrink(0), s.Padding(padding, 8), s.Gap(rowEdgeGap), s.Align(s.Center), s.Radius(radius), s.Overflow(s.Clip),
+		s.Background(func() s.Color {
+			container := s.Transparent
+			switch {
+			case playing.Get():
+				container = sc.SecondaryContainer()
+			case o.list == queueList && hov() && !selected():
+				// The list of the queue gave a hovered row its own hover fill
+				// under this layer.
+				container = m3.Layer(sc.SurfaceContainerHigh(), sc.OnSurface(), m3.StateHover)
 			}
+			return m3.StateFill(container, sc.OnSurface(), hov() && !playing.Get(), pressed.Get(), false)
+		}))
+	if o.inset {
+		row.Style(s.Margin(0, pageGutter-8))
+	}
+	row.OnHover(func(in bool) { pointerIn.Set(in) })
+
+	buttons := isSong && !o.compact
+	var sw *swiper
+	if buttons {
+		sw = newSwiper()
+	}
+	var main, menuButton ui.Element
+	var menuContainer struct{ on bool }
+	var actions ui.Element
+	menuShown := func() bool {
+		focused := main.FocusVisible() || menuButton != (ui.Element{}) && menuButton.FocusVisible()
+		return hov() || focused || menuOpened.Get()
+	}
+	rightAlignedLength := item.Duration != ""
+	var swipePointer func(ui.PointerEvent)
+	var click func()
+	row.Children(func() {
+		main = ui.ButtonBase().Key(key).FocusRing(false)
+		main.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(height-2*padding), s.Gap(gap), s.Align(s.Center),
+			s.Radius(radius), s.Cursor(s.CursorPointer), s.Background(s.Transparent)).Label(item.Title)
+		main.OnPress(func(down bool) { pressed.Set(down) })
+
+		// The focus ring: drawn over the row while the keyboard focus is on the
+		// song, or the queue's cursor is on a selected row.
+		ring := struct {
+			on    bool
+			color s.Color
+		}{}
+		ui.Effect(func() {
+			ring.on = main.FocusVisible() || queueCursor() && selected()
+			ring.color = sc.Primary()
+			if selected() && !playing.Get() {
+				ring.color = sc.OnPrimary()
+			}
+			row.Repaint()
+		})
+		// The more-options button's container: a selected row's.
+		ui.Effect(func() {
+			isPlaying := playing.Get()
+			menuContainer.on = selected() && !isPlaying
+			if menuButton != (ui.Element{}) {
+				menuButton.Repaint()
+			}
+		})
+		row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			if ring.on {
+				p.Border(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ring.color, 2, radius)
+			}
+		})
+
+		main.Children(func() {
 			if o.number > 0 {
-				ui.Row(c).Size(artSize, artSize).Shrink(0).Center().Children(func() {
-					switch {
-					case playing && a.loading():
-						m3.LoadingIndicatorIn(c, iconSize, sc.Primary)
-					case playing:
-						m3.Equalizer(c, 18, a.player.Playing(), sc.Primary)
-					case hovered && isSong:
-						ui.Icon(c, m3.IconPlay).FontSize(iconSize).TextColor(sc.OnSurface)
-					default:
-						m3.Text(c, m3.BodyLarge, strconv.Itoa(o.number)).TextColor(sc.OnSurfaceVariant)
-					}
+				ui.Row().Style(s.Width(artSize), s.Height(artSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.DynamicOn(slot, func(k int) {
+						switch k {
+						case slotLoading:
+							m3.LoadingIndicatorLive(iconSize, sc.Primary)
+						case slotPlaying:
+							a.equalizer(sc.Primary)
+						case slotPlay:
+							ui.Icon(m3.IconPlay).Style(s.FontSize(iconSize), s.TextColor(sc.OnSurface))
+						default:
+							m3.Text(m3.BodyLarge, strconv.Itoa(o.number)).Style(s.TextColor(sc.OnSurfaceVariant))
+						}
+					})
 				})
 			} else {
-				a.art(c, item.Thumbnail, artPixels, artSize, artRadius(item, m3.Medium), func() {
-					if isSong && (playing || hovered) {
-						ui.Box(c).Fill().Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).Radius(artRadius(item, m3.Medium)).Center().Background(sc.Scrim.Alpha(0.45)).Children(func() {
-							switch {
-							case playing && a.loading():
-								m3.LoadingIndicatorIn(c, iconSize, ui.RGB(255, 255, 255))
-							case playing:
-								m3.Equalizer(c, 18, a.player.Playing(), ui.RGB(255, 255, 255))
-							default:
-								ui.Icon(c, m3.IconPlay).FontSize(iconSize).TextColor(ui.RGB(255, 255, 255))
-							}
+				a.art(item.Thumbnail, artPixels, artSize, artRadius(item, m3.Medium), func() {
+					if isSong {
+						ui.Show(func() bool { return playing.Get() || hov() }, func() {
+							ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Radius(artRadius(item, m3.Medium)), s.Align(s.Center), s.Justify(s.Center), s.Background(m3.Alpha(sc.Scrim, 0.45))).Children(func() {
+								ui.DynamicOn(slot, func(k int) {
+									switch k {
+									case slotLoading:
+										m3.LoadingIndicatorIn(iconSize, s.RGB(255, 255, 255))
+									case slotPlaying:
+										a.equalizer(m3.Const(s.RGB(255, 255, 255)))
+									default:
+										ui.Icon(m3.IconPlay).Style(s.FontSize(iconSize), s.TextColor(s.RGB(255, 255, 255)))
+									}
+								})
+							})
 						})
 					}
 					if item.IsVideo() {
-						m3.VideoBadge(c, artSize)
+						m3.VideoBadge(artSize)
 					}
 				})
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
-				title := m3.Text(c, titleRole, item.Title).SingleLine().TextColor(titleColour)
-				if playing {
-					title.FontWeight(600)
-				}
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
+				m3.Text(titleRole, item.Title).Style(s.SingleLine(true), s.TextColor(titleColour), s.Dynamic(func() s.Attr {
+					if playing.Get() {
+						return s.FontWeight(600)
+					}
+					return s.Attr{}
+				}))
 				if described {
-					m3.Text(c, m3.BodyMedium, item.Description).MaxLines(2).TextColor(subColour).Padding(2, 0)
+					m3.Text(m3.BodyMedium, item.Description).Style(s.MaxLines(2), s.TextColor(subColour), s.Padding(2, 0))
 				}
 				if item.Subtitle != "" {
-					m3.Text(c, subtitleRole, item.Subtitle).SingleLine().TextColor(subColour)
+					m3.Text(subtitleRole, item.Subtitle).Style(s.SingleLine(true), s.TextColor(subColour))
 				}
 			})
-			if isSong && a.isDownloaded(item.VideoID) {
-				ui.Icon(c, m3.IconDownloadDone).FontSize(18).TextColor(subColour).Label("Downloaded")
+			ui.Show(downloaded, func() {
+				ui.Icon(m3.IconDownloadDone).Style(s.FontSize(18), s.TextColor(subColour)).Label("Downloaded")
+			})
+			duration := func() {
+				m3.Text(m3.BodyMedium, item.Duration).Style(s.SingleLine(true), s.TextColor(subColour), s.Shrink(0), s.FontFeatures("tnum"),
+					s.Opacity(func() float32 {
+						if rightAlignedLength && menuShown() {
+							return 0
+						}
+						return 1
+					}))
+			}
+			rowActions := func() {
+				if !buttons {
+					return
+				}
+				actions = ui.Row().Style(s.NoShrink(true), s.Gap(-5), s.Opacity(func() float32 {
+					if sw.shifted() {
+						return 0
+					}
+					return 1
+				})).PassThrough(sw.shifted).Hidden(playingQueueRow).Children(func() {
+					if o.list != queueList {
+						ui.Row().Style(s.Width(40), s.NoShrink(true)).Children(func() {
+							ui.Show(hov, func() {
+								a.playNextRowButton(calls, item).OnClick(a.on(func() { a.enqueue(item, true) }))
+							})
+						})
+					}
+					ui.Row().Style(s.Width(40), s.NoShrink(true)).Children(func() {
+						ui.Show(hov, func() {
+							a.queueRowButton(calls, o.list == queueList, item).OnClick(a.on(func() { a.queueRowAction(item, now()) }))
+						})
+					})
+				})
 			}
 			switch {
-			case item.Duration != "":
-				m3.Text(c, m3.BodyMedium, item.Duration).SingleLine().Width(48).TextAlign(ui.End).
-					TextColor(subColour).Shrink(0).FontFeatures("tnum")
+			case rightAlignedLength:
+				ui.Row().Style(s.NoShrink(true), s.Gap(rowActionGap), s.Align(s.Center)).Children(func() {
+					rowActions()
+					ui.Row().Style(s.NoShrink(true), s.MinWidth(40), s.Justify(s.End), s.Align(s.Center)).Children(duration)
+				})
+			case item.Duration != "" || buttons:
+				ui.Row().Style(s.NoShrink(true), s.Gap(rowActionGap), s.Align(s.Center)).Children(func() {
+					rowActions()
+					if item.Duration != "" {
+						duration()
+					}
+				})
 			case !isSong:
-				ui.Icon(c, m3.IconChevronRight).FontSize(24).TextColor(sc.OnSurfaceVariant)
+				ui.Icon(m3.IconChevronRight).Style(s.FontSize(24), s.TextColor(sc.OnSurfaceVariant))
 			}
-			// A menu the pointer opened points at the pointer; one the menu
-			// button opened points at the button.
-			menuAnchor, hasAnchor = a.menu.pointerAnchor(c, key)
+			if o.list == queueList && buttons {
+				// The swipe's overlay takes a press only while a swipe is
+				// allowed (Shift), and not over the row's buttons, which take
+				// their own.
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft)).
+					HitTest(func(x, y float32, _ ui.Rect) bool {
+						if a.swipeMods != 0 && c.Modifiers()&a.swipeMods == 0 || playingQueueRow.Peek() {
+							return false
+						}
+						b := actions.Bounds()
+						return !(x >= b.X && x < b.X+b.W && y >= b.Y && y < b.Y+b.H)
+					}).
+					OnPress(func(down bool) { pressed.Set(down) }).
+					OnPointer(func(ev ui.PointerEvent) { swipePointer(ev) }).
+					OnClick(func() { click() })
+			}
 		})
-		// Keep the button in the focus order even while its dots are hidden.
-		// Removing it when the main button loses focus strands Tab here.
-		menuContainer := ui.Transparent
-		if selected && !playing {
-			menuContainer = sc.SurfaceContainerHighest
-		}
-		menuButton = m3.IconButton(c, m3.IconButtonSpec{
-			Icon: m3.IconMore, Label: "More options for " + item.Title, Key: key + "-menu",
-			Container: menuContainer,
+
+		menuButton = m3.IconButton(m3.IconButtonSpec{
+			Icon: m3.IconMore, Label: calls.menuLabel, Key: calls.menu,
+			Size:    m3.Small40,
+			OnClick: a.on(func() { a.menu.show(key, false, 0, 0) }),
 		})
-		if !main.FocusVisible() && !menuButton.FocusVisible() && !a.menu.opened(key) && (!hovered || o.list == "queue") {
-			menuButton.Opacity(0).PassThrough()
+		// Under the button's own look, so it follows the selection.
+		menuButton.OnHover(func(in bool) { buttonIn.Set(in) })
+		ui.Effect(func() {
+			heldButton.Get()
+			menuOpened.Get()
+			sc.Surface() // the theme
+			menuButton.Repaint()
+		})
+		menuButton.Draw(func(p *ui.Painter, r ui.Rect) {
+			const side = 40
+			shape := ui.Rect{X: r.X + (r.W-side)/2, Y: r.Y + (r.H-side)/2, W: side, H: side}
+			container := s.Transparent
+			if menuContainer.on {
+				container = ui.Untrack(sc.SurfaceContainerHighest)
+				p.Fill(shape, container, side/2)
+			}
+			// The button stays hovered while its menu is open.
+			if heldButton.Peek() && menuOpened.Peek() && !buttonIn.Peek() {
+				p.Fill(shape, m3.StateFill(container, ui.Untrack(sc.OnSurfaceVariant), true, false, false), side/2)
+			}
+		})
+		if rightAlignedLength {
+			menuButton.Style(s.Attach(s.AnchorRight, s.AnchorRight), s.Right(4))
 		}
-	})
-	pointer := main.RightClicked() || menuButton.RightClicked()
-	if menuButton.Clicked() || pointer || main.Shortcut(ui.Shift, ui.KeyF10) {
-		// Read the pointer only when opening, so dragging the row still works.
-		x, y, _ := main.PointerPosition()
-		a.menu.show(key, pointer, x, y)
-	}
-	if a.menu.owns(key) {
-		anchor := a.menu.anchor(menuButton, menuAnchor, hasAnchor)
-		if isSong {
-			a.songMenu(c, anchor, key, item, o)
+		menuButton.Style(s.Opacity(func() float32 {
+			if menuShown() && !sw.shifted() {
+				return 1
+			}
+			return 0
+		})).PassThrough(func() bool { return !menuShown() || sw.shifted() })
+
+		menuPointer := a.menuPointer(row, key)
+		menuButton.OnPointer(menuPointer)
+		a.menuShortcut(main, key)
+		if buttons {
+			swipePointer = a.swipeRow(row, main, sw, swipeRowOptions{key: key, remove: o.list == queueList, padding: 8, radius: radius}, func() { a.queueRowAction(item, now()) })
+		}
+		// A list that reorders its rows starts a drag only from a press that no
+		// OnPointer on the way takes, so a queue row keeps its pointer handlers
+		// off main: the menu opens as a right click is released, and the swipe lives on an
+		// overlay that takes a press only while a swipe is allowed (Shift).
+		swipeOverlay := o.list == queueList && swipePointer != nil
+		if swipeOverlay {
+			row.ObserveInput(func(ev ui.InputEvent) {
+				if ev.Kind == ui.InputPointerUp && ev.Button == 1 && !ev.Canceled {
+					a.menu.show(key, true, ev.X, ev.Y)
+					a.sync()
+				}
+			})
 		} else {
-			// A row of an album, an artist or a playlist is a row of
-			// something that opens a page, as a card in a shelf is, and
-			// offers what that card's menu does.
-			a.cardMenu(c, anchor, key, item, queue)
+			main.OnPointer(func(ev ui.PointerEvent) {
+				menuPointer(ev)
+				if swipePointer != nil && !playingQueueRow.Peek() {
+					swipePointer(ev)
+				}
+			})
 		}
-	}
-	if main.Clicked() {
-		if o.list == "queue" {
-			mods := main.ClickModifiers()
-			if mods&(ui.Cmd|ui.Shift) != 0 {
-				a.selectQueueRow(o.position, mods)
+		click = a.on(func() {
+			if sw != nil && sw.dragged {
 				return
 			}
-			a.clearQueueSelection()
-			if playing {
-				a.togglePlay()
+			if o.list == queueList {
+				mods := c.Modifiers()
+				if mods&(ui.Cmd|ui.Shift) != 0 {
+					a.selectQueueRow(now().position, mods)
+					return
+				}
+				a.clearQueueSelection()
+				if playing.Peek() {
+					a.togglePlay()
+					return
+				}
+				a.start(a.queue.moveTo(now().position))
 				return
 			}
-			a.start(a.queue.moveTo(o.position))
-			return
-		}
-		switch {
-		case o.directQueue && item.IsTrack():
-			// Only a song plays from the list; an album, a playlist, an
-			// artist or a show in it opens its page below.
-			index := o.track
-			if index < 0 {
-				index = indexOf(queue, item.VideoID)
+			track, queue := o.track, queue
+			if o.live != nil {
+				track, queue = o.live()
 			}
-			a.playFrom(item, queue, max(index, 0), youtube.UpNextOptions{}, o.source)
-		case o.track >= 0:
-			a.activateAt(item, queue, o.track)
-		default:
-			a.activate(item, queue)
-		}
+			switch {
+			case o.directQueue && item.IsTrack():
+				index := track
+				if index < 0 {
+					index = indexOf(queue, item.VideoID)
+				}
+				a.playFrom(item, queue, max(index, 0), youtube.UpNextOptions{}, o.source)
+			case track >= 0:
+				a.activateAt(item, queue, track)
+			default:
+				a.activate(item, queue)
+			}
+		})
+		main.OnClick(click)
+		ui.Show(menuOpened, func() {
+			pointer, has := a.menu.pointerAnchor(key)
+			anchor := a.menu.anchor(menuButton, pointer, has)
+			if isSong {
+				a.songMenu(anchor, key, item, now())
+			} else {
+				a.cardMenu(anchor, key, item, queue)
+			}
+		})
+	})
+}
+
+// equalizer is the bars of a playing row: still while paused, moving while
+// playing, made again as that changes.
+func (a *app) equalizer(color m3.Source) {
+	ui.DynamicOn(func() bool { return a.engine.Get().playing }, func(playing bool) {
+		m3.Equalizer(18, playing, color)
+	})
+}
+
+func (a *app) queueRowAction(item youtube.MusicItem, o songOptions) {
+	if o.list == queueList {
+		a.removeFromQueue(o.position)
+		return
 	}
+	a.enqueue(item, false)
+}
+
+func (a *app) playNextRowButton(calls rowCalls, item youtube.MusicItem) ui.Element {
+	return m3.IconButton(m3.IconButtonSpec{
+		Icon: m3.IconNext, Label: "Play " + item.Title + " next", Key: calls.key + "-play-next",
+		Size: m3.Small40,
+	})
+}
+
+func (a *app) queueRowButton(calls rowCalls, remove bool, item youtube.MusicItem) ui.Element {
+	if remove {
+		return m3.IconButton(m3.IconButtonSpec{
+			Icon: m3.IconClose, Label: calls.queueLabel, Key: calls.queue, Size: m3.Small40,
+		})
+	}
+	label, queueKey := calls.queueLabel, calls.queue
+	if queueKey == "" {
+		label, queueKey = "Add "+item.Title+" to queue", calls.key+"-queue"
+	}
+	return m3.IconButton(m3.IconButtonSpec{
+		Icon: m3.IconQueue, Label: label, Key: queueKey, Size: m3.Small40,
+	})
 }

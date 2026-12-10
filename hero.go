@@ -3,90 +3,98 @@ package main
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/elianiva/meiro/m3"
 	"github.com/elianiva/meiro/youtube"
 )
 
-// hero is the heading of an album, a playlist or an artist: its artwork large
-// over a wash of the theme's colour, its name, and the buttons that play it.
-func (a *app) hero(c *ui.Context) {
-	sc := m3.Of(c).Scheme
-	d := a.page.detail
-	r, _ := a.route()
+type heroKey struct {
+	d      detail
+	r      *route
+	id     string
+	none   bool
+	narrow bool
+}
+
+// hero is the head of an album, playlist or artist page. What it shows
+// follows the page's detail, so it is a region of that.
+func (a *app) hero() {
+	region(a, "the hero", func() heroKey {
+		a.pageRev()
+		r, id := a.route()
+		return heroKey{a.page.Peek().detail, r, id, len(a.page.Peek().playable) == 0, a.narrowHero()}
+	}, a.heroBody)
+}
+
+func (a *app) heroBody(k heroKey) {
+	sc := m3.Live()
+	d, r, id, none := k.d, k.r, k.id, k.none
 	artRadius := m3.ExtraLargeInc
 	if r.target == youtube.TargetArtist {
 		artRadius = m3.Full
 	}
-	wash := sc.PrimaryContainer.Mix(sc.Surface, 0.45)
-	// In a narrow window the artwork and the buttons shrink, so that the
-	// buttons that play the page stay on one line beside the picture.
+	wash := m3.Mix(sc.PrimaryContainer, sc.Surface, 0.45)
 	artSize, gap, titleRole := float32(220), float32(28), m3.DisplaySmall
-	if a.narrowHero() {
+	if k.narrow {
 		artSize, gap, titleRole = 150, 20, m3.HeadlineMedium
 	}
-	buttons := a.heroButtonSize()
-	// The artwork opens the context menu YouTube Music's does, on a
-	// right-click. The catcher is an attached, transparent button over the
-	// picture: attached, it leaves the layout to the artwork it covers.
-	var art, catcher ui.Element
-	var menuAnchor ui.Element
-	hasAnchor := false
-	ui.Row(c).Padding(8, pageGutter, 28).Gap(gap).AlignItems(ui.End).Gradient(wash, sc.Surface, 180).Children(func() {
-		art = a.art(c, d.art, 448, artSize, artRadius, func() {
-			catcher = ui.ButtonBase(c.Key("hero-art")).Size(artSize, artSize).Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).
-				Radius(artRadius).Background(ui.Transparent).Label("More options for " + d.title)
-			menuAnchor, hasAnchor = a.menu.pointerAnchor(c, "hero")
+	buttons := m3.Medium56
+	if k.narrow {
+		buttons = m3.Small40
+	}
+	showMenu := func() { a.menu.show("hero", false, 0, 0) }
+	ui.Row().Style(s.Padding(8, pageGutter, 28), s.Gap(gap), s.Align(s.End), s.Dynamic(func() s.Attr { return ui.GradientFill(ui.LinearGradient{From: wash(), To: sc.Surface(), Angle: 180}) })).Children(func() {
+		art := a.art(d.art, 448, artSize, artRadius, func() {
+			catcher := ui.ButtonBase().Key("hero-art").Style(s.Width(artSize), s.Height(artSize), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Radius(artRadius), s.Background(s.Transparent)).Label("More options for " + d.title)
+			catcher.OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerPress && ev.Button == 1 {
+					a.menu.show("hero", true, ev.X, ev.Y)
+					a.sync()
+				}
+			})
+			catcher.OnClick(a.on(showMenu))
+			catcher.OnShortcut(ui.Shift, ui.KeyF10, a.on(showMenu))
+			ui.Show(a.menuOpen("hero"), func() {
+				pointer, has := a.menu.pointerAnchor("hero")
+				a.heroMenu(a.menu.anchor(catcher, pointer, has))
+			})
 		})
-		m3.Elevation(c, art, 2)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
+		if a.cover.match.card != "" && a.cover.kind == r.target && a.cover.id == id {
+			art.Style(m3.SpatialDefault.Shared(a.cover.match))
+		}
+		m3.Elevation(art, 2)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
 			if label := heroLabel(r.target); label != "" {
-				m3.EmphasizedText(c, m3.LabelLarge, strings.ToUpper(label)).LetterSpacing(1.2).TextColor(sc.Primary)
+				m3.EmphasizedText(m3.LabelLarge, strings.ToUpper(label)).Style(s.LetterSpacing(1.2), s.TextColor(sc.Primary))
 			}
-			m3.EmphasizedText(c, titleRole, d.title).MaxLines(2).TextColor(sc.OnSurface)
+			m3.EmphasizedText(titleRole, d.title).Style(s.MaxLines(2), s.TextColor(sc.OnSurface))
 			if d.subtitle != "" {
-				m3.Text(c, m3.BodyLarge, d.subtitle).MaxLines(2).TextColor(sc.OnSurfaceVariant)
+				m3.Text(m3.BodyLarge, d.subtitle).Style(s.MaxLines(2), s.TextColor(sc.OnSurfaceVariant))
 			}
 			if d.description != "" {
-				// A line of reading length, which the hero's width would
-				// otherwise stretch past.
-				m3.Text(c, m3.BodyMedium, d.description).MaxLines(3).MaxWidth(720).TextColor(sc.OnSurfaceVariant)
+				m3.Text(m3.BodyMedium, d.description).Style(s.MaxLines(3), s.MaxWidth(720), s.TextColor(sc.OnSurfaceVariant))
 			}
-			ui.Box(c).Height(10)
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				none := len(a.page.playable) == 0
-				if m3.Button(c, m3.ButtonSpec{Label: "Play", Icon: m3.IconPlay, Size: buttons, Disabled: none, Key: "hero-play"}).Clicked() {
-					a.playAll()
+			ui.Box().Style(s.Height(10))
+			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+				m3.Button(m3.ButtonSpec{Label: "Play", Icon: m3.IconPlay, Size: buttons, Disabled: none, Key: "hero-play", OnClick: a.on(a.playAll)})
+				if r.target != youtube.TargetPodcast {
+					m3.Button(m3.ButtonSpec{Label: "Shuffle", Icon: m3.IconShuffle, Kind: m3.Tonal, Size: buttons, Disabled: none, Key: "hero-shuffle", OnClick: a.on(a.shufflePage)})
 				}
-				// A show is listened to in order; shuffling its episodes is
-				// not something YouTube Music offers either.
-				if r.target != youtube.TargetPodcast && m3.Button(c, m3.ButtonSpec{Label: "Shuffle", Icon: m3.IconShuffle, Kind: m3.Tonal, Size: buttons, Disabled: none, Key: "hero-shuffle"}).Clicked() {
-					a.shufflePage()
-				}
-				a.libraryButton(c)
-				a.downloadButton(c)
-				a.subscribeButton(c)
+				a.libraryButton()
+				a.downloadButton()
+				a.subscribeButton()
+				a.blockArtistButton(r, id)
 			})
 		})
 	})
-	if catcher.RightClicked() {
-		x, y, _ := catcher.PointerPosition()
-		a.menu.show("hero", true, x, y)
-	}
-	if catcher.Clicked() || catcher.Shortcut(ui.Shift, ui.KeyF10) {
-		a.menu.show("hero", false, 0, 0)
-	}
-	if a.menu.owns("hero") {
-		a.heroMenu(c, a.menu.anchor(art, menuAnchor, hasAnchor))
-	}
 }
 
-// narrowHero is whether the page is too narrow for the hero at its full size.
 func (a *app) narrowHero() bool {
-	return a.listWidth > 0 && a.listWidth < 720
+	w := a.listWidth.Get()
+	return w > 0 && w < 720
 }
 
-// heroButtonSize is the size of the buttons of the hero.
 func (a *app) heroButtonSize() m3.ButtonSize {
 	if a.narrowHero() {
 		return m3.Small40
@@ -94,94 +102,100 @@ func (a *app) heroButtonSize() m3.ButtonSize {
 	return m3.Medium56
 }
 
-// compactHeader puts a detail page's identity and actions in the top bar once
-// its hero has scrolled out of view: the artwork, the name, and the actions
-// that play it. shown is how far the header has come in, so the three parts
-// arrive one after another, and leave in the opposite order. The playlist
-// search stays in the song toolbar.
-func (a *app) compactHeader(c *ui.Context, shown float32) {
-	d := a.page.detail
-	if d.title == "" {
-		return
-	}
-	sc := m3.Of(c).Scheme
-	r, _ := a.route()
-	none := len(a.page.playable) == 0
-	playLabel, shuffleLabel := "Play", "Shuffle"
-	if r.target == youtube.TargetPlaylist {
-		playLabel, shuffleLabel = "Play playlist", "Shuffle playlist"
-	}
-	// Each part has its own window of the same fade, so they arrive art,
-	// title, then actions, and leave in reverse. The move is small: the bar
-	// should read as settling, not sliding.
-	part := func(from float32) float32 { return min(max((shown-from)/0.35, 0), 1) }
-	artIn, titleIn, actionsIn := part(0), part(0.12), part(0.3)
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-		if d.art != "" {
-			a.art(c, d.art, 96, 34, m3.Small).Opacity(artIn).Translate(0, (1-artIn)*6)
+type compactKey struct {
+	d        detail
+	target   youtube.TargetKind
+	none     bool
+	download pageDownloadState
+	dlID     string
+	hasDl    bool
+}
+
+// compactHeader is the detail page's title, small, in the top bar: it fades
+// in as the page scrolls the hero away. shown goes from 0 to 1.
+func (a *app) compactHeader(shown *ui.Animated) {
+	region(a, "the compact header", func() compactKey {
+		a.pageRev()
+		a.t.downloads.Get()
+		r, _ := a.route()
+		k := compactKey{d: a.page.Peek().detail, target: r.target, none: len(a.page.Peek().playable) == 0}
+		k.download, k.dlID, k.hasDl = a.pageDownload()
+		return k
+	}, func(k compactKey) {
+		d := k.d
+		if d.title == "" {
+			return
 		}
-		m3.EmphasizedText(c, m3.TitleMedium, d.title).SingleLine().MaxWidth(140).Shrink(1).MinWidth(0).TextColor(sc.OnSurface).
-			Opacity(titleIn).Translate(0, (1-titleIn)*6)
-		ui.Row(c).Gap(2).Shrink(0).Opacity(actionsIn).Translate(0, (1-actionsIn)*6).Children(func() {
-			if m3.IconButton(c, m3.IconButtonSpec{Icon: m3.IconPlay, Label: playLabel, Kind: m3.FilledIcon, Size: m3.ExtraSmall32, Disabled: none, Key: "compact-play"}).Clicked() {
-				a.playAll()
+		sc := m3.Live()
+		playLabel, shuffleLabel := "Play", "Shuffle"
+		if k.target == youtube.TargetPlaylist {
+			playLabel, shuffleLabel = "Play playlist", "Shuffle playlist"
+		}
+		part := func(from float32) func() float32 {
+			return func() float32 { return min(max((shown.Get()-from)/0.35, 0), 1) }
+		}
+		artIn, titleIn, actionsIn := part(0), part(0.12), part(0.3)
+		rise := func(in func() float32) func() float32 { return func() float32 { return (1 - in()) * 6 } }
+		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
+			if d.art != "" {
+				a.art(d.art, 96, 34, m3.Small).Style(s.Opacity(artIn), s.Y(rise(artIn)))
 			}
-			// A show is listened to in order, as in the hero.
-			if r.target != youtube.TargetPodcast {
-				if m3.IconButton(c, m3.IconButtonSpec{Icon: m3.IconShuffle, Label: shuffleLabel, Kind: m3.StandardIcon, Size: m3.ExtraSmall32, Disabled: none, Key: "compact-shuffle"}).Clicked() {
-					a.shufflePage()
+			m3.EmphasizedText(m3.TitleMedium, d.title).Style(s.SingleLine(true), s.MaxWidth(140), s.Shrink(1), s.MinWidth(0), s.TextColor(sc.OnSurface),
+				s.Opacity(titleIn), s.Y(rise(titleIn)))
+			ui.Row().Style(s.Gap(2), s.NoShrink(true), s.Opacity(actionsIn), s.Y(rise(actionsIn))).Children(func() {
+				m3.IconButton(m3.IconButtonSpec{Icon: m3.IconPlay, Label: playLabel, Kind: m3.FilledIcon, Size: m3.ExtraSmall32, Disabled: k.none, Key: "compact-play", OnClick: a.on(a.playAll)})
+				if k.target != youtube.TargetPodcast {
+					m3.IconButton(m3.IconButtonSpec{Icon: m3.IconShuffle, Label: shuffleLabel, Kind: m3.StandardIcon, Size: m3.ExtraSmall32, Disabled: k.none, Key: "compact-shuffle", OnClick: a.on(a.shufflePage)})
 				}
-			}
-			if state, id, ok := a.pageDownload(); ok {
-				if m3.IconButton(c, m3.IconButtonSpec{Icon: state.icon, Label: state.label, Kind: m3.StandardIcon, Size: m3.ExtraSmall32, Disabled: state.disabled, Key: "compact-download"}).Clicked() {
-					a.togglePageDownload(id, state)
+				if k.hasDl {
+					state := k.download
+					m3.IconButton(m3.IconButtonSpec{Icon: state.icon, Label: state.label, Kind: m3.StandardIcon, Size: m3.ExtraSmall32, Disabled: state.disabled, Key: "compact-download", OnClick: a.on(func() { a.togglePageDownload(k.dlID, state) })})
 				}
-			}
+			})
 		})
 	})
 }
 
-// playlistSort draws two controls above the list: a menu that picks what to
-// sort by, and a button that reverses the direction. Both sit on the songs
-// toolbar with the search, so they carry no container of their own: the row is
-// a line of quiet controls over the songs, not three pills.
-func (a *app) playlistSort(c *ui.Context) {
-	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-		a.playlistSortField(c)
-		// The direction belongs to the page rather than to a field, so the
-		// button stays for the original order, which then reads backwards.
-		label, icon := "Sort descending", m3.IconArrowUp
-		if a.detailSort.desc {
-			label, icon = "Sort ascending", m3.IconArrowDown
-		}
-		if m3.IconButton(c, m3.IconButtonSpec{Icon: icon, Label: label, Kind: m3.StandardIcon, Size: m3.Small40, Key: "playlist-sort-direction"}).Clicked() {
-			a.detailSort.flip()
-		}
+func (a *app) playlistSort() {
+	region(a, "the playlist sort", func() playlistSort { a.pageRev(); return a.detailSort }, func(sorted playlistSort) {
+		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+			a.playlistSortField()
+			label, icon := "Sort descending", m3.IconArrowUp
+			if sorted.desc {
+				label, icon = "Sort ascending", m3.IconArrowDown
+			}
+			m3.IconButton(m3.IconButtonSpec{Icon: icon, Label: label, Kind: m3.StandardIcon, Size: m3.Small40, Key: "playlist-sort-direction", OnClick: a.on(func() {
+				a.detailSort.flip()
+				a.page.Peek().touch()
+			})})
+		})
 	})
 }
 
-// playlistSortField draws the button and menu that choose the sort field.
-func (a *app) playlistSortField(c *ui.Context) {
-	rotation := float32(0)
-	if a.detailSortOpen {
-		rotation = 180
-	}
-	anchor := m3.Button(c, m3.ButtonSpec{Label: "Sort: " + a.detailSort.label(), Icon: m3.IconExpandMore, IconRotation: rotation, Kind: m3.TextOnly, Size: m3.Medium56, Padding: 8, Key: "playlist-sort"})
-	// A menu ignores the press that lands on the button that opened it, so
-	// the button closes it, as the account menu's button does.
-	if anchor.Clicked() {
-		a.detailSortOpen = !a.detailSortOpen
-	}
-	if a.detailSortOpen {
-		m3.Menu(c, anchor, &a.detailSortOpen, 220, func() {
+func (a *app) playlistSortField() {
+	open := ui.NewSignal(a.detailSortOpen)
+	ui.Watch(open.Get, func(v, _ bool) { a.detailSortOpen = v })
+	region(a, "the playlist sort field", func() playlistSort { a.pageRev(); return a.detailSort }, func(sorted playlistSort) {
+		anchor := m3.Button(m3.ButtonSpec{
+			Label: "Sort: " + sorted.label(), Icon: m3.IconExpandMore, IconTurn: func() float32 {
+				if open.Get() {
+					return 180
+				}
+				return 0
+			}, Kind: m3.TextOnly, Size: m3.Medium56, Padding: 8, Key: "playlist-sort",
+			OnClick: func() { open.Set(!open.Peek()) },
+		})
+		m3.Menu(anchor, open, 220, func() {
 			for _, field := range []playlistSortField{playlistSortOriginal, playlistSortTitle, playlistSortArtist, playlistSortDuration} {
-				if m3.MenuItem(c, playlistSort{field: field}.label(), nil).Clicked() {
+				m3.MenuItem(playlistSort{field: field}.label(), nil).OnClick(a.on(func() {
 					a.detailSort.choose(field)
-					a.detailSortOpen = false
-				}
+					open.Set(false)
+					a.detailSortOpen = false // the field is made anew as the sort changes
+					a.page.Peek().touch()
+				}))
 			}
 		})
-	}
+	})
 }
 
 func heroLabel(kind youtube.TargetKind) string {

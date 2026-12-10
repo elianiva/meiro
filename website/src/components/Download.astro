@@ -19,6 +19,9 @@ const platforms = [
           <a
             class="group/os grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1.5 rounded-card bg-bg-soft px-7.5 py-6.5 no-underline [transition:background-color_0.3s_ease,translate_0.2s_var(--ease-glide)] hover:translate-x-1.5 hover:bg-field [&.recommended]:-order-1 [&.recommended]:bg-field [&.recommended]:text-field-ink max-sm:grid-cols-[minmax(0,1fr)] max-sm:p-5.5"
             data-os={os}
+            data-ph="download_click"
+            data-ph-platform={os}
+            data-ph-placement="download"
             href={releases}
           >
             <span class="text-h3 leading-[1.05] tracking-[-0.04em]">{name}</span>
@@ -33,6 +36,11 @@ const platforms = [
         Meiro is beta and unofficial. It uses YouTube's private interfaces, so a change on YouTube's side can break browsing, playback or sign-in until an update ships. See the <a
           href="https://github.com/elianiva/meiro#known-issues">known issues</a
         >. Minimal builds are on the same releases page.
+      </p>
+      <p class="max-w-[58ch] text-small text-muted">
+        Meiro asks before it counts an install, and crash reports stay off until you turn them on. <a
+          href="#privacy">What Meiro sends</a
+        >.
       </p>
     </div>
   </div>

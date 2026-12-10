@@ -6,44 +6,37 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
-	"github.com/elianiva/meiro/internal/betterlyrics"
 	"github.com/elianiva/meiro/internal/credits"
-	"github.com/elianiva/meiro/internal/lrclib"
 	"github.com/elianiva/meiro/internal/lyrics"
 	"github.com/elianiva/meiro/internal/playstate"
 	"github.com/elianiva/meiro/m3"
 	"github.com/elianiva/meiro/youtube"
 )
 
-func TestBetterLyricsComesBeforeYouTubeMusicAndLRCLIB(t *testing.T) {
+func TestDankLyricsComeBeforeYouTubeMusic(t *testing.T) {
 	a := newTestApp(t)
-	a.betterLyrics = func(context.Context, betterlyrics.Query) ([]lyrics.Line, error) {
-		return []lyrics.Line{
-			{At: 0, Text: "first words", Words: []lyrics.Word{{At: 0, Text: "first "}, {At: time.Second, Text: "words"}}},
-			{At: 30 * time.Second, Text: "second words", Words: []lyrics.Word{{At: 30 * time.Second, Text: "second "}, {At: 31 * time.Second, Text: "words"}}},
+	a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
+		return lyrics.Result{
+			Source: "Better Lyrics",
+			Synced: []lyrics.Line{
+				{At: 0, Text: "first words", Words: []lyrics.Word{{At: 0, Text: "first "}, {At: time.Second, Text: "words"}}},
+				{At: 30 * time.Second, Text: "second words", Words: []lyrics.Word{{At: 30 * time.Second, Text: "second "}, {At: 31 * time.Second, Text: "words"}}},
+			},
 		}, nil
 	}
-	asked := 0
-	a.lyricsSource = func(context.Context, lrclib.Query) (*lrclib.Lyrics, error) {
-		asked++
-		return &lrclib.Lyrics{Synced: []lyrics.Line{{At: 0, Text: "from LRCLIB"}}}, nil
-	}
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
-	a.current = a.queue.current()
-	tt := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
+	a.current.Set(a.queue.current())
+	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
 	tt.Frame()
 	if err := tt.Click("Lyrics"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("first words") || tt.HasText("from LRCLIB") {
+	if !tt.HasText("first words") {
 		t.Fatalf("the lyrics are %q", tt.Texts())
-	}
-	if asked != 0 {
-		t.Fatalf("LRCLIB was asked %d times with lyrics already found", asked)
 	}
 	if err := tt.Click("Where these lyrics come from"); err != nil {
 		t.Fatal(err)
@@ -54,27 +47,73 @@ func TestBetterLyricsComesBeforeYouTubeMusicAndLRCLIB(t *testing.T) {
 	}
 }
 
+func TestTheNextTracksLyricsArePrefetched(t *testing.T) {
+	a := newTestApp(t)
+	var asked []lyrics.Query
+	a.lyricsSource = func(_ context.Context, q lyrics.Query) (lyrics.Result, error) {
+		asked = append(asked, q)
+		return lyrics.Result{}, nil
+	}
+	a.queue.restore(playstate.State{Items: tracks("a", "b"), Index: 0, RecStart: -1})
+	a.current.Set(a.queue.current())
+	a.prefetchNextLyrics()
+	if len(asked) != 1 || asked[0].Title != "Track b" {
+		t.Fatalf("prefetched %#v", asked)
+	}
+}
+
+func TestStartingATrackPrefetchesTheNext(t *testing.T) {
+	a := newTestApp(t)
+	var asked []string
+	a.lyricsSource = func(_ context.Context, q lyrics.Query) (lyrics.Result, error) {
+		asked = append(asked, q.Title)
+		return lyrics.Result{}, nil
+	}
+	q := tracks("a", "b")
+	a.play(q[0], q)
+	if len(asked) != 1 || asked[0] != "Track b" {
+		t.Fatalf("prefetched %v", asked)
+	}
+}
+
+func TestPrefetchSkipsTheLastTrackAndEpisodes(t *testing.T) {
+	for _, items := range [][]youtube.MusicItem{
+		tracks("a"),
+		{{VideoID: "a", Title: "Track a", Kind: youtube.KindTrack}, {VideoID: "b", Title: "Episode b", Kind: youtube.KindEpisode}},
+	} {
+		a := newTestApp(t)
+		asked := 0
+		a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
+			asked++
+			return lyrics.Result{}, nil
+		}
+		a.queue.restore(playstate.State{Items: items, Index: 0, RecStart: -1})
+		a.current.Set(a.queue.current())
+		a.prefetchNextLyrics()
+		if asked != 0 {
+			t.Fatalf("%v prefetched %d times", items, asked)
+		}
+	}
+}
+
 func TestLyricsAreLookedUpAgainOnceTheLengthIsKnown(t *testing.T) {
 	a := newTestApp(t)
 	var asked []time.Duration
-	a.betterLyrics = func(_ context.Context, q betterlyrics.Query) ([]lyrics.Line, error) {
+	a.lyricsSource = func(_ context.Context, q lyrics.Query) (lyrics.Result, error) {
 		asked = append(asked, q.Duration)
 		if q.Duration == 0 {
-			// Better Lyrics keys its cache on the length, and serves only
-			// cached songs: without one, it has nothing.
-			return nil, nil
+			return lyrics.Result{}, nil
 		}
-		return []lyrics.Line{{At: 0, Text: "word timed", Words: []lyrics.Word{{At: 0, Text: "word timed"}}}}, nil
+		return lyrics.Result{Source: "Better Lyrics", Synced: []lyrics.Line{{At: 0, Text: "word timed", Words: []lyrics.Word{{At: 0, Text: "word timed"}}}}}, nil
 	}
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
-	a.current = a.queue.current()
-	a.total = 0
+	a.current.Set(a.queue.current())
+	a.total.Set(0)
 	a.loadLyrics()
 	if len(asked) != 1 || asked[0] != 0 || a.nowPlaying.lyrics.footer != "Source: YouTube Music" {
 		t.Fatalf("the first lookup asked for %v and found %q", asked, a.nowPlaying.lyrics.footer)
 	}
-	// The stream resolves, and its length goes with the lyrics lookups.
-	a.total = 212 * time.Second
+	a.total.Set(212 * time.Second)
 	a.refreshLyrics()
 	if len(asked) != 2 || asked[1] != 212*time.Second {
 		t.Fatalf("the second lookup asked for %v", asked)
@@ -82,7 +121,6 @@ func TestLyricsAreLookedUpAgainOnceTheLengthIsKnown(t *testing.T) {
 	if len(a.nowPlaying.lyrics.synced) != 1 || a.nowPlaying.lyrics.footer != "Source: Better Lyrics" {
 		t.Fatalf("the lyrics are %#v from %q", a.nowPlaying.lyrics.synced, a.nowPlaying.lyrics.footer)
 	}
-	// One lookup with the length is all a track gets.
 	a.refreshLyrics()
 	a.loadLyrics()
 	if len(asked) != 2 {
@@ -92,16 +130,15 @@ func TestLyricsAreLookedUpAgainOnceTheLengthIsKnown(t *testing.T) {
 
 func TestLyricsUseTheArtistKnownForTheTrack(t *testing.T) {
 	a := newTestApp(t)
-	var asked betterlyrics.Query
-	a.betterLyrics = func(_ context.Context, q betterlyrics.Query) ([]lyrics.Line, error) {
+	var asked lyrics.Query
+	a.lyricsSource = func(_ context.Context, q lyrics.Query) (lyrics.Result, error) {
 		asked = q
-		return nil, nil
+		return lyrics.Result{}, nil
 	}
-	// An album row leaves the artist out; another list named it before.
 	a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: "song", Title: "E85", Kind: youtube.KindTrack, Duration: "2:34"}}, Index: 0, RecStart: -1})
-	a.current = a.queue.current()
+	a.current.Set(a.queue.current())
 	a.scrobble.credits.Put("song", credits.Credits{Artist: "Don Toliver", Album: "OCTANE"})
-	a.total = 154 * time.Second
+	a.total.Set(154 * time.Second)
 	a.loadLyrics()
 	if asked.Artist != "Don Toliver" || asked.Album != "OCTANE" || asked.Duration != 154*time.Second {
 		t.Fatalf("the lyrics were looked up as %+v", asked)
@@ -114,25 +151,25 @@ func TestTheSungLineSitsInTheMiddleOfTheLyrics(t *testing.T) {
 	for i := range lines {
 		lines[i] = lyrics.Line{At: time.Duration(i) * 6 * time.Second, Text: fmt.Sprintf("line %d", i)}
 	}
-	a.lyricsSource = func(context.Context, lrclib.Query) (*lrclib.Lyrics, error) {
-		return &lrclib.Lyrics{Synced: lines}, nil
+	a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
+		return lyrics.Result{Synced: lines}, nil
 	}
 	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
-	a.current = a.queue.current()
-	// Twenty-four seconds into a four-minute song: the fifth of the ten lines.
-	a.total, a.resumeID, a.scrub = 4*time.Minute, a.current.VideoID, 24
-	a.nowPlaying.tab = tabLyrics
-	tt := ui.NewTester(a.miniPlayer, miniWidth, miniHeight)
+	a.current.Set(a.queue.current())
+	a.total.Set(4 * time.Minute)
+	a.resumeID, a.scrub = a.current.Peek().VideoID, 24
+	a.nowPlaying.tab.Set(tabLyrics)
+	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	a.setMiniShown(true)
+	a.sync()
 	for range 4 {
 		tt.Frame()
 	}
+	tt.Advance(time.Second)
 	sung, ok := tt.Find(lines[4].Text)
 	if !ok {
 		t.Fatalf("the line being sung is not shown: %q", tt.Texts())
 	}
-	// The lyrics fill the panel between the modes above them and the buttons
-	// below them, so their middle is where the sung line belongs.
 	modes, ok := tt.Find("Synced lyrics")
 	if !ok {
 		t.Fatalf("the lyrics have no switch: %q", tt.Texts())
@@ -147,6 +184,86 @@ func TestTheSungLineSitsInTheMiddleOfTheLyrics(t *testing.T) {
 	}
 }
 
+func TestTheOpeningLyricStartsNearTheLyricsControls(t *testing.T) {
+	a := newTestApp(t)
+	a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
+		return lyrics.Result{Synced: []lyrics.Line{
+			{At: 0, Text: "opening line"},
+			{At: 5 * time.Second, Text: "next line"},
+		}}, nil
+	}
+	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
+	a.current.Set(a.queue.current())
+	a.total.Set(3 * time.Minute)
+	a.nowPlaying.tab.Set(tabLyrics)
+	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
+	a.setMiniShown(true)
+	for range 4 {
+		tt.Frame()
+	}
+	opening, ok := tt.Find("opening line")
+	if !ok {
+		t.Fatalf("the opening lyric is missing: %q", tt.Texts())
+	}
+	mode, ok := tt.Find("Synced lyrics")
+	if !ok {
+		t.Fatalf("the lyrics mode controls are missing: %q", tt.Texts())
+	}
+	gap := opening.Y - (mode.Y + mode.H)
+	if gap < 0 || gap > 40 {
+		t.Fatalf("the opening lyric is %.0f DIPs below the lyrics controls, want at most 40", gap)
+	}
+}
+
+func TestEarlyLyricsStayAtTheTopUntilTheSungLineReachesTheMiddle(t *testing.T) {
+	a := newTestApp(t)
+	lines := make([]lyrics.Line, 30)
+	for i := range lines {
+		lines[i] = lyrics.Line{At: 10*time.Second + time.Duration(i)*5*time.Second, Text: fmt.Sprintf("line %d", i)}
+	}
+	a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
+		return lyrics.Result{Synced: lines}, nil
+	}
+	a.queue.restore(playstate.State{Items: tracks("a"), Index: 0, RecStart: -1})
+	a.current.Set(a.queue.current())
+	a.total.Set(4 * time.Minute)
+	a.resumeID, a.scrub = a.current.Peek().VideoID, 2
+	a.nowPlaying.tab.Set(tabLyrics)
+	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
+	a.setMiniShown(true)
+	a.sync()
+	play := func(at float64) {
+		a.scrub = at
+		a.sync()
+		for range 30 {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	middle := func() float32 {
+		modes, _ := tt.Find("Synced lyrics")
+		footer, _ := tt.Find("Open Meiro")
+		return (modes.Y + modes.H + footer.Y) / 2
+	}
+
+	play(15.5)
+	first, _ := tt.Find("line 0")
+	sung, _ := tt.Find("line 1")
+	modes, _ := tt.Find("Synced lyrics")
+	if gap := first.Y - (modes.Y + modes.H); gap < 0 || gap > 40 {
+		t.Fatalf("on the second line the first lyric is %.0f DIPs below the controls, want at most 40", gap)
+	}
+	if got := sung.Y + sung.H/2; got > middle()-32 {
+		t.Fatalf("the second line is centered at %.0f, want it above the middle %.0f", got, middle())
+	}
+
+	play(70.5)
+	sung, _ = tt.Find("line 12")
+	if got := sung.Y + sung.H/2; got < middle()-32 || got > middle()+32 {
+		t.Fatalf("line 12 is at %.0f once the lyrics reach the middle, want it at %.0f", got, middle())
+	}
+}
+
 func TestLyricWordsLightAsTheyAreSung(t *testing.T) {
 	sc := m3.New(m3.Config{}, true).Scheme
 	line := lyrics.Line{At: 0, Text: "one two three", Words: []lyrics.Word{
@@ -158,10 +275,10 @@ func TestLyricWordsLightAsTheyAreSung(t *testing.T) {
 	if len(spans) != 3 || spans[0].Text != "one " || spans[1].Text != "two " || spans[2].Text != "three" {
 		t.Fatalf("the words are %#v", spans)
 	}
-	if spans[0].Color != sc.OnSurface || spans[1].Color != sc.OnSurface {
+	if spans[0].Style != s.TextColor(sc.OnSurface) || spans[1].Style != s.TextColor(sc.OnSurface) {
 		t.Fatalf("the words sung are not lit: %#v", spans)
 	}
-	if spans[2].Color == sc.OnSurface {
+	if spans[2].Style == s.TextColor(sc.OnSurface) {
 		t.Fatalf("the word still to come is lit: %#v", spans)
 	}
 }

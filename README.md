@@ -11,7 +11,8 @@
   <a href="#screenshots">Screenshots</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
   <a href="#build-from-source">Build</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="#support">Support</a>
 </p>
 
 A lightweight desktop music player for YouTube Music. Meiro has a native
@@ -52,10 +53,14 @@ scrobble your listening to Last.fm.
   you browse, and the full player shows the queue, lyrics and related songs.
 - **Lyrics that follow the song.** The line being sung is highlighted as the
   song plays, and word-synced lyrics light each word as it is reached. Meiro
-  takes them from Better Lyrics, YouTube Music or LRCLIB. You can switch to
-  plain text.
+  takes them from Better Lyrics, Unison, LyricsPlus, KuGou and LRCLIB, with
+  YouTube Music as the fallback. You can switch to plain text.
 - **Music that keeps going.** When your queue ends, Meiro adds similar songs so
   the music does not stop.
+- **Block artists.** Block an artist from a song's menu or their page and
+  Meiro skips their songs and keeps them out of your queue and
+  recommendations. Songs that only feature them still play, and you can
+  unblock them in Settings.
 - **Pick up where you left off.** Open Meiro again and your queue and song are
   waiting for you.
 - **Keeps playing when you close the window.** On macOS and Windows, open the
@@ -71,6 +76,7 @@ scrobble your listening to Last.fm.
   clears the activity when playback pauses or stops.
 - **Keyboard shortcuts.** Control music from the keyboard, and change the keys
   to what suits you.
+- **Control with MCP.** Connect a local agent to [control Meiro](#control-meiro-with-mcp).
 
 ### Your account and library
 
@@ -97,6 +103,9 @@ scrobble your listening to Last.fm.
 
 - **Last.fm scrobbling.** Connect your Last.fm account and Meiro scrobbles the
   tracks you play to your profile. Pause scrobbling any time.
+- **Listening history.** History in the sidebar lists what you played, grouped
+  by day. When you are signed in, it also shows your YouTube Music account
+  history in the same list.
 - **Listening stats.** See your listening time by day. The history stays on
   your computer, and you can delete it whenever you like.
 
@@ -180,7 +189,7 @@ Intel. Windows downloads are for `amd64`.
 
 **Step 3. Choose a full or minimal build.** The full build is the easiest
 option. Files with `-minimal` in the name are for people who already have
-`ffmpeg`, `yt-dlp`, and Node.js or Bun installed. Without those tools, playback
+`ffmpeg`, `yt-dlp`, and Node.js installed. Without those tools, playback
 will not work. Choose a file without `-minimal` unless you specifically want
 the minimal build.
 
@@ -207,11 +216,8 @@ not notarized by Apple yet, so the first time, right-click it and choose
 compatible RPM-based distribution. With Flatpak, run
 `flatpak install --user Meiro-<version>-linux-amd64.flatpak`. You can also make the `.AppImage` executable
 and run it, or unpack the `.tar.gz` and run its `install.sh`. All Linux builds
-need GTK 3 and WebKitGTK 4.1. The tray also needs the AppIndicator runtime:
-Debian/Ubuntu packages install `libayatana-appindicator3-1`, and Fedora packages
-install `libayatana-appindicator-gtk3`. If you use an AppImage or `.tar.gz`,
-install the matching package yourself. Other distributions may use a different
-package name.
+need GTK 4.14 or later and a Vulkan driver. The `.deb` and `.rpm` packages
+depend on GTK already; for an AppImage or `.tar.gz`, install it yourself.
 
 **Windows portable version:** Extract the `-portable.zip` file, keeping the
 files together, then open `Meiro.exe` in the extracted `Meiro` folder. It does
@@ -297,6 +303,40 @@ Meiro write the session unencrypted. Choose **Sign out** to remove Meiro's saved
 
 Public browsing and playback do not need an account.
 
+## Control Meiro with MCP
+
+1. Turn on **Settings → Desktop → AI control** to let local agents read
+   playback, search YouTube Music, edit the queue, and rate tracks. It starts off.
+2. Select **Copy setup prompt** and paste it into the local agent you want to
+   connect. For manual setup, expand **Advanced** to copy the JSON config.
+3. Keep Meiro open. Approve the server in your MCP client if it asks. Check
+   the active request count and the last agent action in Desktop settings.
+
+Try “What's playing?”, “Play the next track”, or “Find songs by Yorushika and
+queue two before autoplay.” Queue indexes start at zero. Shuffle keeps the
+recommendation section in place. Clearing the upcoming queue requires
+confirmation and keeps the current and played tracks. Autoplay can add
+recommendations after a clear.
+
+Search for songs, videos, albums, playlists, or artists. Playing a track inserts
+it after the current track. Playing a collection or starting a radio replaces
+the queue. Rating tracks requires a YouTube Music sign-in. Requests are
+rate-limited. Queue reads return up to 50 entries per page.
+
+Track results include a `rating` of `like`, `dislike`, `none`, or `unknown`.
+`unknown` means Meiro has no rating information. Check `now_playing` or
+`queue_list` before calling `like`.
+
+If your client cannot connect, check that Meiro shows **Listening**. Copy the
+setup prompt again if Meiro moved. The stdio server runs the copied executable
+with `--mcp`. On macOS this is the executable inside `.app/Contents/MacOS/`. For
+Flatpak use `flatpak run --command=meiro com.elianiva.meiro --mcp` so the bridge
+runs inside the same app sandbox. Turn off **AI control** to disconnect clients.
+
+AI control uses a pipe or socket restricted to your operating system user.
+It exposes playback and queue data. Account credentials and stream URLs stay
+inside Meiro.
+
 ## Match your desktop with matugen
 
 Meiro can use the full set of colours matugen makes, so it matches your other
@@ -362,7 +402,7 @@ log before you post it.
 - Look for the error in the log (see above).
 
 **ffmpeg or yt-dlp problems.** The full build bundles both. The minimal build
-needs `ffmpeg`, `yt-dlp`, and Node.js or Bun on `PATH`; if one is missing or
+needs `ffmpeg`, `yt-dlp`, and Node.js on `PATH`; if one is missing or
 too old, playback fails. Run `ffmpeg -version` and `yt-dlp --version` in a
 terminal to check them. The log header shows which versions Meiro found.
 
@@ -370,11 +410,8 @@ terminal to check them. The log header shows which versions Meiro found.
 with your package manager.
 
 **The Linux tray icon is missing, or Open Meiro does not restore the window.**
-The tray needs the AppIndicator runtime and a desktop panel that supports
-AppIndicator or StatusNotifier icons. GNOME may need an AppIndicator extension
-enabled. The `.deb` and `.rpm` packages install the runtime; for an AppImage or
-`.tar.gz`, install `libayatana-appindicator3-1` on Debian/Ubuntu or
-`libayatana-appindicator-gtk3` on Fedora. When the icon appears, choose
+The tray needs a desktop panel that supports StatusNotifier icons. GNOME may
+need an AppIndicator extension enabled. When the icon appears, choose
 **Open Meiro** from its menu to restore the main window. Linux tray protocols
 do not report icon clicks or icon position, so a separate mini-player flyout
 would open in the center of the primary display's work area rather than beside
@@ -382,6 +419,14 @@ the tray icon. Meiro skips that flyout; its Linux tray menu only offers
 **Open Meiro** and **Quit**. If the tray is unavailable, the main player still
 works, but **Close to tray** does not. Linux media controls use MPRIS and do
 not depend on the tray.
+
+**Korean, Chinese or Japanese text does not show.** Meiro ships Google Sans,
+which covers Latin, Greek and Cyrillic only, so Meiro draws Korean, Chinese and
+Japanese text with a font your system provides. The `.deb` and `.rpm` packages
+recommend Noto CJK; with the tarball or the AppImage, install a font and
+restart Meiro: `fonts-noto-cjk` on Debian and Ubuntu,
+`google-noto-sans-cjk-fonts` on Fedora, or `noto-fonts-cjk` on Arch. macOS and
+Windows ship these fonts.
 
 **macOS says the app can't be opened.** Meiro is not notarized yet. Right-click
 it and choose **Open**, or allow it in System Settings > Privacy & Security.
@@ -408,17 +453,46 @@ See the [open issues](https://github.com/elianiva/meiro/issues) for the rest.
 
 ## Privacy
 
-Meiro does not run its own account service, analytics, telemetry or servers.
-It connects to YouTube and Google for YouTube Music, streams and artwork, and
-uses yt-dlp to find streams. If you connect Last.fm in Settings, Meiro also
-sends your listening there. When automatic updates are enabled, Meiro contacts
-its update server to check for new versions. You can turn this off in Settings
-under Updates.
+Meiro runs no account service and no server of its own, and it collects
+nothing unless you say so. It connects to YouTube and Google for YouTube
+Music, streams and artwork, and uses yt-dlp to find streams. If you connect
+Last.fm in Settings, Meiro also sends your listening there. When automatic
+updates are enabled, Meiro contacts its update server to check for new
+versions. You can turn this off in Settings under Updates.
+
+### The install count
+
+Meiro asks once, on first run, before it sends anything. The notice offers
+three answers. **Send details** adds the OS, architecture and Meiro version, so
+I can see which builds people run. **Just ping** sends the message with nothing
+but an event name and a random ID. **No thanks**, or closing the notice, sends
+nothing.
+
+Either message goes to PostHog. The random ID is made for that one send and
+never saved, and Meiro tells PostHog not to look up a location from the
+connection or make a person of it. Neither message has an account, a device
+name or listening history. The details answer adds only the system and the
+version.
+
+Settings under **Privacy** keeps your answer, and can send the message later if
+you change your mind. A message that already went out cannot be taken back.
+Meiro keeps nothing to find it by.
+
+### Crash reports
+
+Crash reports are off by default. Turn them on in Settings under **Privacy**,
+and Meiro sends the report the crash dialog shows to Sentry: the Meiro version,
+the system, what the app was doing, and the stack trace. Cookies, session keys,
+passwords and web addresses are removed before the report leaves the app, so it
+cannot say what you were playing.
+
+Sentry sees the address a request comes from, as any server does. The project
+is set not to store it.
 
 What Meiro keeps on your device:
-- **Settings**, **listening history** (the latest plays, used for the stats),
-  and the **playback state**, in the app's user data folder. Settings has a
-  button to clear the history.
+- **Settings**, **listening history** (the latest plays, used for History and
+  the stats), and the **playback state**, in the app's user data folder.
+  Settings has a button to clear the history.
 - **Your session**, if you sign in, in a file readable only by your user,
   encrypted with a key in the system credential store when there is one.
   **Sign out** removes it.
@@ -472,14 +546,14 @@ version from `.bazelversion`.
 ```sh
 bazel run //:dev                          # live reload; ffmpeg and yt-dlp must be on PATH
 bazel run //:dist -- --run linux-amd64    # build the production app with bundled tools, then open it
-bazel run //:dist -- --run --minimal linux-amd64   # build and open with system ffmpeg, yt-dlp, and Node.js/Bun
+bazel run //:dist -- --run --minimal linux-amd64   # build and open with system ffmpeg, yt-dlp, and Node.js
 ```
 
 `bazel run //:dist -- <platform>` builds into `build/<platform>/`. The
 platforms are `darwin-universal`, `darwin-arm64`, `darwin-amd64`,
 `linux-amd64` and `linux-arm64`.
 
-The minimal build expects `ffmpeg`, `yt-dlp`, and either Node.js or Bun on
+The minimal build expects `ffmpeg`, `yt-dlp`, and Node.js on
 `PATH`. It does not bundle any of these tools or a JavaScript runtime.
 
 Releases include full and minimal builds: a universal DMG for macOS, a Windows
@@ -493,6 +567,12 @@ Minimal downloads include `-minimal` in the filename. Find them on the
 Bug reports, fixes and docs are welcome. Read
 [CONTRIBUTING.md](CONTRIBUTING.md) first, and check the
 [non-goals](#non-goals) before you propose a feature.
+
+## Support
+
+Meiro is free, with no ads and no paid tier. If you want to say thanks, you can
+[buy me a coffee on Ko-fi](https://ko-fi.com/elianiva). A clear bug report helps
+too.
 
 ## About
 
@@ -526,8 +606,9 @@ half of the title.
 - [ffmpeg](https://ffmpeg.org) decodes the audio,
   [yt-dlp](https://github.com/yt-dlp/yt-dlp) finds the streams, and
   [QuickJS](https://github.com/quickjs-ng/quickjs) runs the JavaScript yt-dlp
-  needs to solve YouTube's challenges when Node or Bun is not installed. The
-  full build ships all three; the minimal build leaves them all to the system.
+  needs to solve YouTube's challenges when Node.js is not installed. The
+  full build ships all three; the minimal build uses the ffmpeg, yt-dlp, and
+  Node.js on your `PATH`.
   See
   [`resources/THIRD-PARTY-NOTICES.md`](resources/THIRD-PARTY-NOTICES.md).
 - [Google Sans](https://github.com/googlefonts/googlesans) sets the text,
