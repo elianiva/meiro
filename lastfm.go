@@ -171,9 +171,11 @@ func (a *app) disconnectLastFM() {
 	s.connect.stop()
 	s.load.stop()
 	s.flush.stop()
-	s.listen = nil
 	s.session, s.reconnect, s.connectErr = "", false, ""
 	a.settings.LastFMUser, a.settings.LastFMPaused = "", false
+	if !a.scrobbling() {
+		s.listen = nil
+	}
 	s.outbox.Clear()
 	a.saveSettings()
 	a.touch(a.t.lastfm)
@@ -196,7 +198,9 @@ func (a *app) setLastFMPaused(paused bool) {
 		return
 	}
 	a.settings.LastFMPaused = paused
-	a.scrobble.listen = nil
+	if !a.scrobbling() {
+		a.scrobble.listen = nil
+	}
 	a.saveSettings()
 	if !paused {
 		a.followCurrent()
