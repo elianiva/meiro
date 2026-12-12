@@ -54,14 +54,15 @@ type nowPlayingState struct {
 	// to the one playing again.
 	queueFollow *ui.Signal[string]
 	// queueDrops counts the drops of dragged rows, which make the rows anew.
-	queueDrops   *ui.Signal[int]
-	queueViews   map[queueCallKey]queueRowView
-	cover        coverState
-	volumePopup  *ui.Signal[bool]
-	lyrics       lyricsState
-	lyricsScroll *ui.ScrollState
-	details      detailsState
-	related      relatedState
+	queueDrops       *ui.Signal[int]
+	queueViews       map[queueCallKey]queueRowView
+	cover            coverState
+	volumePopup      *ui.Signal[bool]
+	lyrics           lyricsState
+	lyricsFollow     lyricFollow
+	miniLyricsFollow lyricFollow
+	details          detailsState
+	related          relatedState
 	// lift is how far the panel is below its place: it rises as it opens
 	// and sinks as it closes.
 	lift      *ui.Animated
@@ -222,9 +223,12 @@ func (a *app) nowPlayingView() {
 			a.sync()
 		})
 	}
-	ui.Column().Key("now-playing").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Background(sc.Surface), s.Radius(m3.ExtraLarge), s.Overflow(s.Clip),
+	panel := ui.Column().Key("now-playing").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Background(sc.Surface), s.Radius(m3.ExtraLarge), s.Overflow(s.Clip),
 		ui.LivePose(ui.AnimatedPose{Y: lift}),
-		ui.LiveOpacity(func() float32 { return 1 - min(max(lift.Get()/riseDistance, 0), 1) })).Children(func() {
+		ui.LiveOpacity(func() float32 { return 1 - min(max(lift.Get()/riseDistance, 0), 1) }))
+	// The panel is narrower than the window by the navigation rail.
+	panelSize := panel.Size()
+	panel.Children(func() {
 		layout := func() panelLayout {
 			sz := size.Get()
 			portrait := sz.Height > sz.Width*1.2 && sz.Height >= 900
@@ -253,7 +257,7 @@ func (a *app) nowPlayingView() {
 				a.nowPlayingPortrait()
 				return
 			}
-			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(32), s.Align(s.Stretch), s.Padding(0, pageGutter, pageGutter)).Children(func() {
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(nowPlayingGap), s.Align(s.Stretch), s.Padding(0, pageGutter, pageGutter)).Children(func() {
 				type mainKey struct {
 					show, short bool
 					art         float32
@@ -263,8 +267,16 @@ func (a *app) nowPlayingView() {
 					if !l.wide && l.queueOnly {
 						return mainKey{}
 					}
-					h := size.Get().Height
-					art := min(max(h-420, 300), 440)
+					w, h := size.Get().Width, size.Get().Height
+					room := panelSize.Get().Width
+					if room <= 0 {
+						room = w
+					}
+					room -= 2 * pageGutter
+					if l.wide {
+						room -= sidePanelWidth(w) + nowPlayingGap
+					}
+					art := min(max(h-420, 300), 640, max(room-40, 300))
 					if l.short {
 						art = min(max(h-200, 160), 320)
 					}
@@ -280,7 +292,7 @@ func (a *app) nowPlayingView() {
 					return sideKey{l.wide || l.queueOnly, l.wide}
 				}, func(k sideKey) {
 					if k.show {
-						a.sidePanel(k.wide, false)
+						a.sidePanel(k.wide, false, &a.nowPlaying.lyricsFollow)
 					}
 				})
 			})
@@ -288,7 +300,15 @@ func (a *app) nowPlayingView() {
 	})
 }
 
-func (a *app) nowPlayingControls() {
+const nowPlayingGap = 32
+
+func sidePanelWidth(windowWidth float32) float32 {
+	return min(max(windowWidth*0.34, 480), 680)
+}
+
+// nowPlayingControls are the title, seek bar, transport and volume. scale
+// grows the buttons beside play and the volume slider with the artwork.
+func (a *app) nowPlayingControls(scale float32) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 		a.trackLine(m3.HeadlineSmall, m3.TitleMedium, true).Style(s.Grow(1))
 		a.likeButton()
@@ -296,10 +316,10 @@ func (a *app) nowPlayingControls() {
 	})
 	a.scrubber()
 	ui.Row().Style(s.Justify(s.Center)).Children(func() {
-		a.transport(72, 10)
+		a.transport(72, min(40*scale, 56), 10*scale)
 	})
 	ui.Row().Style(s.Justify(s.Center), s.Align(s.Center), s.Gap(8)).Children(func() {
-		a.volumeControl(200)
+		a.volumeControl(200 * scale)
 		a.speedButton("np-speed")
 	})
 }
@@ -316,15 +336,19 @@ func (a *app) nowPlayingPortrait() {
 		}, func(art float32) {
 			ui.Column().Style(s.Shrink(0), s.Align(s.Center), s.Gap(20)).Children(func() {
 				a.nowPlayingArtwork(640, art, m3.ExtraLargeInc+8)
-				ui.Column().Style(s.Width(max(art, 320)), s.Gap(14)).Children(a.nowPlayingControls)
+				ui.Column().Style(s.Width(max(art, 320)), s.Gap(14)).Children(func() { a.nowPlayingControls(1) })
 			})
 		})
-		a.sidePanel(false, false)
+		a.sidePanel(false, false, &a.nowPlaying.lyricsFollow)
 	})
 }
 
 func (a *app) nowPlayingMain(short bool, art float32) {
-	controls := a.nowPlayingControls
+	scale := float32(1)
+	if !short {
+		scale = max(art/440, 1)
+	}
+	controls := func() { a.nowPlayingControls(scale) }
 	if short {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(28)).Children(func() {
 			a.nowPlayingArtwork(512, art, m3.ExtraLarge)
@@ -368,7 +392,7 @@ func (a *app) nowPlayingArtwork(imageSize int, artSize, radius float32) {
 
 func panelSurface(sc m3.Roles) m3.Source { return m3.Alpha(sc.SurfaceContainerLow, 0.9) }
 
-func (a *app) sidePanel(wide, compactQueue bool) {
+func (a *app) sidePanel(wide, compactQueue bool, follow *lyricFollow) {
 	sc := m3.Live()
 	card := ui.Column().Key("np-side").Style(s.Radius(m3.ExtraLarge), s.Background(panelSurface(sc)), s.Overflow(s.Clip), s.Gap(4))
 	if compactQueue {
@@ -377,7 +401,8 @@ func (a *app) sidePanel(wide, compactQueue bool) {
 		card.Style(s.Padding(8, 0, 0))
 	}
 	if wide {
-		card.Style(s.Width(480), s.Shrink(0))
+		window := ui.Current().Size()
+		card.Style(s.Shrink(0), s.Dynamic(func() s.Attr { return s.Width(sidePanelWidth(window.Get().Width)) }))
 	} else {
 		card.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 	}
@@ -395,7 +420,7 @@ func (a *app) sidePanel(wide, compactQueue bool) {
 				if k.episode {
 					a.detailsView()
 				} else {
-					a.lyricsView()
+					a.lyricsView(follow)
 				}
 			case tabRelated:
 				a.relatedView()

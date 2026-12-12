@@ -10,11 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Lyrics start at the top.** At the start of a song the lyrics sit right below their controls, and the line being sung moves down until it reaches the middle. Only then does the list scroll to keep it there, so no blank space opens above the first line when the second one starts.
 - **Now Playing in a tall window.** In a portrait window the artwork and playback controls take the top half and Up next, Lyrics and Related the bottom half, across the full width, instead of squeezing the panel beside the artwork.
+- **Now Playing uses a large window.** On a tall, wide window the artwork and its controls grow up to 640 points instead of stopping at 440, and the Up next, Lyrics and Related panel takes about a third of the width instead of a fixed 480, with lyrics lines up to 600 points wide. The buttons beside play and the volume slider grow with the artwork. Smaller windows look as before.
+- The MCP setup prompt tells clients to reload MCP servers or start a new session if the tools are still missing.
 
 ### Added
 
 - **Like and dislike from the mini player.** When you are signed in, the mini player shows the heart and thumbs down beside the song, as Now Playing does.
 - **Mini player from the Linux tray.** Click the tray icon to open the same mini player as on macOS and Windows, or choose Mini player from the tray menu on panels where a click opens the menu. Linux trays do not say where their icon is, so your desktop places the window.
+- **Manage your library with AI control.** With AI control on, signed-in users can let local AI clients read library playlists and saved albums, create private playlists, add tracks to private playlists you own, and save collections.
+
+### Fixed
+
+- **The window buttons on Linux show in full.** On KDE Plasma and other desktops with newer GTK, the page covered the top half of the minimise, maximise and close buttons. They now sit in their own band above the page.
+- **Synced lyrics match the recording you play.** Lyrics timed for another recording of the song, such as the studio take of a live track, no longer run ahead or behind it. Meiro looks for lyrics timed for the track's own length, then YouTube Music's, and shows the text without timing when none match.
+- **The mini player's lyrics follow the song while Now Playing shows them too.** With the lyrics open in both the main window and the mini player, the mini player stopped scrolling to the line being sung.
 
 ## [0.9.2] - 2026-12-09
 

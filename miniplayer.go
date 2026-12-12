@@ -64,12 +64,12 @@ func (a *app) miniPlayer() {
 				})
 			})
 			a.scrubber()
-			a.transport(48, 4)
+			a.transport(48, 40, 4)
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				a.volumeControl(miniVolumeSliderMax)
 				a.speedButton("mini-speed")
 			})
-			a.sidePanel(false, true)
+			a.sidePanel(false, true, &a.nowPlaying.miniLyricsFollow)
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 			m3.Button(m3.ButtonSpec{Label: "Open Meiro", Kind: m3.Tonal, Size: m3.Compact32, Key: "mini-open", OnClick: func() {

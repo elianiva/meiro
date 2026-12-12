@@ -98,3 +98,27 @@ func TestSettingsZoomButtonsChangeTheInterface(t *testing.T) {
 		t.Errorf("zoomed back to %d%%, want %d%%", a.settings.Zoom, settings.DefaultZoom)
 	}
 }
+
+// On Linux the page keeps clear of GTK's window buttons over the band the
+// window gives them (issue #350): GTK 4.22 with Breeze measured that band
+// 4 px tall, and the page then covered and cut the buttons.
+func TestPageStartsBelowLinuxWindowButtons(t *testing.T) {
+	height := float32(titleBarHeight("linux"))
+	if height < 40 {
+		t.Fatalf("Linux title bar is %v px, too short for Breeze's 46 px window buttons", height)
+	}
+	if got := titleBarHeight("windows"); got != 0 {
+		t.Fatalf("Windows title bar height = %d, want 0 (MyGo's own)", got)
+	}
+	a := newTestApp(t)
+	tt, _ := sizedWindow(t, a, 1000, 700)
+	tt.SetTitleBar(ui.TitleBar{Height: height, Right: 105, Bottom: height})
+	tt.Frame()
+	account, ok := tt.Find("Account")
+	if !ok {
+		t.Fatal("no Account button in the top bar")
+	}
+	if account.Y < height {
+		t.Fatalf("the top bar's Account button starts at y=%v, under the %v px band of the window buttons", account.Y, height)
+	}
+}

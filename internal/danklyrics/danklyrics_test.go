@@ -223,3 +223,60 @@ func TestLookupDoesNotRepeatTheLengthWhenItIsUnknown(t *testing.T) {
 		t.Fatalf("looked up %d times", calls)
 	}
 }
+
+func timedFor(result *dux.Result, length time.Duration) *dux.Result {
+	result.DurationMS = length.Milliseconds()
+	return result
+}
+
+func TestLookupSkipsTimingsMadeForAnotherRecording(t *testing.T) {
+	live := 4*time.Minute + 19*time.Second
+	studio := 4*time.Minute + 3*time.Second
+	fetch := func(_ context.Context, request dux.Request) (*dux.Result, error) {
+		if request.CacheOnly {
+			return &dux.Result{}, nil
+		}
+		if isSlow(request) {
+			return timedFor(lineResult(), live), nil
+		}
+		return timedFor(wordResult(dux.BetterLyrics, "Better Lyrics"), studio), nil
+	}
+	got, err := Lookup(context.Background(), fetch, lyrics.Query{Title: "Readymade (Live)", Artist: "Ado", Duration: live})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Source != "LRCLIB" || len(got.Synced) != 1 {
+		t.Fatalf("lyrics timed for the %v studio take beat the ones for the %v live take: %#v", studio, live, got)
+	}
+}
+
+func TestLookupKeepsTheTextOfLyricsTimedForAnotherRecording(t *testing.T) {
+	fetch := func(_ context.Context, request dux.Request) (*dux.Result, error) {
+		if request.CacheOnly {
+			return &dux.Result{}, nil
+		}
+		result := timedFor(wordResult(dux.BetterLyrics, "Better Lyrics"), 4*time.Minute+3*time.Second)
+		result.Plain = "Hi there"
+		return result, nil
+	}
+	got, err := Lookup(context.Background(), fetch, lyrics.Query{Title: "T", Artist: "A", Duration: 4*time.Minute + 19*time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Synced) != 0 || got.Plain != "Hi there" {
+		t.Fatalf("lyrics timed 16s off the track should keep only their text: %#v", got)
+	}
+}
+
+func TestLookupKeepsTimingsWithinAFewSecondsOfTheTrack(t *testing.T) {
+	fetch := func(_ context.Context, request dux.Request) (*dux.Result, error) {
+		return timedFor(wordResult(dux.BetterLyrics, "Better Lyrics"), 3*time.Minute+55*time.Second), nil
+	}
+	got, err := Lookup(context.Background(), fetch, lyrics.Query{Title: "T", Artist: "A", Duration: 4 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Synced) != 1 {
+		t.Fatalf("lyrics timed 5s off the track lost their timing: %#v", got)
+	}
+}
