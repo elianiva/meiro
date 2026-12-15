@@ -227,8 +227,7 @@ func (a *app) setup() {
 		a.account.signIn.err.Set(err.Error())
 	}
 	a.cacheSongsText = strconv.Itoa(a.settings.CacheSongs)
-	a.volume = a.settings.Volume
-	a.player.SetVolume(playbackVolume(a.volume, 0, false, a.settings.LogVolume))
+	a.restoreVolume()
 	a.loadEQ()
 	a.applyCrossfade()
 	a.openAudioCache()

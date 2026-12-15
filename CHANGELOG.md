@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A track that YouTube stops serving comes back sooner.** When YouTube refuses the audio of a track partway through, Meiro now gets a new link from another source instead of asking for the same kind of link again.
 - **Replayed tracks start sooner.** Meiro keeps a track's audio link until 10 minutes before YouTube says it expires, usually several hours, instead of asking for a new one after 30 minutes.
 - **Space types in text fields again.** Space in the search bar, or any other text field, now types a space instead of doing nothing.
+- **Volume is kept between launches.** Meiro starts at the volume you left it at instead of going back to 70%.
 
 ## [0.9.3] - 2026-12-12
 

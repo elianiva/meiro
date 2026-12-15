@@ -581,6 +581,14 @@ func (a *app) setVolume(v float64) {
 	a.syncSystemMedia()
 }
 
+// restoreVolume takes the saved volume. The slider's signal must follow,
+// or the slider, as it is made, sets the volume back to what it holds.
+func (a *app) restoreVolume() {
+	a.volume = a.settings.Volume
+	a.vol.Set(a.volume)
+	a.player.SetVolume(playbackVolume(a.volume, 0, false, a.settings.LogVolume))
+}
+
 var playbackSpeeds = []float64{0.5, 0.8, 1, 1.2, 1.5, 1.8, 2, 2.5, 3}
 
 func (a *app) speedFor(item youtube.MusicItem) float64 {

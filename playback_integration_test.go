@@ -33,6 +33,7 @@ import (
 	"github.com/elianiva/meiro/internal/history"
 	"github.com/elianiva/meiro/internal/offline"
 	"github.com/elianiva/meiro/internal/playstate"
+	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/systemmedia"
 	"github.com/elianiva/meiro/youtube"
 )
@@ -249,6 +250,32 @@ func TestLoudnessGainAdjustsPlayerVolumeNotUserVolume(t *testing.T) {
 		playbackExpect(t, near(a.player.Volume(), level), "disabled: player=%v want=%v", a.player.Volume(), level)
 		a.enterTrack(tracks("next")[0], true)
 		playbackExpect(t, a.loudness == 0 && !a.loudnessOK.Peek(), "loudness carried %v known=%v", a.loudness, a.loudnessOK.Peek())
+	})
+}
+
+func TestSavedVolumeSurvivesARestart(tb *testing.T) {
+	path := filepath.Join(tb.TempDir(), "settings.json")
+	playbackCheck(tb, func(t *rapid.T, r *playbackRapidTB) {
+		volume := float64(rapid.IntRange(0, 100).Filter(func(v int) bool { return float64(v) != settings.Defaults().Volume }).Draw(t, "volume"))
+		a, _ := playbackApp(r)
+		a.saver.Path = path
+		a.current.Set(tracks("song")[0])
+		a.setVolume(volume)
+		a.saveSettings()
+		a.saver.Wait()
+		restarted, _ := playbackApp(r)
+		restarted.saver.Path = path
+		// Background work finishes after the first frame, as at launch,
+		// so no sync puts the volume into the slider before it is made.
+		restarted.run = func(func()) {}
+		restarted.settings = settings.Load(path)
+		restarted.restoreVolume()
+		restarted.current.Set(tracks("song")[0])
+		tt := newTester(r, restarted.view, 1300, 760)
+		playbackFind(t, tt, "Volume")
+		restarted.saver.Wait()
+		saved := settings.Load(path).Volume
+		playbackExpect(t, restarted.volume == volume && restarted.vol.Peek() == volume && saved == volume, "restart with %v: volume %v, slider %v, saved %v", volume, restarted.volume, restarted.vol.Peek(), saved)
 	})
 }
 
