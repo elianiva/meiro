@@ -142,7 +142,10 @@ func (d *desktop) setShortcut(on bool, toggle func()) bool {
 	if mygo.GlobalShortcut.IsRegistered(toggleShortcut) {
 		return true
 	}
-	if err := mygo.GlobalShortcut.Register(toggleShortcut, toggle); err != nil {
+	// Desktops that bind shortcuts for apps, as Wayland's portal, show the
+	// description and keep the user's keys by the ID.
+	options := mygo.GlobalShortcutOptions{ID: "play-pause", Description: "Play or pause"}
+	if err := mygo.GlobalShortcut.RegisterWith(toggleShortcut, options, toggle); err != nil {
 		log.Printf("registering the global shortcut: %v", err)
 		return false
 	}

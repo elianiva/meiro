@@ -906,6 +906,33 @@ func TestSeekingMovesThePlayerOffTheMainThread(t *testing.T) {
 	playbackExpect(t, a.player.Position() >= 100*time.Millisecond && a.player.Position() <= time.Second, "Right sought to %v", a.player.Position())
 }
 
+func TestTheSeekBarNamesTheTimeUnderThePointer(t *testing.T) {
+	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+		length := rapid.IntRange(30, 3*3600).Draw(t, "length")
+		// Past 0:00, which the elapsed time beside the bar shows.
+		second := rapid.IntRange(1, length-1).Draw(t, "second")
+		a := newTestApp(r)
+		q := tracks("a", "b")
+		a.queue.restore(playstate.State{Items: q, Index: 0, RecStart: -1})
+		a.current.Set(q[0])
+		a.total.Set(time.Duration(length) * time.Second)
+		tt := newTester(r, a.view, 1280, 800)
+		tt.Frame()
+		bar := playbackFind(t, tt, "Position")
+		// The track runs inside the slider's 10 DIP padding at each end; the
+		// pointer goes to the middle of the second it names.
+		const pad = 10
+		x := bar.X + pad + (bar.W-2*pad)*(float32(second)+0.5)/float32(length)
+		tt.MoveTo(ui.Point{X: x, Y: bar.Y + bar.H/2})
+		tt.Advance(time.Second)
+		want := fmt.Sprintf("%d:%02d", second/60, second%60)
+		if second >= 3600 {
+			want = fmt.Sprintf("%d:%02d:%02d", second/3600, second/60%60, second%60)
+		}
+		playbackExpect(t, tt.HasExactText(want), "pointer over second %d of %d: want %q among %q", second, length, want, tt.Texts())
+	})
+}
+
 func TestACachedTrackPlaysWithoutResolving(t *testing.T) {
 	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "audio/mp4")

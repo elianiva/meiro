@@ -128,9 +128,11 @@ func (a *app) scrubber() {
 			} else {
 				total, position = 1, ui.NewSignal(0.0)
 			}
-			slider := m3.Slider(position, 0, total, m3.SliderSpec{
-				Label: "Position", Key: "scrubber", Wavy: k.wavy, Waving: k.waving, Disabled: !known,
-			})
+			spec := m3.SliderSpec{Label: "Position", Key: "scrubber", Wavy: k.wavy, Waving: k.waving, Disabled: !known}
+			if known {
+				spec.Tip = clockAt
+			}
+			slider := m3.Slider(position, 0, total, spec)
 			if known {
 				slider.OnPointer(func(ev ui.PointerEvent) {
 					switch ev.Kind {

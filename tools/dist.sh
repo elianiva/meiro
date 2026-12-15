@@ -127,8 +127,11 @@ fi
 # build it as it ships. See scripts/dux-go-modfile.sh.
 if [[ "$platform" == windows-* ]]; then
 	GOFLAGS="${GOFLAGS:+$GOFLAGS }-modfile=$(scripts/dux-go-modfile.sh)"
-	export GOFLAGS
 fi
+# Every window is native UI, so the app leaves out MyGo's web engine loader:
+# no WebView2 code on Windows, no WebKit on macOS and Linux.
+GOFLAGS="${GOFLAGS:+$GOFLAGS }-tags=mygo_nowebview"
+export GOFLAGS
 build=(build -platform "${platform/-//}")
 if [[ -n "$out" ]]; then
 	build+=(-o "$out")

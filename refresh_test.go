@@ -32,6 +32,34 @@ func TestPullFromTheTopLoadsOnlyPastThreshold(tb *testing.T) {
 	})
 }
 
+func TestTouchpadPullHoldsUntilTheFingersLift(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		resetFakes()
+		a := newTestApp(r)
+		a.router.Push("/home")
+		tt := newTester(r, a.view, 1000, 700)
+		homeLoads.Store(0)
+		at := ui.Point{X: 500, Y: 300}
+		steps := rapid.SliceOfN(rapid.IntRange(1, pullRefresh/3), 1, 3).Draw(t, "moves")
+		lift := rapid.SampledFrom([]ui.ScrollPhase{ui.ScrollEnded, ui.ScrollCanceled}).Draw(t, "lift")
+		tt.SendScroll(at, ui.ScrollEvent{Precise: true, Phase: ui.ScrollBegan})
+		pulled := 0
+		for _, step := range steps {
+			tt.SendScroll(at, ui.ScrollEvent{DY: -float32(step), Precise: true, Phase: ui.ScrollMoved})
+			pulled += step
+		}
+		// The fingers rest on the touchpad for longer than a wheel's pull waits.
+		tt.Advance(2 * pullSettle)
+		if a.pull.distance != float32(pulled) || !tt.HasText("Pull to refresh") {
+			t.Fatalf("resting fingers after %d: distance %v shown %v", pulled, a.pull.distance, tt.HasText("Pull to refresh"))
+		}
+		tt.SendScroll(at, ui.ScrollEvent{Precise: true, Phase: lift})
+		if a.pull.distance != 0 || tt.HasText("Pull to refresh") || homeLoads.Load() != 0 {
+			t.Fatalf("after the lift: distance %v shown %v loads %d", a.pull.distance, tt.HasText("Pull to refresh"), homeLoads.Load())
+		}
+	})
+}
+
 func TestScrollingBackToTheTopDoesNotLoad(tb *testing.T) {
 	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		resetFakes()

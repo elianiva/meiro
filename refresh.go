@@ -29,6 +29,14 @@ func (a *app) pullable() bool {
 // pullScroll is the page's OnScroll: a pull down from the top loads the
 // page again. It reports whether it took the scroll.
 func (a *app) pullScroll(ev ui.ScrollEvent) bool {
+	if ev.Phase == ui.ScrollEnded || ev.Phase == ui.ScrollCanceled {
+		// The fingers lifted short of the threshold: the disc goes at once.
+		if a.pull.distance > 0 {
+			a.pull = pullState{}
+			a.touch(a.t.pull)
+		}
+		return false
+	}
 	if ev.DY == 0 || ev.Mods&ui.Shift != 0 || ev.Momentum || !a.pullable() {
 		return false
 	}
@@ -46,6 +54,13 @@ func (a *app) pullScroll(ev ui.ScrollEvent) bool {
 	case p.distance >= pullRefresh:
 		*p = pullState{}
 		a.reloadPage()
+	case ev.Phase != ui.ScrollNoPhase:
+		// The touchpad tells when the fingers lift, so the disc stays
+		// while they rest on it.
+		if a.pullTimer != nil {
+			a.pullTimer()
+			a.pullTimer = nil
+		}
 	default:
 		p.moved = a.ctx.Now()
 		if a.pullTimer != nil {

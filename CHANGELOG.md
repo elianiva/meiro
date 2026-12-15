@@ -6,8 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **See the time before you seek.** Point at the position bar and a tooltip shows the time under the pointer, in the player bar, Now Playing and the mini player.
+
 ### Changed
 
+- **Pull to refresh follows your fingers on a touchpad.** On macOS and Windows precision touchpads, the refresh disc stays while your fingers rest and goes as soon as they lift short of the threshold, instead of after a short wait.
+- **The global shortcut has a name.** On Wayland, the desktop's shortcut dialog and settings show Meiro's play/pause shortcut as "Play or pause" instead of its keys.
+- **Smaller app.** Meiro no longer includes the web engine loader it never used: about 500 KB smaller on Windows, and no WebKit code on macOS and Linux.
 - **Tracks start faster when YouTube holds back the audio link.** Meiro now solves YouTube's challenges itself, in a few milliseconds, instead of running yt-dlp, which took 2 to 6 seconds a track. It prepares each new YouTube player once, with Node.js or the bundled QuickJS, and keeps it, so only the first track after YouTube changes its player waits a few seconds more. yt-dlp is still there when this fails.
 - **Tracks start faster with "Audio from account" on.** Meiro asks for the audio as your account and solves YouTube's challenges itself, instead of running yt-dlp with your cookies for every track. yt-dlp still takes over when this fails.
 - **Opus audio in the original language.** When YouTube offers a track in several formats, Meiro plays the Opus stream before AAC, and plays the original recording before a dubbed track, even when YouTube's default for your region is the dub.
