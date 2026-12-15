@@ -105,7 +105,7 @@ func (a *app) playbackDetails() []detailRow {
 		add("Source", trace.Source)
 		add("Resolved in", trace.Elapsed.Round(time.Millisecond).String())
 		if trace.Signed {
-			add("Account", "Signed in, cookies sent to yt-dlp")
+			add("Account", "Signed in")
 		} else {
 			add("Account", "Anonymous")
 		}

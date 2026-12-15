@@ -65,6 +65,9 @@ func (c *Client) Loudness(ctx context.Context, videoID string) (Loudness, error)
 }
 
 func (c *Client) AudioStream(ctx context.Context, videoID string) (string, time.Duration, error) {
+	if c.cookieAuth != nil {
+		return "", 0, errors.New("youtube: VisionOS audio streams are resolved anonymously")
+	}
 	return c.audioStream(ctx, visionOSClient, videoID, map[string]any{}, nil)
 }
 
@@ -75,7 +78,8 @@ type Challenges interface {
 	N(n string) (string, error)
 }
 
-// TVAudioStream asks as the TV client, whose URLs carry challenges that js solves.
+// TVAudioStream asks as the TV client, whose URLs carry challenges that js
+// solves. A signed-in client asks as its account, which gets Premium formats.
 func (c *Client) TVAudioStream(ctx context.Context, videoID string, js Challenges) (string, time.Duration, error) {
 	return c.audioStream(ctx, tvClient, videoID, map[string]any{
 		"playbackContext": map[string]any{"contentPlaybackContext": map[string]any{
@@ -86,13 +90,10 @@ func (c *Client) TVAudioStream(ctx context.Context, videoID string, js Challenge
 }
 
 func (c *Client) audioStream(ctx context.Context, client innerTubeClient, videoID string, payload map[string]any, js Challenges) (string, time.Duration, error) {
-	if c.cookieAuth != nil {
-		return "", 0, errors.New("youtube: audio streams are resolved anonymously")
-	}
 	if strings.TrimSpace(videoID) == "" {
 		return "", 0, errors.New("youtube: audio stream requires a video ID")
 	}
-	if c.currentVisitorData() == "" {
+	if c.cookieAuth == nil && c.currentVisitorData() == "" {
 		if _, err := c.executeAs(ctx, musicClient, false, "visitor_id", map[string]any{}); err != nil {
 			return "", 0, err
 		}

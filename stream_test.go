@@ -42,6 +42,9 @@ printf '%s\n' '{"type":"result","preprocessed_player":"_result.n = n => n.split(
 	t.Setenv("PATH", dir)
 }
 
+// signedInCookie is a signed-in session's cookie header; SAPISID signs its requests.
+const signedInCookie = "SID=s; SAPISID=abc/def"
+
 func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 	addStandInNode(t)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,13 +57,17 @@ func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 	t.Cleanup(site.Close)
 	js := playerjs.New(site.URL)
 	rapid.Check(t, func(t *rapid.T) {
-		visionOK, banned := rapid.Bool().Draw(t, "visionOK"), rapid.Bool().Draw(t, "banned")
+		visionOK, banned, signedIn := rapid.Bool().Draw(t, "visionOK"), rapid.Bool().Draw(t, "banned"), rapid.Bool().Draw(t, "signedIn")
 		n := rapid.StringMatching(`[A-Za-z0-9_-]{1,16}`).Draw(t, "n")
-		var asked []string
-		client := youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: streamRoundTrip(func(r *http.Request) (*http.Response, error) {
+		var asked, visitorIDs []string
+		httpClient := &http.Client{Transport: streamRoundTrip(func(r *http.Request) (*http.Response, error) {
 			body, status := `{"responseContext":{"visitorData":"V"}}`, http.StatusOK
 			switch r.URL.Path {
+			case "/youtubei/v1/visitor_id":
+				visitorIDs = append(visitorIDs, r.URL.Path)
 			case "/youtubei/v1/player":
+				// A player request as the account carries its cookie and SAPISIDHASH.
+				asAccount := r.Header.Get("Cookie") == signedInCookie && strings.HasPrefix(r.Header.Get("Authorization"), "SAPISIDHASH ")
 				data, _ := io.ReadAll(r.Body)
 				var name string
 				switch {
@@ -69,6 +76,9 @@ func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 					body = `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","bitrate":1,"url":"https://media.test/direct"}]}}`
 				case strings.Contains(string(data), `"clientName":"TVHTML5"`) && strings.Contains(string(data), `"signatureTimestamp":20795`):
 					name = "TVHTML5"
+					if asAccount {
+						name = "TVHTML5 as account"
+					}
 					body = `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","bitrate":1,"url":"https://media.test/tv?n=` + url.QueryEscape(n) + `"}]}}`
 				}
 				asked = append(asked, name)
@@ -81,25 +91,39 @@ func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 				status = http.StatusPartialContent
 			}
 			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-		})}})
+		})}
+		client := youtube.NewClient(youtube.Options{HTTPClient: httpClient})
+		var auth audioAuth
+		if signedIn {
+			cookieAuth, err := youtube.NewCookieAuth(signedInCookie, youtube.CookieOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			auth.set(signedInCookie, youtube.NewClient(youtube.Options{HTTPClient: httpClient, CookieAuth: cookieAuth}))
+		}
 		var bans visionOSBans
 		if banned {
 			bans.ban("vid")
 		}
 		var traces resolveTraces
-		got, _, err := resolveAudio(client, js, &audioAuth{}, &traces, &bans)(context.Background(), "vid")
+		got, _, err := resolveAudio(client, js, &auth, &traces, &bans)(context.Background(), "vid")
 		trace, _ := traces.get("vid")
 		reversed := []rune(n)
 		slices.Reverse(reversed)
 		wantURL, wantSource, wantAsked := "https://media.test/tv?n="+url.QueryEscape(string(reversed)), solvedSource, []string{"TVHTML5"}
 		switch {
+		case signedIn:
+			wantAsked = []string{"TVHTML5 as account"}
 		case visionOK && !banned:
 			wantURL, wantSource, wantAsked = "https://media.test/direct", directSource, []string{"VISIONOS"}
 		case !banned:
 			wantAsked = []string{"VISIONOS", "TVHTML5"}
 		}
-		if err != nil || got != wantURL || trace.Source != wantSource || !slices.Equal(asked, wantAsked) {
-			t.Fatalf("visionOK=%t banned=%t: got %q (%s) %v after asking %v; want %q (%s) after %v", visionOK, banned, got, trace.Source, err, asked, wantURL, wantSource, wantAsked)
+		if err != nil || got != wantURL || trace.Source != wantSource || trace.Signed != signedIn || !slices.Equal(asked, wantAsked) {
+			t.Fatalf("visionOK=%t banned=%t signedIn=%t: got %q (%s) %v after asking %v; want %q (%s) after %v", visionOK, banned, signedIn, got, trace.Source, err, asked, wantURL, wantSource, wantAsked)
+		}
+		if signedIn && len(visitorIDs) > 0 {
+			t.Fatalf("a signed-in resolve asked for an anonymous visitor ID %d times", len(visitorIDs))
 		}
 	})
 }

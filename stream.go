@@ -24,15 +24,15 @@ func resolveAudio(client *youtube.Client, js *playerjs.Solver, auth *audioAuth, 
 		trace := resolveTrace{VideoID: videoID, Signed: false}
 		started := time.Now()
 		defer func() { trace.Elapsed = time.Since(started); traces.put(trace) }()
-		if cookie := auth.get(); cookie != "" {
-			trace.Source, trace.Signed = "yt-dlp", true
-			url, total, run, err := ytdlp.Resolve(ctx, videoID, cookie)
-			trace.Run, trace.URL = run, url
-			return url, total, err
-		}
-		if bans.banned(videoID) {
+		cookie, signed := auth.get()
+		switch {
+		case cookie != "":
+			// The VisionOS client cannot ask as an account, so a signed-in
+			// track starts with the TV player as its account.
+			trace.Signed, client = true, signed
+		case bans.banned(videoID):
 			trace.DirectError = "skipped: googlevideo refused a VisionOS URL for this track"
-		} else {
+		default:
 			url, total, err := client.AudioStream(ctx, videoID)
 			if err == nil {
 				trace.Source, trace.URL = directSource, url
@@ -58,9 +58,9 @@ func resolveAudio(client *youtube.Client, js *playerjs.Solver, auth *audioAuth, 
 		if ctx.Err() != nil {
 			return "", 0, err
 		}
-		log.Printf("playback: solved resolve failed video_id=%s, trying yt-dlp: %v", videoID, err)
+		log.Printf("playback: solved resolve failed video_id=%s signed_in=%t, trying yt-dlp: %v", videoID, trace.Signed, err)
 		trace.Source = "yt-dlp"
-		url, total, run, err := ytdlp.Resolve(ctx, videoID, "")
+		url, total, run, err := ytdlp.Resolve(ctx, videoID, cookie)
 		trace.Run, trace.URL = run, url
 		return url, total, err
 	}
@@ -103,31 +103,34 @@ func refused(failure string) bool {
 	return strings.Contains(failure, "server returned 403") || strings.Contains(failure, "403 forbidden")
 }
 
+// audioAuth holds the session that plays audio as the account, when
+// "Audio from account" is on: its cookie for yt-dlp and its client.
 type audioAuth struct {
 	mu     sync.Mutex
 	cookie string
+	client *youtube.Client
 }
 
-func (s *audioAuth) get() string {
+func (s *audioAuth) get() (string, *youtube.Client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.cookie
+	return s.cookie, s.client
 }
 
-func (s *audioAuth) set(cookie string) bool {
+func (s *audioAuth) set(cookie string, client *youtube.Client) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changed := s.cookie != cookie
-	s.cookie = cookie
+	changed := s.cookie != cookie || s.client != client
+	s.cookie, s.client = cookie, client
 	return changed
 }
 
 func (a *app) syncAudioAuth() {
-	cookie := ""
-	if a.settings.AccountAudio && a.account.session.Peek() != nil {
-		cookie = a.account.session.Peek().cookie
+	cookie, client := "", (*youtube.Client)(nil)
+	if s := a.account.session.Peek(); a.settings.AccountAudio && s != nil {
+		cookie, client = s.cookie, s.client
 	}
-	if a.audioAuth.set(cookie) {
+	if a.audioAuth.set(cookie, client) {
 		a.streams.Reset()
 	}
 }
