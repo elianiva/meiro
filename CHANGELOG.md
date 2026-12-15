@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Removing a song you added between recommendations moves the divider back above all of them. Before, one recommendation stayed above the divider until the next song started, and a song you added next went in after it.
+
 ## [0.9.3] - 2026-12-12
 
 ### Changed
