@@ -38,6 +38,7 @@ var (
 	fakePageID        atomic.Value
 	libraryLoads      atomic.Int32
 	playlistCreates   atomic.Int32
+	emptyLibrary      atomic.Bool
 	playlistDeletes   atomic.Int32
 	likeWrites        atomic.Int32
 	subscribeWrites   atomic.Int32
@@ -635,6 +636,7 @@ func resetFakes() {
 	historyFails.Store(false)
 	aiChecks.Store(0)
 	refuseWrites.Store(false)
+	emptyLibrary.Store(false)
 	duplicateWrites.Store(false)
 	hypeSongAdded.Store(false)
 	fakeLikeState.Store("")
@@ -975,6 +977,9 @@ func written() playlistWrite {
 }
 
 func libraryPage() string {
+	if emptyLibrary.Load() {
+		return `{"contents":{}}`
+	}
 	album := ""
 	if fakeSaved(fakeAlbumPlaylist) {
 		album = `{"musicTwoRowItemRenderer":{

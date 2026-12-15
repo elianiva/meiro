@@ -1274,6 +1274,34 @@ func TestMakingAPlaylistFromTheLibrary(t *testing.T) {
 	u.text("Created “Late night”")
 }
 
+func TestMakingAPlaylistFromAnEmptyLibrary(t *testing.T) {
+	resetFakes()
+	emptyLibrary.Store(true)
+	t.Cleanup(resetFakes)
+	playlistCreates.Store(0)
+	a := signedInApp(t)
+	a.router.Push("/library")
+	tt := ui.NewTester(a.view, 1000, 700)
+	tt.Frame()
+
+	if !tt.HasText("Your library is empty") {
+		t.Errorf("the empty library lost its message: %q", tt.Texts())
+	}
+	if err := tt.Click("New playlist"); err != nil {
+		t.Fatalf("an empty library offers no way to make a playlist: %v %q", err, tt.Texts())
+	}
+	tt.Frame()
+	a.newPlaylist.Peek().name.Set("First")
+	tt.Frame()
+	if err := tt.Click("Create"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if playlistCreates.Load() != 1 {
+		t.Fatalf("playlist creates = %d", playlistCreates.Load())
+	}
+}
+
 func TestAddingASongToAPlaylist(t *testing.T) {
 	for _, duplicate := range []bool{false, true} {
 		t.Run(strconv.FormatBool(duplicate), func(t *testing.T) {

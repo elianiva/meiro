@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The Library always shows the New playlist card, so you can make a playlist when your library is empty or only holds songs.
+
 ## [0.9.3] - 2026-12-12
 
 ### Changed
