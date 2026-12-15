@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
+	"path"
 	"runtime"
 
 	s "github.com/egoist/mygo/style"
@@ -23,7 +23,7 @@ func mcpLaunchFor(executable, platform, flatpakID, appImage string) mcpLaunch {
 		if flatpakID == "com.elianiva.meiro" {
 			return mcpLaunch{"flatpak", []string{"run", "--command=meiro", flatpakID, "--mcp"}}
 		}
-		if filepath.IsAbs(appImage) {
+		if path.IsAbs(appImage) {
 			executable = appImage
 		}
 	}
