@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-15
+
 ### Added
 
 - **See the time before you seek.** Point at the position bar and a tooltip shows the time under the pointer, in the player bar, Now Playing and the mini player.
@@ -27,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Replayed tracks start sooner.** Meiro keeps a track's audio link until 10 minutes before YouTube says it expires, usually several hours, instead of asking for a new one after 30 minutes.
 - **Space types in text fields again.** Space in the search bar, or any other text field, now types a space instead of doing nothing.
 - **Volume is kept between launches.** Meiro starts at the volume you left it at instead of going back to 70%.
+- A song whose artist has no link keeps its album in the credits.
+- Dragging a song in the queue stops at the recommendations divider, so a song you chose never ends up under it and a recommendation never ends up above it.
 
 ## [0.9.3] - 2026-12-12
 
