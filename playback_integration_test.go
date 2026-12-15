@@ -812,8 +812,7 @@ func TestExpiredRestoredPlaylistAllowsAutoPlay(t *testing.T) {
 }
 
 func TestPlayingATrackThroughToTheEnd(t *testing.T) {
-	a, res := playbackApp(t)
-	res.file = playbackTone(t, 1)
+	a, _ := tonesApp(t, 1)
 	q := tracks("a", "b")
 	a.play(q[0], q)
 	deadline, heard := time.Now().Add(15*time.Second), map[string]bool{}
@@ -1073,8 +1072,9 @@ func waitFor(t testing.TB, done func() bool) {
 
 func tonesApp(t testing.TB, seconds int) (*app, *resolved) {
 	t.Helper()
+	tone := playbackTone(t, seconds)
 	a, r := playbackApp(t)
-	r.file = playbackTone(t, seconds)
+	r.file = tone
 	return a, r
 }
 
