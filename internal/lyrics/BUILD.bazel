@@ -11,4 +11,5 @@ go_test(
     name = "lyrics_test",
     srcs = ["lyrics_test.go"],
     embed = [":lyrics"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

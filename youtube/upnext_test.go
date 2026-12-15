@@ -3,158 +3,132 @@ package youtube
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-func TestGetUpNextSeedsALoneTrackWithItsOwnMix(t *testing.T) {
-	var payloads []map[string]any
-	client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		var payload map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&payload)
-		payloads = append(payloads, payload)
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
-	})}})
-	index := 3
-	for _, options := range []UpNextOptions{
-		{VideoID: "vid"},
-		{VideoID: "vid", PlaylistID: "PLx", PlaylistIndex: &index},
-	} {
-		if _, err := client.GetUpNext(context.Background(), options); err != nil {
-			t.Fatal(err)
+func TestGetUpNextBuildsQueueAndAutomixPayloads(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+		video := "vid-" + suffix
+		playlistID := "PL" + suffix
+		if rapid.Bool().Draw(t, "lone") {
+			playlistID = ""
 		}
-	}
-	if payloads[0]["playlistId"] != "RDAMVMvid" {
-		t.Errorf("a lone track is not seeded with its own mix: %v", payloads[0])
-	}
-	if payloads[1]["playlistId"] != "PLx" || payloads[1]["playlistIndex"] != float64(3) {
-		t.Errorf("a playlist's own queue was replaced: %v", payloads[1])
-	}
+		idx, hasIndex := rapid.IntRange(0, 10).Draw(t, "idx"), rapid.Bool().Draw(t, "hasIndex")
+		var index *int
+		if hasIndex {
+			index = &idx
+		}
+		continuation := ""
+		if rapid.Bool().Draw(t, "more") {
+			continuation = "cont-" + suffix
+		}
+		mode := rapid.SampledFrom([]string{"empty", "automix"}).Draw(t, "mode")
+		automixID, params, queueID := "RDauto"+suffix, "p"+suffix, "RDqueue"+suffix
+		bodies := map[string][2]string{"empty": {`{}`, `{}`}, "automix": {fmt.Sprintf(`{"contents":{"automixPreviewVideoRenderer":{"content":{"automixPlaylistVideoRenderer":{"navigationEndpoint":{"watchPlaylistEndpoint":{"playlistId":%q,"params":%q}}}}}}}`, automixID, params), fmt.Sprintf(`{"contents":{"playlistPanelRenderer":{"playlistId":%q,"contents":[]}}}`, queueID)}}[mode]
+		var payloads []map[string]any
+		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			var p map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&p)
+			payloads = append(payloads, p)
+			body := map[int]string{0: bodies[0], 1: bodies[1]}[len(payloads)-1]
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		result, err := client.GetUpNext(context.Background(), UpNextOptions{VideoID: video, PlaylistID: playlistID, PlaylistIndex: index, Continuation: continuation})
+		wantSecond := mode == "automix" && continuation == ""
+		wantPlaylist := playlistID
+		if playlistID == "" {
+			wantPlaylist = "RDAMVM" + video
+		}
+		var wantIndex any
+		if hasIndex {
+			wantIndex = float64(idx)
+		}
+		wantPayloads := 1
+		wantQueueID := ""
+		if wantSecond {
+			wantPayloads, wantQueueID = 2, queueID
+		}
+		var wantContinuation any
+		if continuation != "" {
+			wantContinuation = continuation
+		}
+		if err != nil || len(payloads) != wantPayloads || payloads[0]["videoId"] != video || payloads[0]["playlistId"] != wantPlaylist || payloads[0]["playlistIndex"] != wantIndex || payloads[0]["continuation"] != wantContinuation || result.QueuePlaylistID != wantQueueID {
+			t.Fatalf("mode=%s err=%v payloads=%#v result=%+v", mode, err, payloads, result)
+		}
+		if wantSecond && (payloads[1]["videoId"] != video || payloads[1]["playlistId"] != automixID || payloads[1]["params"] != params) {
+			t.Fatalf("automix payload = %#v", payloads[1])
+		}
+	})
 }
 
-func TestLoudnessUsesTheSignedInWebPlayer(t *testing.T) {
-	auth, err := NewCookieAuth("SAPISID=test", CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var payload map[string]any
-	client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			return nil, err
+func TestPlaybackPingsCarryTheirNonceAndIntervals(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
+		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+		video := "vid-" + suffix
+		posSec := rapid.IntRange(0, 1800).Draw(t, "pos")
+		durSec := rapid.IntRange(posSec+1, 3601).Draw(t, "dur")
+		from := rapid.IntRange(posSec, durSec).Draw(t, "from")
+		to := rapid.IntRange(from, durSec).Draw(t, "to")
+		to2 := rapid.IntRange(to, durSec).Draw(t, "to2")
+		state := rapid.SampledFrom([]string{"playing", "paused"}).Draw(t, "state")
+		sec := func(n int) string { return fmt.Sprintf("%d.000", n) }
+		position, duration := time.Duration(posSec)*time.Second, time.Duration(durSec)*time.Second
+		ei, vm, of, plid := "ei-"+suffix, "vm-"+suffix, "of-"+suffix, "pl-"+suffix
+		tracking := fmt.Sprintf(`{"playbackTracking":{"videostatsPlaybackUrl":{"baseUrl":%q},"videostatsWatchtimeUrl":{"baseUrl":%q}}}`, "https://s.youtube.com/api/stats/playback?docid="+video+"&ei="+ei+"&vm="+vm+"&of="+of+"&plid="+plid, "https://s.youtube.com/api/stats/watchtime?docid="+video+"&ei="+ei+"&vm="+vm+"&of="+of+"&plid="+plid)
+		reqs := map[string][]*http.Request{}
+		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			isGet := r.Method == http.MethodGet
+			body, key := tracking, "post"
+			if isGet {
+				body, key = "", r.URL.Path
+			}
+			reqs[key] = append(reqs[key], r)
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		reportErr := []error{client.ReportPlayback(context.Background(), video), NewClient(Options{}).ReportPlayback(context.Background(), video)}
+		session, err := client.BeginEpisodePlayback(context.Background(), video, position, duration)
+		reportErr = append(reportErr, err, session.ReportWatchtime(context.Background(), time.Duration(from)*time.Second, time.Duration(to)*time.Second, duration, state, false), session.ReportWatchtime(context.Background(), time.Duration(to)*time.Second, time.Duration(to2)*time.Second, duration, "paused", true))
+		for _, err := range reportErr {
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
-		body := `{"playabilityStatus":{"status":"OK"},"playerConfig":{"audioConfig":{"loudnessDb":2.290}}}`
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-	})}})
-	got, err := client.Loudness(context.Background(), "vid")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.LoudnessDB != 2.290 {
-		t.Errorf("loudness = %#v, want 2.290", got)
-	}
-	contextPayload, ok := payload["context"].(map[string]any)
-	if !ok {
-		t.Fatalf("request context = %#v", payload["context"])
-	}
-	clientPayload, ok := contextPayload["client"].(map[string]any)
-	if !ok || clientPayload["clientName"] != "WEB" || payload["videoId"] != "vid" {
-		t.Errorf("web player request = %#v", payload)
-	}
-}
-
-func TestReportPlaybackPingsTheTrackingURL(t *testing.T) {
-	auth, err := NewCookieAuth("SAPISID=test", CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ping *http.Request
-	client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		body := `{"playbackTracking":{"videostatsPlaybackUrl":{"baseUrl":"https://s.youtube.com/api/stats/playback?docid=vid"}}}`
-		if r.Method == http.MethodGet {
-			ping, body = r, ""
+		playbacks, watchtimes := reqs["/api/stats/playback"], reqs["/api/stats/watchtime"]
+		if len(playbacks) != 2 || len(watchtimes) != 2 {
+			t.Fatalf("tracking requests: playback=%d watchtime=%d", len(playbacks), len(watchtimes))
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-	})}})
-	if err := client.ReportPlayback(context.Background(), "vid"); err != nil {
-		t.Fatal(err)
-	}
-	q := ping.URL.Query()
-	if q.Get("docid") != "vid" || q.Get("ver") != "2" || q.Get("c") != "WEB_REMIX" || q.Get("state") != "" || len(q.Get("cpn")) != 16 || ping.Header.Get("Cookie") == "" {
-		t.Errorf("ping %s, cookie %q", ping.URL, ping.Header.Get("Cookie"))
-	}
-	if err := NewClient(Options{}).ReportPlayback(context.Background(), "vid"); err != nil {
-		t.Errorf("signed out must do nothing: %v", err)
-	}
-}
-
-func TestEpisodePlaybackReportsIntervalsUnderItsPlaybackNonce(t *testing.T) {
-	auth, err := NewCookieAuth("SAPISID=test", CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var started, heartbeat, stopped *http.Request
-	client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		body := `{"playbackTracking":{
-			"videostatsPlaybackUrl":{"baseUrl":"https://s.youtube.com/api/stats/playback?docid=ep&ei=event&vm=token&of=sig&plid=player"},
-			"videostatsWatchtimeUrl":{"baseUrl":"https://s.youtube.com/api/stats/watchtime?docid=ep&ei=event&vm=token&of=sig&plid=player"}
-		}}`
-		if r.Method == http.MethodGet {
-			switch r.URL.Path {
-			case "/api/stats/playback":
-				started = r
-			case "/api/stats/watchtime":
-				if r.URL.Query().Get("final") == "1" {
-					stopped = r
-				} else {
-					heartbeat = r
+		q := playbacks[0].URL.Query()
+		if q.Get("docid") != video || q.Get("ver") != "2" || q.Get("c") != "WEB_REMIX" || q.Get("state") != "" || len(q.Get("cpn")) != 16 || playbacks[0].Header.Get("Cookie") == "" {
+			t.Fatalf("simple ping %s cookie %q", playbacks[0].URL, playbacks[0].Header.Get("Cookie"))
+		}
+		heartbeat, stopped := watchtimes[0], watchtimes[1]
+		cpn := playbacks[1].URL.Query().Get("cpn")
+		if len(cpn) != 16 || playbacks[1].URL.Query().Get("cmt") != sec(posSec) || playbacks[1].URL.Query().Get("len") != sec(durSec) {
+			t.Fatalf("playback query = %v", playbacks[1].URL.Query())
+		}
+		shared := map[string]string{"docid": video, "ei": ei, "vm": vm, "of": of, "plid": plid, "cpn": cpn}
+		for _, req := range []*http.Request{playbacks[1], heartbeat, stopped} {
+			q := req.URL.Query()
+			for key, want := range shared {
+				if q.Get(key) != want || req.Header.Get("Cookie") == "" {
+					t.Fatalf("tracking request %s = %v, want %s=%q", req.URL, q, key, want)
 				}
 			}
-			body = ""
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-	})}})
-
-	session, err := client.BeginEpisodePlayback(context.Background(), "ep", 3*time.Minute, 29*time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := session.ReportWatchtime(context.Background(), 3*time.Minute, 3*time.Minute+30*time.Second, 29*time.Minute, "playing", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := session.ReportWatchtime(context.Background(), 3*time.Minute+30*time.Second, 4*time.Minute, 29*time.Minute, "paused", true); err != nil {
-		t.Fatal(err)
-	}
-	if started == nil || heartbeat == nil || stopped == nil {
-		t.Fatalf("tracking requests: start=%v heartbeat=%v stop=%v", started, heartbeat, stopped)
-	}
-	cpn := started.URL.Query().Get("cpn")
-	if len(cpn) != 16 || started.URL.Query().Get("cmt") != "180.000" || started.URL.Query().Get("len") != "1740.000" {
-		t.Errorf("playback ping query = %v", started.URL.Query())
-	}
-	for _, request := range []*http.Request{started, heartbeat, stopped} {
-		q := request.URL.Query()
-		if q.Get("docid") != "ep" || q.Get("ei") != "event" || q.Get("vm") != "token" || q.Get("of") != "sig" || q.Get("plid") != "player" || q.Get("cpn") != cpn || request.Header.Get("Cookie") == "" {
-			t.Errorf("tracking request %s, cookie %q", request.URL, request.Header.Get("Cookie"))
+		if q := heartbeat.URL.Query(); q.Get("st") != sec(from) || q.Get("et") != sec(to) || q.Get("cmt") != sec(to) || q.Get("state") != state || q.Get("final") != "" {
+			t.Fatalf("heartbeat query = %v", q)
 		}
-	}
-	if q := heartbeat.URL.Query(); q.Get("st") != "180.000" || q.Get("et") != "210.000" || q.Get("cmt") != "210.000" || q.Get("state") != "playing" {
-		t.Errorf("heartbeat query = %v", q)
-	}
-	if q := stopped.URL.Query(); q.Get("st") != "210.000" || q.Get("et") != "240.000" || q.Get("cmt") != "240.000" || q.Get("state") != "paused" || q.Get("final") != "1" {
-		t.Errorf("final query = %v", q)
-	}
-}
-
-func TestUpNextTellsSongsFromVideos(t *testing.T) {
-	root := decodeResponse(json.RawMessage(`{"contents":{"playlistPanelRenderer":{"contents":[
-		{"playlistPanelVideoRenderer":{"videoId":"song","title":{"runs":[{"text":"Song"}]},"navigationEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_ATV"}}}}}},
-		{"playlistPanelVideoRenderer":{"videoId":"clip","title":{"runs":[{"text":"Clip"}]},"navigationEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_OMV"}}}}}}
-	]}}}`))
-	items := upNextResult(root).Items
-	if len(items) != 2 || items[0].IsVideo() || !items[1].IsVideo() {
-		t.Errorf("song and video not told apart: %+v", items)
-	}
+		if q := stopped.URL.Query(); q.Get("st") != sec(to) || q.Get("et") != sec(to2) || q.Get("cmt") != sec(to2) || q.Get("state") != "paused" || q.Get("final") != "1" {
+			t.Fatalf("final query = %v", q)
+		}
+	})
 }

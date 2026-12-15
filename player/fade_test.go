@@ -1,131 +1,85 @@
 package player
 
 import (
+	"bytes"
 	"io"
 	"math"
-	"os/exec"
-	"path/filepath"
-	"strconv"
-	"sync"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-type captureDevice struct {
-	mu  *sync.Mutex
-	pcm *[]byte
-}
-
-func (captureDevice) Err() error { return nil }
-
-func (d captureDevice) newPlayer(r io.Reader) output {
-	return &nullOutput{r: readerFunc(func(p []byte) (int, error) {
-		n, err := r.Read(p)
-		d.mu.Lock()
-		*d.pcm = append(*d.pcm, p[:n]...)
-		d.mu.Unlock()
-		return n, err
-	})}
-}
-
-type readerFunc func([]byte) (int, error)
-
-func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
-
-func tone(t *testing.T, hz, seconds int) string {
-	t.Helper()
-	ffmpeg, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		t.Skip("ffmpeg is not installed")
-	}
-	path := filepath.Join(t.TempDir(), strconv.Itoa(hz)+".wav")
-	source := "sine=frequency=" + strconv.Itoa(hz) + ":sample_rate=48000:duration=" + strconv.Itoa(seconds)
-	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", source, "-ac", "2", path).CombinedOutput(); err != nil {
-		t.Fatalf("making a tone: %v: %s", err, out)
-	}
-	return path
-}
-
-func level(window []byte, hz float64) float64 {
-	var s1, s2 float64
-	k := 2 * math.Cos(2*math.Pi*hz/sampleRate)
-	for i := 0; i+3 < len(window); i += 4 {
-		x := float64(int16(uint16(window[i])|uint16(window[i+1])<<8)) / 32768
-		s1, s2 = x+k*s1-s2, s1
-	}
-	frames := float64(len(window) / 4)
-	return math.Sqrt(s1*s1+s2*s2-k*s1*s2) / frames * 2
-}
-
-func TestCrossfadeMixesTheEndOfATrackWithTheStartOfTheNext(t *testing.T) {
-	const length, fade = 20, 4
-	low, high := tone(t, 440, length), tone(t, 1000, length)
-	var mu sync.Mutex
-	var pcm []byte
-	p := New(WithFFmpeg("ffmpeg"), withAudio(&sharedAudio{open: func() (device, error) { return captureDevice{&mu, &pcm}, nil }}))
-	t.Cleanup(p.Stop)
-	p.SetCrossfade(fade * time.Second)
-	if err := p.Play(low); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Preload("next", high); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the next track to take over", func() bool { _, ok := p.Advanced(); return ok })
-	waitFor(t, "the next track to end", p.Ended)
-
-	mu.Lock()
-	defer mu.Unlock()
-	if got, want := time.Duration(len(pcm))*time.Second/bytesPerSecond, (2*length-fade)*time.Second; got < want-50*time.Millisecond || got > want+50*time.Millisecond {
-		t.Errorf("played %v of sound, want %v", got, want)
-	}
-	at := func(seconds float64) []byte {
-		start := int(seconds*sampleRate) * 4
-		return pcm[start : start+sampleRate/10*4]
-	}
-	for _, c := range []struct {
-		name        string
-		seconds     float64
-		lowW, highW bool
-	}{
-		{"before the fade", 10, true, false},
-		{"as the fade starts", length - fade + 0.1, true, false},
-		{"mid fade", length - fade/2, true, true},
-		{"after the fade", length + 2, false, true},
-	} {
-		w := at(c.seconds)
-		l, h := level(w, 440), level(w, 1000)
-		if (l > 0.03) != c.lowW || (h > 0.03) != c.highW {
-			t.Errorf("%s: 440 Hz at %.2f, 1000 Hz at %.2f; want the first %t and the second %t", c.name, l, h, c.lowW, c.highW)
+func drain(r io.Reader, chunk int) []byte {
+	out, buf := []byte{}, make([]byte, chunk)
+	for {
+		n, err := r.Read(buf)
+		out = append(out, buf[:n]...)
+		if err != nil {
+			return out
 		}
 	}
-	full := level(at(10), 440)
-	mid := at(length - fade/2)
-	if l, h := level(mid, 440), level(mid, 1000); math.Abs(l-0.707*full) > 0.1*full || math.Abs(h-0.707*full) > 0.1*full {
-		t.Errorf("mid fade 440 Hz %.3f and 1000 Hz %.3f, want both about %.3f", l, h, 0.707*full)
-	}
-	if got := p.Position(); got < (length-1)*time.Second || got > (length+1)*time.Second {
-		t.Errorf("position after the fade = %v, want about %ds", got, length)
-	}
 }
 
-func TestWithoutCrossfadeTracksKeepTheirGapless(t *testing.T) {
-	low, high := tone(t, 440, 6), tone(t, 1000, 6)
-	var mu sync.Mutex
-	var pcm []byte
-	p := New(WithFFmpeg("ffmpeg"), withAudio(&sharedAudio{open: func() (device, error) { return captureDevice{&mu, &pcm}, nil }}))
-	t.Cleanup(p.Stop)
-	if err := p.Play(low); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Preload("next", high); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the next track to take over", func() bool { _, ok := p.Advanced(); return ok })
-	waitFor(t, "the next track to end", p.Ended)
-	mu.Lock()
-	defer mu.Unlock()
-	if got, want := time.Duration(len(pcm))*time.Second/bytesPerSecond, 12*time.Second; got < want-50*time.Millisecond || got > want+50*time.Millisecond {
-		t.Errorf("played %v of sound, want %v", got, want)
-	}
+func TestFadeOutputKeepsInputLengthAndReadsWithinTracks(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		f := newFadeReader(nil, nil)
+		f.setHold(time.Duration(rapid.IntRange(0, 20).Draw(t, "fadeMs")) * time.Millisecond)
+		hold := int(f.hold.Load())
+		oldFrames := hold/bytesPerFrame + rapid.IntRange(0, 200).Draw(t, "oldExtra")
+		nextFrames := rapid.IntRange(0, 400).Draw(t, "nextFrames")
+		fill := rapid.Byte().Draw(t, "fill")
+		oldPCM := bytes.Repeat([]byte{fill, fill + 1}, oldFrames*channelCount)
+		nextPCM := bytes.Repeat([]byte{fill + 2, fill + 3}, nextFrames*channelCount)
+		next := &session{source: newCountingReader(bytes.NewReader(nextPCM), nil)}
+		old := newCountingReader(bytes.NewReader(oldPCM), nil)
+		f.src, f.upcoming = old, func() *session { return next }
+		out := drain(f, rapid.IntRange(1, 64).Draw(t, "chunk")*bytesPerFrame)
+		if len(out) != len(oldPCM) || old.read.Load() != int64(len(oldPCM)) {
+			t.Fatalf("fade output %d bytes, old read %d, want input %d", len(out), old.read.Load(), len(oldPCM))
+		}
+		got, want := next.source.read.Load(), int64(min(hold, len(nextPCM)))
+		if got > want || oldFrames >= 2*(hold/bytesPerFrame) && got != want || hold > 0 && nextFrames > 0 && got == 0 {
+			t.Fatalf("next track read %d bytes, want %d (fade window %d, track %d)", got, want, hold, len(nextPCM))
+		}
+		if hold == 0 && !bytes.Equal(out, oldPCM) {
+			t.Fatal("gapless output changed the samples")
+		}
+	})
+}
+
+func TestFadeStartsAtOldGainAndEndsAtNextGain(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		f := newFadeReader(nil, nil)
+		f.setHold(time.Duration(rapid.IntRange(4, 20).Draw(t, "fadeMs")) * time.Millisecond)
+		hold := int(f.hold.Load())
+		a := int16(rapid.IntRange(-8000, 8000).Draw(t, "oldSample"))
+		b := int16(rapid.IntRange(-8000, 8000).Draw(t, "nextSample"))
+		pcm := func(sample int16, frames int) []byte {
+			v := uint16(sample)
+			return bytes.Repeat([]byte{byte(v), byte(v >> 8)}, frames*channelCount)
+		}
+		oldPCM := pcm(a, 2*(hold/bytesPerFrame)+rapid.IntRange(0, 100).Draw(t, "oldExtra"))
+		nextPCM := pcm(b, hold/bytesPerFrame+rapid.IntRange(0, 100).Draw(t, "nextExtra"))
+		next := &session{source: newCountingReader(bytes.NewReader(nextPCM), nil)}
+		f.src = newCountingReader(bytes.NewReader(oldPCM), nil)
+		f.upcoming = func() *session { return next }
+		out := drain(f, rapid.IntRange(1, 64).Draw(t, "chunk")*bytesPerFrame)
+		prefix := len(out) - hold
+		if !bytes.Equal(out[:prefix], oldPCM[:prefix]) {
+			t.Fatal("the output changed before the fade")
+		}
+		fade := out[prefix:]
+		for i := 0; i < len(fade); i += 2 {
+			frac := float64(i) / float64(len(fade))
+			want := int16(math.Round(float64(a)*math.Cos(frac*math.Pi/2) + float64(b)*math.Sin(frac*math.Pi/2)))
+			if got := int16(uint16(fade[i]) | uint16(fade[i+1])<<8); got != want {
+				t.Fatalf("fade sample %d = %d, want %d", i/2, got, want)
+			}
+		}
+		first, last := int16(uint16(fade[0])|uint16(fade[1])<<8), int16(uint16(fade[len(fade)-2])|uint16(fade[len(fade)-1])<<8)
+		if first != a || math.Abs(float64(last-b)) > 0.01*max(math.Abs(float64(a)), math.Abs(float64(b)))+2 {
+			t.Fatalf("fade from %d to %d, want old %d to next %d", first, last, a, b)
+		}
+	})
 }

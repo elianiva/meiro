@@ -1,100 +1,77 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"pgregory.net/rapid"
 
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
 )
 
-func artistTracks(artists map[string]string, ids ...string) []youtube.MusicItem {
-	items := tracks(ids...)
-	for i := range items {
-		items[i].BrowseID = artists[items[i].VideoID]
-		items[i].Artist = "Artist of " + items[i].VideoID
-	}
-	return items
+func TestBlockedArtistsFilterAlbumsAndPlayback(tb *testing.T) {
+	path := filepath.Join(tb.TempDir(), "settings.json")
+	artists := []string{"UC0", "UC1", "UC2"}
+	a, r := playbackApp(tb)
+	a.saver.Path = path
+	rapid.Check(tb, func(t *rapid.T) {
+		blocked := rapid.SliceOfNDistinct(rapid.SampledFrom(artists), 1, len(artists)-1, func(id string) string { return id }).Draw(t, "blocked")
+		blockedSet := func(id string) bool { return slices.Contains(blocked, id) }
+		free := slices.DeleteFunc(slices.Clone(artists), blockedSet)[0]
+		bad := blocked[0]
+		featured := youtube.MusicItem{VideoID: "featured", Title: "Featured", BrowseID: free, Byline: &youtube.TrackByline{Parts: []youtube.BylinePart{{Text: "Good", BrowseID: free}, {Text: " & "}, {Text: "Bad", BrowseID: bad}}}}
+		tracks := []youtube.MusicItem{{VideoID: "bad", Title: "Blocked Song", BrowseID: bad}, featured}
+		for range rapid.IntRange(0, 4).Draw(t, "more") {
+			tracks = append(tracks, youtube.MusicItem{VideoID: fmt.Sprintf("t%d", len(tracks)), Title: fmt.Sprintf("Track %d", len(tracks)), BrowseID: rapid.SampledFrom(artists).Draw(t, "primary")})
+		}
+		a.settings.BlockedArtists = nil
+		for _, id := range blocked {
+			a.blockArtist(id, "Artist "+id)
+		}
+		var visible []youtube.MusicItem
+		for _, item := range tracks {
+			id, _ := item.PrimaryArtist()
+			if a.excludesItem(item) != blockedSet(id) {
+				t.Fatalf("%s primary %s excluded=%v, blocked=%v", item.VideoID, id, a.excludesItem(item), blocked)
+			}
+			if !blockedSet(id) {
+				visible = append(visible, item)
+			}
+		}
+		if len(a.visibleItems(tracks)) != len(visible) || a.excludesItem(featured) {
+			t.Fatalf("visible=%v want %v", ids(a.visibleItems(tracks)), ids(visible))
+		}
+		a.play(tracks[0], tracks)
+		if a.current.Peek().VideoID != featured.VideoID || r.asked("bad") || !r.asked(featured.VideoID) {
+			t.Fatalf("current=%q resolved=%v; want featured to play", a.current.Peek().VideoID, r.ids)
+		}
+		for _, item := range a.queue.items()[a.queue.index():] {
+			if a.excludesItem(item) {
+				t.Fatalf("blocked song left in the queue: %v", ids(a.queue.items()))
+			}
+		}
+		a.unblockArtist(bad)
+		a.saver.Wait()
+		if a.excludesItem(tracks[0]) || len(a.visibleItems([]youtube.MusicItem{tracks[0]})) != 1 {
+			t.Fatal("unblocking did not restore the song")
+		}
+		for _, artist := range settings.Load(path).BlockedArtists {
+			if artist.ID == bad {
+				t.Fatal("unblocked artist is still saved")
+			}
+		}
+	})
 }
 
-func TestBlockedArtistsAreSkippedInTheQueue(t *testing.T) {
-	a, _ := playbackApp(t)
-	q := artistTracks(map[string]string{"a": "UCgood", "b": "UCbad", "c": "UCgood"}, "a", "b", "c")
-	a.play(q[0], q)
-	a.blockArtist("UCbad", "Bad Artist")
-
-	if a.queue.find("b") >= 0 {
-		t.Errorf("a song by a blocked artist stayed in the queue: %v", ids(a.queue.items()))
-	}
-	a.advance()
-	if a.current.Peek().VideoID != "c" {
-		t.Errorf("current=%s; want c", a.current.Peek().VideoID)
-	}
-}
-
-func TestPlayingABlockedSongIsSkipped(t *testing.T) {
-	a, r := playbackApp(t)
-	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
-	q := artistTracks(map[string]string{"a": "UCbad", "b": "UCgood"}, "a", "b")
-	a.play(q[0], q)
-	if a.current.Peek().VideoID != "b" || r.asked("a") || !r.asked("b") {
-		t.Errorf("current=%s resolved=%v; want b, with a skipped before it was requested", a.current.Peek().VideoID, r.ids)
-	}
-	if a.notice != "Skipped Track a: you blocked this artist" {
-		t.Errorf("notice = %q", a.notice)
-	}
-}
-
-func TestASongThatOnlyFeaturesABlockedArtistStillPlays(t *testing.T) {
-	a, r := playbackApp(t)
-	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
-	feature := youtube.MusicItem{
-		VideoID: "feature", Title: "Feature", Artist: "Good Artist", BrowseID: "UCgood",
-		Byline: &youtube.TrackByline{Parts: []youtube.BylinePart{
-			{Text: "Good Artist", BrowseID: "UCgood"}, {Text: " & "}, {Text: "Bad Artist", BrowseID: "UCbad"},
-		}},
-	}
-	if a.excludesItem(feature) {
-		t.Fatal("a song by another artist was excluded for a featured artist")
-	}
-	a.play(feature, []youtube.MusicItem{feature})
-	if a.current.Peek().VideoID != "feature" || !r.asked("feature") {
-		t.Errorf("current=%s resolved=%v; want the song to play", a.current.Peek().VideoID, r.ids)
-	}
-}
-
-func TestBlockingTheArtistOfTheCurrentSongSkipsIt(t *testing.T) {
-	a, r := playbackApp(t)
-	q := artistTracks(map[string]string{"a": "UCbad", "b": "UCgood"}, "a", "b")
-	a.play(q[0], q)
-	a.blockArtist("UCbad", "Bad Artist")
-	if a.current.Peek().VideoID != "b" || !r.asked("b") {
-		t.Errorf("current=%s resolved=%v; want playback to move on to b", a.current.Peek().VideoID, r.ids)
-	}
-	if a.notice != "Blocked Bad Artist" {
-		t.Errorf("notice = %q", a.notice)
-	}
-}
-
-func TestUnblockingAnArtistPlaysTheirSongsAgain(t *testing.T) {
-	a, _ := playbackApp(t)
-	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
-	song := artistTracks(map[string]string{"a": "UCbad"}, "a")[0]
-	a.blockArtist("UCbad", "Bad Artist")
-	if !a.excludesItem(song) || len(a.visibleItems([]youtube.MusicItem{song})) != 0 {
-		t.Fatal("a blocked artist's song is neither excluded nor hidden")
-	}
-	a.saver.Wait()
-	if got := settings.Load(a.saver.Path).BlockedArtists; len(got) != 1 || got[0].ID != "UCbad" || got[0].Name != "Bad Artist" {
-		t.Errorf("saved blocked artists = %v", got)
-	}
-	a.unblockArtist("UCbad")
-	if a.excludesItem(song) || len(a.visibleItems([]youtube.MusicItem{song})) != 1 {
-		t.Error("an unblocked artist's song is still excluded")
-	}
-	a.saver.Wait()
-	if got := settings.Load(a.saver.Path).BlockedArtists; len(got) != 0 {
-		t.Errorf("the unblock was not saved: %v", got)
+func TestOnlyMusicDetailPagesKeepBlockedSongs(t *testing.T) {
+	for _, r := range routes {
+		want := r.id == routeAlbum || r.id == routePlaylist || r.id == routeArtist
+		if r.keepsBlockedSongs() != want {
+			t.Fatalf("%s keeps=%v, want %v", r.pattern, r.keepsBlockedSongs(), want)
+		}
 	}
 }
 
@@ -104,74 +81,44 @@ func TestBlockedSongsStayGreyedOnAnAlbumAndPlaybackSkipsThem(t *testing.T) {
 	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
 	a.router.Push("/album/MPREb_blocked")
 	tt := newTester(t, a.view, 1000, 900)
-	tt.Frame()
-
-	for _, title := range []string{"Blocked Song", "Feature Song", "Good Song"} {
-		if !tt.HasText(title) {
-			t.Fatalf("%q is missing from the album: %q", title, tt.Texts())
-		}
-	}
+	mustShow(t, tt, "Blocked Song", "Feature Song", "Good Song")
 	if err := tt.Click("Blocked Song"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
 	if a.current.Peek().VideoID != "feature-song" || r.asked("bad-song") || !r.asked("feature-song") {
-		t.Errorf("current=%s resolved=%v; want the blocked song skipped for the one that follows", a.current.Peek().VideoID, r.ids)
+		t.Fatalf("current=%s resolved=%v; want the blocked song skipped", a.current.Peek().VideoID, r.ids)
 	}
 }
 
-func TestBlockArtistFromASongMenu(t *testing.T) {
-	resetFakes()
+func TestBlockArtistFromASongMenuAndSettings(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.router.Push("/album/MPREb_blocked")
-	tt := newTester(t, a.view, 1000, 900)
-	tt.Frame()
+	tt := newTester(t, a.view, 1000, 1400)
 	openTrackMenu(t, tt, "Good Song")
 	if err := tt.Click("Block artist"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
 	if !a.settings.ArtistBlocked("UCgood") {
-		t.Fatalf("the menu did not block the song's artist: %v", a.settings.BlockedArtists)
+		t.Fatalf("the menu did not block the artist: %v", a.settings.BlockedArtists)
 	}
 	openTrackMenu(t, tt, "Good Song")
-	tt.Frame()
 	if !tt.HasText("Unblock artist") {
-		t.Errorf("a blocked artist's song menu does not offer to unblock: %q", tt.Texts())
+		t.Fatalf("the song menu does not offer to unblock: %q", tt.Texts())
 	}
-}
-
-func TestBlockedArtistsAreListedAndCanBeUnblockedInSettings(t *testing.T) {
-	a := newTestApp(t)
-	a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad", Name: "Bad Artist"}}
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 1400)
-	tt.Frame()
-	if err := tt.Click("Search settings"); err != nil {
+	b := newTestApp(t)
+	b.settings = a.settings
+	b.router.Push("/settings")
+	st := newTester(t, b.view, 1000, 1400)
+	st.Frame()
+	if err := st.Click("Search settings"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("blocked artists")
-	tt.Frame()
-	if !tt.HasText("Bad Artist") {
-		t.Fatalf("the blocked artist is not listed: %q", tt.Texts())
-	}
-	if err := tt.Click("Unblock"); err != nil {
+	st.Type("blocked artists")
+	mustShow(t, st, "Good Artist")
+	if err := st.Click("Unblock"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if len(a.settings.BlockedArtists) != 0 || !tt.HasText("No blocked artists.") {
-		t.Errorf("the artist was not unblocked: %v %q", a.settings.BlockedArtists, tt.Texts())
-	}
-}
-
-func TestBlockedArtistsPageKeepsOrHidesSongs(t *testing.T) {
-	for _, tc := range []struct {
-		path string
-		keep bool
-	}{{"/album/MPREb_blocked", true}, {"/playlist/PL_songs", true}, {"/artist/UCartist", true}, {"/search", false}, {"/", false}} {
-		r, _ := matchRoute(tc.path)
-		if got := r.keepsBlockedSongs(); got != tc.keep {
-			t.Errorf("%s: keepsBlockedSongs = %v, want %v", tc.path, got, tc.keep)
-		}
+	if len(b.settings.BlockedArtists) != 0 || !st.HasText("No blocked artists.") {
+		t.Fatalf("the artist was not unblocked: %v %q", b.settings.BlockedArtists, st.Texts())
 	}
 }

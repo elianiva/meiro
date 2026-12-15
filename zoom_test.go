@@ -6,119 +6,81 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
 
 	"github.com/elianiva/meiro/internal/settings"
 )
 
-type contentSize struct{ w, h float32 }
-
-func sizedWindow(t *testing.T, a *app, w, h float32) (*ui.Tester, func() contentSize) {
-	t.Helper()
+func zoomWindow(t testing.TB, a *app, w, h float32) (*ui.Tester, func() ui.Size) {
 	var size ui.Reader[ui.Size]
-	tt := newTester(t, func() {
-		size = ui.Current().Size()
-		a.view()
-	}, w, h)
-	return tt, func() contentSize {
-		sz := size.Peek()
-		return contentSize{sz.Width, sz.Height}
-	}
+	tt := newTester(t, func() { size = ui.Current().Size(); a.view() }, w, h)
+	return tt, size.Peek
 }
 
-func TestZoomShortcutsScaleTheWindow(t *testing.T) {
-	a := newTestApp(t)
-	tt, size := sizedWindow(t, a, 1000, 700)
-	tt.Frame()
-	if got := size(); got != (contentSize{1000, 700}) {
-		t.Fatalf("unzoomed content = %v, want 1000x700", got)
-	}
-
-	tt.Key(ui.Cmd, ui.KeyEqual)
-	tt.Frame()
-	if a.settings.Zoom != 110 {
-		t.Fatalf("zoom in kept %d%%, want 110%%", a.settings.Zoom)
-	}
-	want := contentSize{1000 / 1.1, 700 / 1.1}
-	if got := size(); math.Abs(float64(got.w-want.w)) > 0.5 || math.Abs(float64(got.h-want.h)) > 0.5 {
-		t.Errorf("zoomed content = %v, want %v", got, want)
-	}
-
-	tt.Key(ui.Cmd, ui.KeyMinus)
-	tt.Frame()
-	if a.settings.Zoom != settings.DefaultZoom {
-		t.Errorf("zoom out kept %d%%, want %d%%", a.settings.Zoom, settings.DefaultZoom)
-	}
-
-	tt.Key(ui.Cmd, ui.KeyMinus)
-	tt.Frame()
-	if a.settings.Zoom != 90 {
-		t.Errorf("zoom out kept %d%%, want 90%%", a.settings.Zoom)
-	}
-
-	tt.Key(ui.Cmd, ui.Key0)
-	tt.Frame()
-	if got := size(); got != (contentSize{1000, 700}) {
-		t.Errorf("after reset the content = %v, want 1000x700", got)
-	}
-
-	a.settings.Zoom = settings.MaxZoom
-	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyEqual)
-	tt.Frame()
-	if a.settings.Zoom != settings.MaxZoom {
-		t.Errorf("zoom in went past the end to %d%%", a.settings.Zoom)
-	}
+func TestZoomShortcutsScaleWithinClampedBounds(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		w, h := float32(rapid.IntRange(600, 1600).Draw(t, "w")), float32(rapid.IntRange(400, 1000).Draw(t, "h"))
+		a := newTestApp(r)
+		a.settings.Zoom = rapid.SampledFrom([]int{settings.MinZoom, settings.DefaultZoom, settings.MaxZoom}).Draw(t, "zoom")
+		tt, size := zoomWindow(r, a, w, h)
+		tt.Frame()
+		want := a.settings.Zoom
+		check := func() {
+			sz := size()
+			if a.settings.Zoom != want || math.Abs(float64(sz.Width-w*100/float32(want))) > 0.5 || math.Abs(float64(sz.Height-h*100/float32(want))) > 0.5 {
+				t.Fatalf("at %d%%: settings %d%%, content %vx%v", want, a.settings.Zoom, sz.Width, sz.Height)
+			}
+		}
+		for _, key := range rapid.Permutation([]string{"in", "out", "reset"}).Draw(t, "keys") {
+			switch key {
+			case "in":
+				tt.Key(ui.Cmd, ui.KeyEqual)
+				want = min(want+settings.ZoomStep, settings.MaxZoom)
+			case "out":
+				tt.Key(ui.Cmd, ui.KeyMinus)
+				want = max(want-settings.ZoomStep, settings.MinZoom)
+			case "reset":
+				tt.Key(ui.Cmd, ui.Key0)
+				want = settings.DefaultZoom
+			}
+			check()
+		}
+	})
 }
 
-func TestSettingsZoomButtonsChangeTheInterface(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/settings")
-	tt, _ := sizedWindow(t, a, 1000, 4000)
-	tt.Frame()
-	if !tt.HasText(strconv.Itoa(settings.DefaultZoom) + "%") {
-		t.Fatalf("no zoom control: %q", tt.Texts())
-	}
-
-	if err := tt.Click("Zoom in"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.settings.Zoom != 110 {
-		t.Fatalf("zoomed to %d%%, want 110%%", a.settings.Zoom)
-	}
-	if !tt.HasText("110%") {
-		t.Errorf("the control does not show the new zoom: %q", tt.Texts())
-	}
-
-	if err := tt.Click("Zoom out"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.settings.Zoom != settings.DefaultZoom {
-		t.Errorf("zoomed back to %d%%, want %d%%", a.settings.Zoom, settings.DefaultZoom)
-	}
+func TestSettingsZoomButtonsStepTheSameScale(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		a := newTestApp(r)
+		a.router.Push("/settings")
+		tt := newTester(r, a.view, 1000, 1600)
+		r.must(tt.Click("Search settings") == nil, "no settings search")
+		tt.Type("theme")
+		want := a.settings.Zoom
+		if !tt.HasText(strconv.Itoa(want) + "%") {
+			t.Fatalf("no zoom control: %q", tt.Texts())
+		}
+		for _, label := range rapid.SliceOfN(rapid.SampledFrom([]string{"Zoom in", "Zoom out"}), 1, 3).Draw(t, "clicks") {
+			r.must(tt.Click(label) == nil, "no %s", label)
+			want = min(max(want+map[string]int{"Zoom in": settings.ZoomStep, "Zoom out": -settings.ZoomStep}[label], settings.MinZoom), settings.MaxZoom)
+			if a.settings.Zoom != want || !tt.HasText(strconv.Itoa(want)+"%") {
+				t.Fatalf("after %s: zoom = %d%%, shown %q, want %d%%", label, a.settings.Zoom, tt.Texts(), want)
+			}
+		}
+	})
 }
 
-// On Linux the page keeps clear of GTK's window buttons over the band the
-// window gives them (issue #350): GTK 4.22 with Breeze measured that band
-// 4 px tall, and the page then covered and cut the buttons.
-func TestPageStartsBelowLinuxWindowButtons(t *testing.T) {
+func TestPageStartsBelowLinuxWindowButtons(tb *testing.T) {
 	height := float32(titleBarHeight("linux"))
-	if height < 40 {
-		t.Fatalf("Linux title bar is %v px, too short for Breeze's 46 px window buttons", height)
+	if height < 40 || titleBarHeight("windows") != 0 {
+		tb.Fatalf("title bar heights: linux %v, windows %v", titleBarHeight("linux"), titleBarHeight("windows"))
 	}
-	if got := titleBarHeight("windows"); got != 0 {
-		t.Fatalf("Windows title bar height = %d, want 0 (MyGo's own)", got)
-	}
-	a := newTestApp(t)
-	tt, _ := sizedWindow(t, a, 1000, 700)
-	tt.SetTitleBar(ui.TitleBar{Height: height, Right: 105, Bottom: height})
-	tt.Frame()
-	account, ok := tt.Find("Account")
-	if !ok {
-		t.Fatal("no Account button in the top bar")
-	}
-	if account.Y < height {
-		t.Fatalf("the top bar's Account button starts at y=%v, under the %v px band of the window buttons", account.Y, height)
-	}
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		w, h := float32(rapid.IntRange(640, 1600).Draw(t, "w")), float32(rapid.IntRange(480, 1000).Draw(t, "h"))
+		tt, _ := zoomWindow(r, newTestApp(r), w, h)
+		tt.SetTitleBar(ui.TitleBar{Height: height, Right: 105, Bottom: height})
+		account, ok := tt.Find("Account")
+		if !ok || account.Y < height {
+			t.Fatalf("window %vx%v: Account at y=%v (%v), want below the %v px band", w, h, account.Y, ok, height)
+		}
+	})
 }

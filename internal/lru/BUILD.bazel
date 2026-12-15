@@ -11,4 +11,5 @@ go_test(
     name = "lru_test",
     srcs = ["lru_test.go"],
     embed = [":lru"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

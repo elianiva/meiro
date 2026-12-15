@@ -1,26 +1,22 @@
 package youtube
 
 import (
-	"encoding/json"
+	"fmt"
 	"testing"
+
+	"pgregory.net/rapid"
 )
 
-func TestArtistPagesSaySubscribed(t *testing.T) {
-	page := func(button string) string {
-		return `{"header":{"musicImmersiveHeaderRenderer":{"title":{"runs":[{"text":"A"}]},` + button + `}}}`
-	}
-	for _, test := range []struct {
-		name, page string
-		want       Subscription
-	}{
-		{"followed", page(`"subscriptionButton":{"subscribeButtonRenderer":{"subscribed":true,"channelId":"UC1"}}`), Subscription{"UC1", true}},
-		{"not followed", page(`"subscriptionButton":{"subscribeButtonRenderer":{"subscribed":false,"channelId":"UC1"}}`), Subscription{"UC1", false}},
-		{"no channel to write", page(`"subscriptionButton":{"subscribeButtonRenderer":{"subscribed":true}}`), Subscription{}},
-		{"no button", page(`"x":1`), Subscription{}},
-		{"not in the header", `{"contents":{"subscribeButtonRenderer":{"subscribed":true,"channelId":"UC1"}}}`, Subscription{}},
-	} {
-		if got := browseResult(decodeResponse(json.RawMessage(test.page))).Subscription; got != test.want {
-			t.Errorf("%s: subscription %+v, want %+v", test.name, got, test.want)
+func TestHeaderSubscriptionReadsOnlyTheHeaderButton(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		channel, subscribed, where := rapid.StringMatching(`[A-Za-z0-9]{0,8}`).Draw(t, "channel"), rapid.Bool().Draw(t, "subscribed"), rapid.SampledFrom([]string{"header", "contents", "none"}).Draw(t, "where")
+		body := map[string]string{"header": `{"header":{"musicImmersiveHeaderRenderer":{"subscriptionButton":` + fmt.Sprintf(`{"subscribeButtonRenderer":{"subscribed":%t,"channelId":%q}}`, subscribed, channel) + `}}}`, "contents": `{"contents":` + fmt.Sprintf(`{"subscribeButtonRenderer":{"subscribed":%t,"channelId":%q}}`, subscribed, channel) + `}`, "none": `{"header":{"musicImmersiveHeaderRenderer":{"title":{"runs":[{"text":"A"}]}}}}`}[where]
+		want := Subscription{}
+		if where == "header" && channel != "" {
+			want = Subscription{ChannelID: channel, Subscribed: subscribed}
 		}
-	}
+		if got := browseResult(decodeResponse([]byte(body))).Subscription; got != want {
+			t.Fatalf("%s %q %t: got %+v, want %+v", where, channel, subscribed, got, want)
+		}
+	})
 }

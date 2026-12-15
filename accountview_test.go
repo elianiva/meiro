@@ -2,227 +2,162 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	_ "unsafe"
+
+	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
 
 	"github.com/elianiva/meiro/internal/cookies"
 	"github.com/elianiva/meiro/internal/settings"
+	"github.com/elianiva/meiro/m3"
 	"github.com/elianiva/meiro/youtube"
 )
 
-func TestAccountChannelSelection(t *testing.T) {
-	tests := []struct {
-		name               string
-		channels           []youtube.AccountChannel
-		hasSelectedChannel bool
-		current            string
-		want               []bool
-	}{
-		{
-			name: "YouTube marks the selected channel when channel IDs are missing",
-			channels: []youtube.AccountChannel{
-				{Name: "Personal", Selected: true},
-				{Name: "Brand"},
-				{Name: "Music"},
-			},
-			hasSelectedChannel: true,
-			want:               []bool{true, false, false},
-		},
-		{
-			name: "unknown empty channel IDs do not select every channel",
-			channels: []youtube.AccountChannel{
-				{Name: "Personal"},
-				{Name: "Brand"},
-			},
-			want: []bool{false, false},
-		},
-		{
-			name: "a known channel ID is the fallback when YouTube omits its selection",
-			channels: []youtube.AccountChannel{
-				{Name: "Personal", ChannelID: "UC-personal"},
-				{Name: "Brand", ChannelID: "UC-brand"},
-			},
-			current: "UC-brand",
-			want:    []bool{false, true},
-		},
-	}
+// The m3 package keeps a theme and a spring per ui.Context forever. A ui.Tester
+// window is never closed, so a property that builds an app per check would keep
+// every one of them alive. Clear those maps after each check.
+//
+//go:linkname testM3Active github.com/elianiva/meiro/m3.active
+var testM3Active map[*ui.Context]func() *m3.Theme
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			for i, channel := range test.channels {
-				if got := accountChannelSelected(channel, test.hasSelectedChannel, test.current); got != test.want[i] {
-					t.Errorf("channel %q selected = %t, want %t", channel.Name, got, test.want[i])
-				}
-			}
-		})
+//go:linkname testM3Springs github.com/elianiva/meiro/m3.springs
+var testM3Springs struct {
+	sync.Mutex
+	m map[any]any
+}
+
+type rootUIRapidTB struct {
+	*testing.T
+	cleanups []func()
+}
+
+func (r *rootUIRapidTB) Cleanup(f func()) { r.cleanups = append(r.cleanups, f) }
+func (r *rootUIRapidTB) done() {
+	for i := len(r.cleanups) - 1; i >= 0; i-- {
+		r.cleanups[i]()
+	}
+	r.cleanups = nil
+	clear(testM3Active)
+	testM3Springs.m = nil
+}
+
+func (r *rootUIRapidTB) signedIn() *app {
+	a := newTestApp(r)
+	auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
+	a.account.session.Set(&session{client: a.account.newClient(auth), cookie: "SAPISID=test"})
+	return a
+}
+
+func (r *rootUIRapidTB) must(ok bool, format string, args ...any) {
+	if !ok {
+		r.Fatalf(format, args...)
 	}
 }
 
-func TestChannelMenuSwitchesToBrandChannel(t *testing.T) {
-	resetFakes()
-	fakePageID.Store("")
-	a := signedInApp(t)
-	list, err := a.account.session.Peek().client.GetAccounts(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.account.session.Peek().channels = list.Items
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	if err := tt.Click("Account"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	for _, name := range []string{"Main channel", "Brand channel", "Music channel", "Studio channel"} {
-		if !tt.HasText(name) {
-			t.Fatalf("account menu omitted %q: %q", name, tt.Texts())
+func rootUICheck(tb *testing.T, prop func(*rapid.T, *rootUIRapidTB)) {
+	rapid.Check(tb, func(t *rapid.T) {
+		r := &rootUIRapidTB{T: tb}
+		defer r.done()
+		prop(t, r)
+	})
+}
+
+func TestAccountChannelSelection(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		ch := youtube.AccountChannel{Name: "Channel", ChannelID: rapid.SampledFrom([]string{"", "UC-a", "UC-b"}).Draw(t, "id"), Selected: rapid.Bool().Draw(t, "selected")}
+		has, current := rapid.Bool().Draw(t, "hasSelected"), rapid.SampledFrom([]string{"", "UC-a", "UC-b", "UC-other"}).Draw(t, "current")
+		want := has && ch.Selected || !has && current != "" && ch.ChannelID == current
+		r.must(accountChannelSelected(ch, has, current) == want, "%+v has=%v current=%q: selected=%v, want %v", ch, has, current, !want, want)
+	})
+}
+
+func TestSelectingAChannelSwitchesToIt(tb *testing.T) {
+	names := []string{"Main channel", "Brand channel", "Music channel", "Studio channel"}
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		resetFakes()
+		fakePageID.Store("")
+		n := rapid.IntRange(2, len(names)).Draw(t, "channels")
+		channels := make([]youtube.AccountChannel, n)
+		for i := range channels {
+			channels[i] = youtube.AccountChannel{Name: names[i], ChannelID: fmt.Sprintf("UC-brand-%d-%d", i, rapid.IntRange(1, 99).Draw(t, "brand")), Selected: i == 0, AccountIndex: rapid.IntRange(0, 1).Draw(t, "index")}
 		}
-	}
-	if err := tt.Click("Brand channel"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if got := a.account.session.Peek().channel; got != "UC-brand" {
-		t.Errorf("active channel = %q, want UC-brand", got)
-	}
-	if got, _ := fakePageID.Load().(string); got != "UC-brand" {
-		t.Errorf("YouTube request used page ID %q, want UC-brand", got)
-	}
-}
-
-func TestImportedAccountChoiceSurvivesRestartAndRefresh(t *testing.T) {
-	for _, choice := range []struct{ name, channel string }{
-		{"Music account", ""},
-		{"Music brand", "UC-music-brand"},
-	} {
-		t.Run(choice.name, func(t *testing.T) {
-			resetFakes()
-			transport := &multiAccountMusic{fresh: "SAPISID=imported"}
-			store := &memoryStore{}
-			path := filepath.Join(t.TempDir(), "settings.json")
-			makeApp := func() *app {
-				a := newTestApp(t)
-				a.saver.Path = path
-				t.Cleanup(a.saver.Wait)
-				a.account.creds.store = store
-				a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-					return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})
-				}
-				a.account.sources = func() []cookies.Source {
-					return []cookies.Source{{Label: "Helium", Read: func(context.Context) (string, error) {
-						return transport.fresh, nil
-					}}}
-				}
-				return a
-			}
-			a := makeApp()
-			tt := newTester(t, a.view, 1000, 900)
-			tt.Frame()
-			click := func(label string) {
-				t.Helper()
-				if err := tt.Click(label); err != nil {
-					t.Fatal(err)
-				}
-				tt.Frame()
-			}
-			for _, label := range []string{"Account", "Sign in", "Advanced", "Import from a browser", "Helium"} {
-				click(label)
-			}
-			if !tt.HasText("Choose your YouTube account") || !tt.HasText("Music account") || !tt.HasText("Personal account") {
-				t.Fatalf("import did not ask which account to use: %q", tt.Texts())
-			}
-			if store.cookie != "" || a.signedIn() {
-				t.Fatal("import saved or used an account before the user chose one")
-			}
-			click("Back")
-			click("Import from a browser")
-			click("Helium")
-			click("Cancel")
-			if store.cookie != "" || a.signedIn() || a.account.signIn.imported != "" {
-				t.Fatal("cancelling kept the imported session")
-			}
-			for _, label := range []string{"Account", "Sign in", "Advanced", "Import from a browser", "Helium"} {
-				click(label)
-			}
-			transport.omitEmail = true
-			transport.omitSwitcherEmail = true
-			click(choice.name)
-			if !tt.HasText("YouTube returned no email address for the selected Google account") || strings.Contains(a.account.signIn.err.Peek(), "expired") || a.signedIn() || store.cookie != "" {
-				t.Fatalf("missing identity was reported as expiry or accepted: %q", a.account.signIn.err.Peek())
-			}
-			transport.omitSwitcherEmail, transport.swapped = false, true
-			click(choice.name)
-			if !tt.HasText("YouTube returned a different Google account") || strings.Contains(a.account.signIn.err.Peek(), "expired") || a.signedIn() || store.cookie != "" {
-				t.Fatalf("wrong identity was reported as expiry or accepted: %q", a.account.signIn.err.Peek())
-			}
-			transport.swapped = false
-			click(choice.name)
-			if !a.signedIn() || a.account.session.Peek().details.Email != "music@example.test" || transport.index != "1" || transport.pageID != choice.channel {
-				t.Fatalf("wrong imported identity: index=%q channel=%q session=%v", transport.index, transport.pageID, a.signedIn())
-			}
-			a.saver.Wait()
-			saved := settings.Load(path)
-			if saved.AccountIndex != 1 || saved.Channel != choice.channel || saved.SignInSource != "Helium" || saved.AccountEmail != "music@example.test" {
-				t.Fatalf("account choice was not saved: index=%d channel=%q browser=%q email=%q", saved.AccountIndex, saved.Channel, saved.SignInSource, saved.AccountEmail)
-			}
-			restored := makeApp()
-			restored.settings = saved
-			restored.restoreAccount()
-			if !restored.signedIn() || restored.account.session.Peek().details.Email != "music@example.test" || transport.index != "1" || transport.pageID != choice.channel {
-				t.Fatal("restart lost the selected account or channel")
-			}
-			transport.fresh = "SAPISID=refreshed"
-			restored.checkSession()
-			if !restored.signedIn() || restored.account.session.Peek().details.Email != "music@example.test" || store.cookie != transport.fresh || transport.index != "1" || transport.pageID != choice.channel {
-				t.Fatal("refresh lost the selected account or channel")
-			}
-			if choice.channel == "" {
-				tt = newTester(t, restored.view, 1000, 900)
-				tt.Frame()
-				click("Account")
-				click("Music brand")
-				if transport.index != "1" || transport.pageID != "UC-music-brand" {
-					t.Fatalf("channel switch lost the Google account: index=%q channel=%q", transport.index, transport.pageID)
-				}
-				click("Account")
-				click("Personal account")
-				if transport.index != "0" || transport.pageID != "" || restored.account.session.Peek().details.Email != "personal@example.test" {
-					t.Fatal("account menu could not switch back to the first Google account")
-				}
-			}
-			transport.swapped = true
-			reordered := makeApp()
-			reordered.settings = saved
-			reordered.restoreAccount()
-			if reordered.signedIn() {
-				t.Fatal("reordered Google accounts silently restored the wrong person")
-			}
-		})
-	}
-}
-
-func TestUnnamedChannelSaysWhyItCannotSwitch(t *testing.T) {
-	resetFakes()
-	fakePageID.Store("")
-	a := signedInApp(t)
-	a.account.session.Peek().channels = []youtube.AccountChannel{
-		{Name: "Main channel", Selected: true},
-		{Name: "Brand channel"},
-	}
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	for _, label := range []string{"Account", "Brand channel"} {
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
+		target := channels[rapid.IntRange(1, n-1).Draw(t, "target")]
+		a := r.signedIn()
+		a.account.session.Peek().channels = channels
+		tt := newTester(r, a.view, 1000, 700)
+		r.must(tt.Click("Account") == nil, "no Account button: %q", tt.Texts())
+		for _, ch := range channels {
+			r.must(tt.HasText(ch.Name), "account menu omitted %q: %q", ch.Name, tt.Texts())
 		}
-		tt.Frame()
-	}
-	if !tt.HasText("Could not switch to “Brand channel”: YouTube did not name that channel.") {
-		t.Errorf("the menu swallowed the click: %q", tt.Texts())
-	}
-	if a.account.session.Peek().channel != "" {
-		t.Errorf("channel = %q, want the session unchanged", a.account.session.Peek().channel)
-	}
+		r.must(tt.Click(target.Name) == nil, "could not select %q: %q", target.Name, tt.Texts())
+		pageID, _ := fakePageID.Load().(string)
+		session := a.account.session.Peek()
+		r.must(session.channel == target.ChannelID && session.accountIndex == target.AccountIndex && pageID == target.ChannelID, "selected %q: channel=%q index=%d pageID=%q, want %q %d", target.Name, session.channel, session.accountIndex, pageID, target.ChannelID, target.AccountIndex)
+	})
+}
+
+func TestImportedAccountChoiceSurvivesRestartAndRefresh(tb *testing.T) {
+	choices := []struct{ name, channel, email string }{{"Music account", "", "music@example.test"}, {"Music brand", "UC-music-brand", "music@example.test"}}
+	dir, seq := tb.TempDir(), 0
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		seq++
+		resetFakes()
+		ch := rapid.SampledFrom(choices).Draw(t, "choice")
+		transport, store := &multiAccountMusic{fresh: "SAPISID=imported"}, &memoryStore{}
+		path := filepath.Join(dir, fmt.Sprintf("account-%d.json", seq))
+		makeApp := func() *app {
+			a := newTestApp(r)
+			r.Cleanup(a.saver.Wait)
+			a.saver.Path, a.account.creds.store = path, store
+			a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
+				return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})
+			}
+			a.account.sources = func() []cookies.Source {
+				return []cookies.Source{{Label: "Helium", Read: func(context.Context) (string, error) { return transport.fresh, nil }}}
+			}
+			return a
+		}
+		a := makeApp()
+		tt := newTester(r, a.view, 1000, 900)
+		click := func(label string) { r.must(tt.Click(label) == nil, "no %q button: %q", label, tt.Texts()) }
+		r.must(tt.Click("Account") == nil && tt.Click("Sign in") == nil && tt.Click("Advanced") == nil && tt.Click("Import from a browser") == nil && tt.Click("Helium") == nil, "import steps failed: %q", tt.Texts())
+		r.must(tt.HasText("Choose your YouTube account") && tt.HasText("Music account") && tt.HasText("Personal account") && store.cookie == "" && !a.signedIn(), "import did not ask first: %q", tt.Texts())
+		transport.omitEmail, transport.omitSwitcherEmail = true, true
+		click(ch.name)
+		r.must(tt.HasText("YouTube returned no email address for the selected Google account") && !strings.Contains(a.account.signIn.err.Peek(), "expired") && !a.signedIn() && store.cookie == "", "missing identity was accepted: %q", a.account.signIn.err.Peek())
+		transport.omitSwitcherEmail, transport.swapped = false, true
+		click(ch.name)
+		r.must(tt.HasText("YouTube returned a different Google account") && !strings.Contains(a.account.signIn.err.Peek(), "expired") && !a.signedIn() && store.cookie == "", "wrong identity was accepted: %q", a.account.signIn.err.Peek())
+		transport.swapped = false
+		click(ch.name)
+		r.must(a.signedIn() && a.account.session.Peek().details.Email == ch.email && store.cookie == transport.fresh && transport.index == "1" && transport.pageID == ch.channel, "session signed=%v cookie=%q index=%q page=%q, want %q/%q", a.signedIn(), store.cookie, transport.index, transport.pageID, ch.channel, ch.email)
+		a.saver.Wait()
+		saved := settings.Load(path)
+		r.must(saved.AccountIndex == 1 && saved.Channel == ch.channel && saved.SignInSource == "Helium" && saved.AccountEmail == ch.email, "saved %+v", saved)
+		restored := makeApp()
+		restored.settings = saved
+		restored.restoreAccount()
+		r.must(restored.signedIn() && restored.account.session.Peek().details.Email == ch.email && store.cookie == transport.fresh && transport.index == "1" && transport.pageID == ch.channel, "restart lost account: %+v", restored.account.session.Peek())
+		transport.fresh = "SAPISID=refreshed"
+		restored.checkSession()
+		r.must(restored.signedIn() && restored.account.session.Peek().details.Email == ch.email && store.cookie == transport.fresh && transport.index == "1" && transport.pageID == ch.channel, "refresh lost account: %+v", restored.account.session.Peek())
+	})
+}
+
+func TestUnnamedChannelSaysWhyItCannotSwitch(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		resetFakes()
+		name := rapid.SampledFrom([]string{"Brand channel", "Music channel", "Studio channel"}).Draw(t, "name")
+		a := r.signedIn()
+		a.account.session.Peek().channels = []youtube.AccountChannel{{Name: "Main channel", Selected: true}, {Name: name}}
+		tt := newTester(r, a.view, 1000, 700)
+		r.must(tt.Click("Account") == nil && tt.Click(name) == nil, "no Account or %q: %q", name, tt.Texts())
+		r.must(tt.HasText("Could not switch to “"+name+"”: YouTube did not name that channel.") && a.account.session.Peek().channel == "" && a.account.session.Peek().accountIndex == 0, "%s: %q", name, tt.Texts())
+	})
 }

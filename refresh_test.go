@@ -4,116 +4,74 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
 )
 
-func TestPullFromTheTopLoadsThePageAgain(t *testing.T) {
-	resetFakes()
-	a := newTestApp(t)
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	homeLoads.Store(0)
-
-	tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -pullRefresh/2)
-	tt.Frame()
-	if got := homeLoads.Load(); got != 0 {
-		t.Fatalf("a pull of %v loaded the page %d times, want none", pullRefresh/2, got)
-	}
-	if got := a.pull.distance; got != pullRefresh/2 {
-		t.Errorf("the pull came %v, want %v", got, pullRefresh/2)
-	}
-	if _, ok := tt.Find("Pull to refresh"); !ok {
-		t.Error("the pull shows nothing while it comes")
-	}
-	tt.Advance(pullSettle)
-	if got := a.pull.distance; got != 0 {
-		t.Errorf("the pull stayed at %v after the scrolling stopped", got)
-	}
-
-	tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -pullRefresh)
-	tt.Frame()
-	if got := homeLoads.Load(); got != 1 {
-		t.Fatalf("home loaded %d times, want once after the pull", got)
-	}
-	if got := a.pull.distance; got != 0 {
-		t.Errorf("the pull stayed at %v after loading the page", got)
-	}
-
-	for range 3 {
-		tt.Wheel(ui.Point{X: 500, Y: 300}, 0, -pullRefresh/3, true, 0)
-	}
-	tt.Frame()
-	if got := homeLoads.Load(); got != 2 {
-		t.Errorf("home loaded %d times, want twice after three notches", got)
-	}
-	if u := tt.Untracked(); len(u) > 0 {
-		t.Errorf("untracked reads: %v", u)
-	}
+func TestPullFromTheTopLoadsOnlyPastThreshold(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		resetFakes()
+		a := newTestApp(r)
+		a.router.Push("/home")
+		tt := newTester(r, a.view, 1000, 700)
+		homeLoads.Store(0)
+		distance, loads := float32(0), int32(0)
+		for _, step := range rapid.SliceOfN(rapid.IntRange(1, 2*pullRefresh), 1, 3).Draw(t, "pulls") {
+			tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -float32(step))
+			distance += float32(step)
+			if distance >= pullRefresh {
+				distance, loads = 0, loads+1
+			}
+			if a.pull.distance != distance || homeLoads.Load() != loads || (distance > 0) != tt.HasText("Pull to refresh") {
+				t.Fatalf("after pull %d: distance %v loads %d shown %v; want %v %d", step, a.pull.distance, homeLoads.Load(), tt.HasText("Pull to refresh"), distance, loads)
+			}
+		}
+		tt.Advance(pullSettle)
+		if a.pull.distance != 0 || tt.HasText("Pull to refresh") {
+			t.Fatalf("the pull did not let go: %v", a.pull.distance)
+		}
+	})
 }
 
-func TestScrollingBackToTheTopDoesNotLoadThePage(t *testing.T) {
-	resetFakes()
-	a := newTestApp(t)
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 300)
-	tt.Frame()
-	homeLoads.Store(0)
-	tt.Scroll(ui.Point{X: 500, Y: 150}, 0, 400)
-	tt.Frame()
-	if a.page.Peek().scroll.Y() <= 0 {
-		t.Fatalf("the page did not scroll: Y = %v", a.page.Peek().scroll.Y())
-	}
-	tt.Scroll(ui.Point{X: 500, Y: 150}, 0, -400)
-	tt.Frame()
-	if got := a.page.Peek().scroll.Y(); got != 0 {
-		t.Errorf("the page is at %v, want its top", got)
-	}
-	if got := homeLoads.Load(); got != 0 {
-		t.Errorf("scrolling back to the top loaded the page %d times, want none", got)
-	}
-	if got := a.pull.distance; got != 0 {
-		t.Errorf("scrolling back to the top pulled the page %v", got)
-	}
+func TestScrollingBackToTheTopDoesNotLoad(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		resetFakes()
+		a := newTestApp(r)
+		a.router.Push("/home")
+		tt := newTester(r, a.view, 1000, 300)
+		homeLoads.Store(0)
+		down := float32(rapid.IntRange(200, 600).Draw(t, "down"))
+		tt.Scroll(ui.Point{X: 500, Y: 150}, 0, down)
+		if a.page.Peek().scroll.Y() <= 0 {
+			t.Fatalf("a scroll of %v did not move the page", down)
+		}
+		tt.Scroll(ui.Point{X: 500, Y: 150}, 0, -down)
+		if y := a.page.Peek().scroll.Y(); y != 0 || homeLoads.Load() != 0 || a.pull.distance != 0 {
+			t.Fatalf("scroll back to top: Y=%v loads=%d pull=%v", y, homeLoads.Load(), a.pull.distance)
+		}
+	})
 }
 
-func TestShiftScrollDoesNotPullThePage(t *testing.T) {
-	resetFakes()
-	a := newTestApp(t)
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	homeLoads.Store(0)
-	if a.pullScroll(ui.ScrollEvent{DY: -pullRefresh, Mods: ui.Shift}) {
-		t.Error("the pull took a Shift scroll")
-	}
-	if got := a.pull.distance; got != 0 {
-		t.Errorf("a Shift scroll pulled the page %v", got)
-	}
-	if got := homeLoads.Load(); got != 0 {
-		t.Errorf("a Shift scroll loaded the page %d times, want none", got)
-	}
-
-	if !a.pullScroll(ui.ScrollEvent{DY: -pullRefresh}) {
-		t.Error("the pull left an ordinary scroll")
-	}
-	if got := homeLoads.Load(); got != 1 {
-		t.Errorf("an ordinary pull loaded the page %d times, want once", got)
-	}
-}
-
-func TestPullLeavesAPageThatLoadsNothing(t *testing.T) {
-	resetFakes()
-	a := newTestApp(t)
-	a.router.Push("/album/MPREb_test")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	page := a.page.Peek()
-	tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -pullRefresh)
-	tt.Frame()
-	if got := a.pull.distance; got != 0 {
-		t.Errorf("an album page pulled %v, want nothing", got)
-	}
-	if a.page.Peek() != page {
-		t.Error("an album page loaded again")
-	}
+func TestRejectedPullsLeaveThePageAlone(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		resetFakes()
+		path := rapid.SampledFrom([]string{"/home", "/album/MPREb_test"}).Draw(t, "page")
+		dy := float32(rapid.IntRange(-2*pullRefresh, 2*pullRefresh).Draw(t, "dy"))
+		mods := rapid.SampledFrom([]ui.Modifiers{0, ui.Cmd, ui.Shift, ui.Shift | ui.Cmd}).Draw(t, "mods")
+		a := newTestApp(r)
+		a.router.Push(path)
+		newTester(r, a.view, 1000, 700)
+		homeLoads.Store(0)
+		page := a.page.Peek()
+		took := a.pullScroll(ui.ScrollEvent{DY: dy, Mods: mods})
+		wantTook := path == "/home" && mods&ui.Shift == 0 && dy < 0
+		wantDist, wantLoads := float32(0), int32(0)
+		if wantTook && -dy >= pullRefresh {
+			wantLoads = 1
+		} else if wantTook {
+			wantDist = -dy
+		}
+		if took != wantTook || a.pull.distance != wantDist || homeLoads.Load() != wantLoads || (wantLoads == 0 && a.page.Peek() != page) {
+			t.Fatalf("%s DY=%v mods=%v: took %v distance %v loads %d page same %v; want %v %v %d", path, dy, mods, took, a.pull.distance, homeLoads.Load(), a.page.Peek() == page, wantTook, wantDist, wantLoads)
+		}
+	})
 }

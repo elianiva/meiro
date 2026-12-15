@@ -35,5 +35,6 @@ go_test(
     deps = [
         "@com_github_egoist_mygo//style",
         "@com_github_egoist_mygo//ui",
+        "@net_pgregory_rapid//:rapid",
     ],
 )

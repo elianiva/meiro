@@ -24,4 +24,5 @@ go_test(
         "player_test.go",
     ],
     embed = [":player"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

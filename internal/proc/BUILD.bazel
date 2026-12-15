@@ -17,4 +17,5 @@ go_test(
     name = "proc_test",
     srcs = ["path_test.go"],
     embed = [":proc"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

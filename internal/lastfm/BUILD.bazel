@@ -20,4 +20,5 @@ go_test(
         "outbox_test.go",
     ],
     embed = [":lastfm"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

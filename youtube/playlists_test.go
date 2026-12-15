@@ -4,104 +4,73 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+
+	"pgregory.net/rapid"
 )
 
-type playlistResponse string
-
-func (p playlistResponse) RoundTrip(request *http.Request) (*http.Response, error) {
-	return &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     make(http.Header),
-		Body:       io.NopCloser(strings.NewReader(string(p))),
-		Request:    request,
-	}, nil
-}
-
-const duplicatePlaylistResponse = `{"status":"STATUS_FAILED","actions":[{"addToToastAction":{"item":{"notificationActionRenderer":{"actionButton":{"buttonRenderer":{"command":{"playlistEditEndpoint":{"playlistId":"PL1","actions":[{"action":"ACTION_ADD_VIDEO","addedVideoId":"vid-1","dedupeOption":"DEDUPE_OPTION_SKIP"}]}}}}}}}}]}`
-
-func TestAddToPlaylistTellsADuplicateFromARefusal(t *testing.T) {
-	auth, err := NewCookieAuth("SAPISID=test", CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	add := func(reply string) error {
-		client := NewClient(Options{
-			CookieAuth: auth,
-			HTTPClient: &http.Client{Transport: playlistResponse(reply)},
-		})
-		return client.AddToPlaylist(context.Background(), "VLPL1", "vid-1")
-	}
-	if err := add(duplicatePlaylistResponse); !errors.Is(err, ErrAlreadyInPlaylist) {
-		t.Fatalf("a song the playlist holds already = %v", err)
-	}
-	if err := add(`{"status":"STATUS_FAILED"}`); err == nil || errors.Is(err, ErrAlreadyInPlaylist) {
-		t.Fatalf("a plain refusal = %v", err)
-	}
-}
-
-func TestRemoveFromPlaylistSendsOccurrenceID(t *testing.T) {
-	auth, err := NewCookieAuth("SAPISID=test", CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got map[string]any
-	client := NewClient(Options{
-		CookieAuth: auth,
-		HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-			if err := json.NewDecoder(request.Body).Decode(&got); err != nil {
-				t.Fatal(err)
-			}
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Header:     make(http.Header),
-				Body:       io.NopCloser(strings.NewReader(`{"status":"STATUS_SUCCEEDED"}`)),
-				Request:    request,
-			}, nil
-		})},
+func TestAddToPlaylistTellsDuplicatesFromRefusals(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
+		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+		playlist, video := "PL"+suffix, "vid-"+suffix
+		replyKind := rapid.SampledFrom([]string{"duplicate", "wrongVideo", "wrongDedupe", "empty"}).Draw(t, "reply")
+		actions := map[string]string{"duplicate": fmt.Sprintf(`[{"addedVideoId":%q,"dedupeOption":"DEDUPE_OPTION_SKIP"}]`, video), "wrongVideo": fmt.Sprintf(`[{"addedVideoId":%q,"dedupeOption":"DEDUPE_OPTION_SKIP"}]`, video+"x"), "wrongDedupe": fmt.Sprintf(`[{"addedVideoId":%q,"dedupeOption":"DEDUPE_OPTION_NONE"}]`, video), "empty": "[]"}[replyKind]
+		body := fmt.Sprintf(`{"status":"STATUS_FAILED","actions":[{"addToToastAction":{"item":{"notificationActionRenderer":{"actionButton":{"buttonRenderer":{"command":{"playlistEditEndpoint":{"playlistId":%q,"actions":%s}}}}}}}}]}`, playlist, actions)
+		payload := map[string]any{}
+		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		input := " " + playlist + " "
+		if rapid.Bool().Draw(t, "vl") {
+			input = "VL" + playlist
+		}
+		err := client.AddToPlaylist(context.Background(), input, video)
+		if err == nil || errors.Is(err, ErrAlreadyInPlaylist) != (replyKind == "duplicate") {
+			t.Fatalf("reply=%s: err = %v", replyKind, err)
+		}
+		gotActions, _ := payload["actions"].([]any)
+		if payload["playlistId"] != playlist || len(gotActions) != 1 || !strings.Contains(fmt.Sprint(gotActions), "action:ACTION_ADD_VIDEO") || !strings.Contains(fmt.Sprint(gotActions), "addedVideoId:"+video) {
+			t.Fatalf("payload = %#v", payload)
+		}
 	})
-	if err := client.RemoveFromPlaylist(context.Background(), "VLPL1", "entry-1"); err != nil {
-		t.Fatal(err)
-	}
-	if got["playlistId"] != "PL1" {
-		t.Fatalf("playlist ID = %#v", got["playlistId"])
-	}
-	actions, ok := got["actions"].([]any)
-	if !ok || len(actions) != 1 {
-		t.Fatalf("actions = %#v", got["actions"])
-	}
-	action, ok := actions[0].(map[string]any)
-	if !ok || action["action"] != "ACTION_REMOVE_VIDEO" || action["setVideoId"] != "entry-1" {
-		t.Fatalf("action = %#v", actions[0])
-	}
 }
 
-func TestRemoveFromPlaylistRefusal(t *testing.T) {
-	auth, err := NewCookieAuth("SAPISID=test", CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := NewClient(Options{
-		CookieAuth: auth,
-		HTTPClient: &http.Client{Transport: playlistResponse(`{"status":"STATUS_INVALID_PLAYLIST_SET_VIDEO_ID"}`)},
-	})
+func TestRemoveFromPlaylistSendsOccurrenceAndReportsRefusals(t *testing.T) {
 	var logged strings.Builder
-	flags := log.Flags()
 	log.SetOutput(&logged)
-	log.SetFlags(0)
-	defer func() {
-		log.SetOutput(os.Stderr)
-		log.SetFlags(flags)
-	}()
-	if err := client.RemoveFromPlaylist(context.Background(), "VLPL1", "entry-1"); err == nil || !strings.Contains(err.Error(), "STATUS_INVALID_PLAYLIST_SET_VIDEO_ID") {
-		t.Fatalf("refusal = %v", err)
-	}
-	if !strings.Contains(logged.String(), "body=") || !strings.Contains(logged.String(), "STATUS_INVALID_PLAYLIST_SET_VIDEO_ID") {
-		t.Errorf("the refusal is not in the log in full: %q", logged.String())
-	}
+	defer log.SetOutput(os.Stderr)
+	rapid.Check(t, func(t *rapid.T) {
+		logged.Reset()
+		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
+		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+		playlist, entry := "PL"+suffix, "entry-"+suffix
+		status := rapid.SampledFrom([]string{"STATUS_SUCCEEDED", "STATUS_INVALID_PLAYLIST_SET_VIDEO_ID"}).Draw(t, "status")
+		body := fmt.Sprintf(`{"status":%q}`, status)
+		payload := map[string]any{}
+		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		input := " " + playlist + " "
+		if rapid.Bool().Draw(t, "vl") {
+			input = "VL" + playlist
+		}
+		err := client.RemoveFromPlaylist(context.Background(), input, entry)
+		wantErr := status != "STATUS_SUCCEEDED"
+		if (err != nil) != wantErr || (wantErr && (!strings.Contains(err.Error(), status) || !strings.Contains(logged.String(), "body="+body))) {
+			t.Fatalf("status=%q err=%v logged=%q", status, err, logged.String())
+		}
+		gotActions, _ := payload["actions"].([]any)
+		if payload["playlistId"] != playlist || len(gotActions) != 1 || !strings.Contains(fmt.Sprint(gotActions), "action:ACTION_REMOVE_VIDEO") || !strings.Contains(fmt.Sprint(gotActions), "setVideoId:"+entry) {
+			t.Fatalf("payload = %#v", payload)
+		}
+	})
 }

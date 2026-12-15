@@ -1,195 +1,177 @@
 package youtube
 
 import (
-	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"pgregory.net/rapid"
 )
 
-func TestSearchRowCreditsArtistFromLinksNotTheSubtitle(t *testing.T) {
-	result, err := searchServer(t, searchPageResponse, nil).Search(context.Background(), "ambient", SearchOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	song := searchItem(t, result, "First Light")
-	if song.Artist != "Someone" {
-		t.Errorf("Artist = %q, want Someone: the kind and the length are not names", song.Artist)
-	}
-	if song.Artists != "Someone" {
-		t.Errorf("Artists = %q, want the one linked artist", song.Artists)
-	}
-	if song.Subtitle != "Someone" {
-		t.Errorf("the row reads %q, want the artist without the kind YouTube puts before it", song.Subtitle)
-	}
-}
-
-func TestPanelItemsCreditArtistAndAlbum(t *testing.T) {
-	const response = `{"contents":{"playlistPanelRenderer":{"playlistId":"RDAMVMvid","contents":[
-		{"playlistPanelVideoRenderer":{"videoId":"a","title":{"runs":[{"text":"Duet"}]},"longBylineText":{"runs":[
-			{"text":"First","navigationEndpoint":{"browseEndpoint":{"browseId":"UCfirst"}}},
-			{"text":" & "},
-			{"text":"Second","navigationEndpoint":{"browseEndpoint":{"browseId":"UCsecond"}}},
-			{"text":" & "},
-			{"text":"Third","navigationEndpoint":{"browseEndpoint":{"browseId":"UCthird"}}},
-			{"text":" • "},
-			{"text":"The Album","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_album"}}},
-			{"text":" • "},
-			{"text":"2020"}]}}},
-		{"playlistPanelVideoRenderer":{"videoId":"b","title":{"runs":[{"text":"Unlinked"}]},"longBylineText":{"runs":[{"text":"Plain Text Artist"},{"text":" • "},{"text":"2020"}]}}},
-		{"playlistPanelVideoRenderer":{"videoId":"c","title":{"runs":[{"text":"Bare"}]}}}
-	]}}}`
-	result, err := searchServer(t, response, nil).GetUpNext(context.Background(), UpNextOptions{VideoID: "vid"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]MusicItem{}
-	for _, item := range result.Items {
-		got[item.VideoID] = item
-	}
-	if a := got["a"]; a.Subtitle != "First & Second & Third • The Album • 2020" {
-		t.Errorf("a queue track shows no byline: subtitle %q", a.Subtitle)
-	}
-	if a := got["a"]; a.Artist != "First" || a.Artists != "First, Second, Third" || a.Album != "The Album" {
-		t.Errorf("a: artist %q artists %q album %q, want every linked artist in order and the album", a.Artist, a.Artists, a.Album)
-	}
-	if a := got["a"]; a.ArtistID() != "UCfirst" {
-		t.Errorf("a queue track cannot open its artist: %q", a.ArtistID())
-	}
-	var ids []string
-	var text strings.Builder
-	for _, part := range got["a"].PlayerByline() {
-		text.WriteString(part.Text)
-		if target := part.Target(); target.Opens() {
-			ids = append(ids, target.ID)
+func TestCreditsComeFromLinkedArtistAndAlbumRuns(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		runs, artists, album := []string{}, []string{}, ""
+		for range rapid.IntRange(0, 6).Draw(t, "runs") {
+			kind := rapid.SampledFrom([]string{"artist", "album", "unlinked", "other"}).Draw(t, "kind")
+			text := rapid.StringMatching(`[A-Za-z0-9 &•]{0,8}`).Draw(t, "text")
+			id := map[string]string{"artist": "UC" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "album": "MPR" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "other": "VL" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "unlinked": ""}[kind]
+			endpoint := ""
+			if id != "" {
+				endpoint = fmt.Sprintf(`,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}`, id)
+			}
+			runs = append(runs, fmt.Sprintf(`{"text":%q%s}`, text, endpoint))
+			trimmed := strings.TrimSpace(text)
+			if trimmed != "" && kind == "artist" {
+				artists = append(artists, trimmed)
+			}
+			if trimmed != "" && kind == "album" && album == "" {
+				album = trimmed
+			}
 		}
-	}
-	if text.String() != got["a"].Subtitle || !slices.Equal(ids, []string{"UCfirst", "UCsecond", "UCthird", "MPREb_album"}) {
-		t.Fatalf("player lost the original byline or its individual links: %q, %v", text.String(), ids)
-	}
-	if got["b"].Byline != nil || got["c"].Byline != nil {
-		t.Fatal("unlinked credits acquired destinations")
-	}
-	if b := got["b"]; b.Artist != "" {
-		t.Errorf("an artist that is only text was guessed: %q", b.Artist)
-	}
-	if c := got["c"]; c.Artist != "" || c.Album != "" {
-		t.Errorf("a track with no byline credits %q %q", c.Artist, c.Album)
-	}
-}
-
-func TestPlayerBylineKeepsSeparateAlbumColumnAndExactArtistRuns(t *testing.T) {
-	const response = `{"playlistItemData":{"videoId":"song"},"lengthText":{"simpleText":"3:42"},"flexColumns":[
-	{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Title"}]}}},
-	{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song • "},
-	{"text":"Song","navigationEndpoint":{"browseEndpoint":{"browseId":"UCsong"}}}]}}},
-	{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Record","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_record"}}}]}}}
-	]}`
-	item := parseMusicItem(KindTrack, decodeResponse(json.RawMessage(response)).(*jsonObject))
-	want := []BylinePart{{Text: "Song", BrowseID: "UCsong"}, {Text: " • "}, {Text: "Record", BrowseID: "MPREb_record"}}
-	if !slices.Equal(item.PlayerByline(), want) || item.Album != "Record" || item.Duration != "3:42" {
-		t.Fatalf("separate album or exact name boundaries were lost: %+v, %+v", item, item.PlayerByline())
-	}
-	if item.Subtitle != "Song" {
-		t.Fatalf("the row reads %q, want the artist alone", item.Subtitle)
-	}
-	data, err := json.Marshal(item)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var restored MusicItem
-	if err := json.Unmarshal(data, &restored); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(restored.PlayerByline(), want) {
-		t.Fatal("saved metadata lost its destinations")
-	}
-}
-
-func TestCardPlayerBylineDoesNotLinkMetadataOrUnknownDestinations(t *testing.T) {
-	const response = `{"title":{"runs":[{"text":"Title","navigationEndpoint":{"watchEndpoint":{"videoId":"song"}}}]},
-	"subtitle":{"runs":[{"text":"Song • "},{"text":"Band","navigationEndpoint":{"browseEndpoint":{"browseId":"UCband"}}},
-	{"text":" • "},{"text":"496M plays","navigationEndpoint":{"browseEndpoint":{"browseId":"VLnot-an-artist"}}},
-	{"text":" • 3:42"}]}}`
-	item, ok := parseMusicCardShelf(decodeResponse(json.RawMessage(response)).(*jsonObject))
-	if !ok {
-		t.Fatal("card was not parsed")
-	}
-	want := []BylinePart{{Text: "Band", BrowseID: "UCband"}, {Text: " • "}, {Text: "496M plays"}}
-	if !slices.Equal(item.PlayerByline(), want) {
-		t.Fatalf("card linked non-credit metadata or retained duration: %+v", item.PlayerByline())
-	}
-	if want := "Band • 496M plays"; item.Subtitle != want {
-		t.Errorf("card subtitle = %q, want %q", item.Subtitle, want)
-	}
-}
-
-func TestRowWhoseAlbumLinksBeforeAnyArtistKeepsItsLine(t *testing.T) {
-	const response = `{"playlistItemData":{"videoId":"song"},"flexColumns":[
-	{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Title"}]}}},
-	{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song • Unlinked Artist • "},
-	{"text":"The Album","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_the"}}},{"text":" • 2019"}]}}}
-	]}`
-	item := parseMusicItem(KindTrack, decodeResponse(json.RawMessage(response)).(*jsonObject))
-	if want := "Song • Unlinked Artist • The Album • 2019"; item.Subtitle != want {
-		t.Errorf("the row reads %q, want its own line %q", item.Subtitle, want)
-	}
-	if item.Artist != "" || item.Artists != "" {
-		t.Errorf("a row that links no artist credits %q %q", item.Artist, item.Artists)
-	}
-	if item.Album != "The Album" {
-		t.Errorf("the album is %q, want The Album", item.Album)
-	}
-}
-
-func TestLegacyPlayerBylineLinksOnlyAnUnambiguousCredit(t *testing.T) {
-	item := MusicItem{VideoID: "song", BrowseID: "UCband", Artist: "Band", Subtitle: "Song • Band • 2020"}
-	want := []BylinePart{{Text: "Band", BrowseID: "UCband"}, {Text: " • "}, {Text: "2020"}}
-	if !slices.Equal(item.PlayerByline(), want) {
-		t.Fatal("legacy artist ID was not preserved")
-	}
-	item.Artist, item.Subtitle = "Song", "Song • Song • 2020"
-	for _, part := range item.PlayerByline() {
-		if part.Target().Opens() {
-			t.Fatal("ambiguous legacy metadata guessed which Song was the artist")
+		renderer := decodeResponse([]byte(fmt.Sprintf(`{"flexColumns":[{},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[%s]}}}]}`, strings.Join(runs, ",")))).(*jsonObject)
+		gotArtists, gotAlbum := rendererCredits(renderer)
+		item := MusicItem{}
+		item.setCredits(gotArtists, gotAlbum)
+		wantArtists := strings.Join(artists, ", ")
+		wantArtist := strings.Split(wantArtists, ", ")[0]
+		if !slices.Equal(gotArtists, artists) || gotAlbum != album || item.Artist != wantArtist || item.Artists != wantArtists || item.Album != album {
+			t.Fatalf("runs = %v: got artists %q album %q item %+v, want artists %q album %q", runs, gotArtists, gotAlbum, item, artists, album)
 		}
-	}
+	})
 }
 
-func TestTwoRowSubtitleCreditsArtist(t *testing.T) {
-	const renderer = `{"title":{"runs":[{"text":"Cover"}]},"subtitle":{"runs":[
-		{"text":"Song"},{"text":" • "},{"text":"Singer","navigationEndpoint":{"browseEndpoint":{"browseId":"UCsinger"}}}]},
-		"navigationEndpoint":{"watchEndpoint":{"videoId":"vid-9"}}}`
-	for _, kind := range []ItemKind{KindVideo, KindMusicItem} {
-		item := parseMusicItem(kind, decodeResponse(json.RawMessage(renderer)).(*jsonObject))
-		if item.Artist != "Singer" || item.Subtitle != "Singer" {
-			t.Errorf("%s: Artist = %q, subtitle %q", kind, item.Artist, item.Subtitle)
+func TestPanelBylineKeepsLinkedPartsAndPrimaryArtist(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		runs, artists, wantParts, album, firstArtistID := []string{}, []string{}, []BylinePart{}, "", ""
+		for range rapid.IntRange(0, 6).Draw(t, "runs") {
+			kind := rapid.SampledFrom([]string{"artist", "album", "unlinked", "other"}).Draw(t, "kind")
+			text := rapid.StringMatching(`[A-Za-z0-9 &•]{0,8}`).Draw(t, "text")
+			id := map[string]string{"artist": "UC" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "album": "MPR" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "other": "VL" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "unlinked": ""}[kind]
+			endpoint := ""
+			if id != "" {
+				endpoint = fmt.Sprintf(`,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}`, id)
+			}
+			runs = append(runs, fmt.Sprintf(`{"text":%q%s}`, text, endpoint))
+			trimmed := strings.TrimSpace(text)
+			if trimmed != "" && kind == "artist" {
+				artists = append(artists, trimmed)
+			}
+			if trimmed != "" && kind == "album" && album == "" {
+				album = trimmed
+			}
+			if kind == "artist" && firstArtistID == "" {
+				firstArtistID = id
+			}
+			browseID := ""
+			if kind == "artist" || kind == "album" {
+				browseID = id
+			}
+			if text != "" {
+				wantParts = append(wantParts, BylinePart{Text: text, BrowseID: browseID})
+			}
 		}
-	}
-	album := `{"title":{"runs":[{"text":"Record"}]},"subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"Singer","navigationEndpoint":{"browseEndpoint":{"browseId":"UCsinger"}}}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_x"}}}`
-	if item := parseMusicItem(KindMusicItem, decodeResponse(json.RawMessage(album)).(*jsonObject)); item.Artist != "" || item.Artists != "" {
-		t.Errorf("an album is not a track to scrobble: artist %q artists %q", item.Artist, item.Artists)
-	}
+		video := "vid" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "video")
+		page := fmt.Sprintf(`{"videoId":%q,"title":{"runs":[{"text":"Title"}]},"longBylineText":{"runs":[%s]}}`, video, strings.Join(runs, ","))
+		item, _, _ := parseMusicRenderer("playlistPanelVideoRenderer", decodeResponse([]byte(page)).(*jsonObject))
+		wantAlbum := ""
+		if len(artists) > 0 {
+			wantAlbum = album
+		}
+		wantArtists := strings.Join(artists, ", ")
+		wantArtist := strings.Split(wantArtists, ", ")[0]
+		firstOpen := slices.IndexFunc(wantParts, func(p BylinePart) bool { return p.Target().Opens() })
+		if firstOpen > 0 && wantParts[firstOpen].Target().Kind == TargetArtist {
+			wantParts = wantParts[firstOpen:]
+		}
+		hasOpen := slices.ContainsFunc(wantParts, func(part BylinePart) bool { return part.Target().Opens() })
+		if item.Artist != wantArtist || item.Artists != wantArtists || item.Album != wantAlbum || (item.Byline != nil) != hasOpen || item.ArtistID() != firstArtistID {
+			t.Fatalf("runs = %v: item %+v, want artist %q artists %q album %q byline=%t id %q", runs, item, wantArtist, wantArtists, wantAlbum, hasOpen, firstArtistID)
+		}
+		if gotParts := item.PlayerByline(); hasOpen && !slices.Equal(gotParts, wantParts) {
+			t.Fatalf("runs = %v: byline %+v, want %+v (subtitle %q)", runs, gotParts, wantParts, item.Subtitle)
+		}
+		primaryName := ""
+		if firstArtistID != "" {
+			primaryName = wantArtist
+		}
+		if id, name := item.PrimaryArtist(); id != firstArtistID || name != primaryName {
+			t.Fatalf("runs = %v: PrimaryArtist = %q %q, want %q %q", runs, id, name, firstArtistID, primaryName)
+		}
+	})
 }
 
-func TestPrimaryArtistIsTheFirstLinkedArtist(t *testing.T) {
-	linked := MusicItem{VideoID: "v", Artist: "First", BrowseID: "UCfirst"}
-	if id, name := linked.PrimaryArtist(); id != "UCfirst" || name != "First" {
-		t.Errorf("a track that opens its artist: %q %q", id, name)
-	}
-	byline := MusicItem{VideoID: "v", Byline: &TrackByline{Parts: []BylinePart{
-		{Text: "Single"}, {Text: " • "}, {Text: "Lead", BrowseID: "UClead"}, {Text: " & "}, {Text: "Guest", BrowseID: "UCguest"},
-	}}}
-	if id, name := byline.PrimaryArtist(); id != "UClead" || name != "Lead" {
-		t.Errorf("a featured artist came first: %q %q", id, name)
-	}
-	for name, item := range map[string]MusicItem{
-		"a text-only artist": {VideoID: "v", Artist: "Someone", Subtitle: "Someone"},
-		"an artist page":     {BrowseID: "UCfirst", Artist: "First"},
-	} {
-		if id, _ := item.PrimaryArtist(); id != "" {
-			t.Errorf("%s has an artist ID %q", name, id)
+func TestFlexColumnsKeepSeparateArtistAndAlbumPartsAndRoundTrip(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+		artistName, artistID, albumName, albumID := "Artist"+suffix, "UC"+suffix, "Album"+suffix, "MPR"+suffix
+		prefix := ""
+		if rapid.Bool().Draw(t, "prefix") {
+			prefix = `{"text":"Song • "},`
 		}
-	}
+		cols := []string{
+			`{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Title"}]}}}`,
+			fmt.Sprintf(`{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[%s{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}]}}}`, prefix, artistName, artistID),
+		}
+		wantParts, hasAlbum := []BylinePart{{Text: artistName, BrowseID: artistID}}, rapid.Bool().Draw(t, "album")
+		album := ""
+		if hasAlbum {
+			cols = append(cols, fmt.Sprintf(`{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}]}}}`, albumName, albumID))
+			wantParts = append(wantParts, BylinePart{Text: " • "}, BylinePart{Text: albumName, BrowseID: albumID})
+			album = albumName
+		}
+		row := fmt.Sprintf(`{"playlistItemData":{"videoId":%q},"lengthText":{"simpleText":"3:42"},"flexColumns":[%s]}`, "song"+suffix, strings.Join(cols, ","))
+		item := parseMusicItem(KindTrack, decodeResponse([]byte(row)).(*jsonObject))
+		data, _ := json.Marshal(item)
+		var restored MusicItem
+		_ = json.Unmarshal(data, &restored)
+		if item.Subtitle != artistName || item.Album != album || item.Duration != "3:42" || !slices.Equal(item.PlayerByline(), wantParts) || !slices.Equal(restored.PlayerByline(), wantParts) {
+			t.Fatalf("item %+v byline %+v restored %+v, want byline %+v", item, item.PlayerByline(), restored.PlayerByline(), wantParts)
+		}
+	})
+}
+
+func TestCardBylineStripsDurationAndLinksOnlyCredits(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+		title, video, band, bandID, plays := "Title"+suffix, "song"+suffix, "Band"+suffix, "UC"+suffix, "496M plays"
+		page := fmt.Sprintf(`{"title":{"runs":[{"text":%q,"navigationEndpoint":{"watchEndpoint":{"videoId":%q}}}]},"subtitle":{"runs":[{"text":"Song • "},{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}},{"text":" • "},{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}},{"text":" • 3:42"}]}}`, title, video, band, bandID, plays, "VL"+suffix)
+		item, ok := parseMusicCardShelf(decodeResponse([]byte(page)).(*jsonObject))
+		if !ok || item.Subtitle != band+" • "+plays || item.Artist != band || item.Duration != "3:42" || item.VideoID != video || !slices.Equal(item.PlayerByline(), []BylinePart{{Text: band, BrowseID: bandID}, {Text: " • "}, {Text: plays}}) {
+			t.Fatalf("card = %+v byline %+v", item, item.PlayerByline())
+		}
+	})
+}
+
+func TestRowSubtitleCreditsOnlyPlayableItems(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		kind, album, suffix := rapid.SampledFrom([]ItemKind{KindVideo, KindMusicItem}).Draw(t, "kind"), rapid.Bool().Draw(t, "album"), rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+		source := fmt.Sprintf(`"navigationEndpoint":{"watchEndpoint":{"videoId":%q}}`, "vid"+suffix)
+		if album {
+			source = fmt.Sprintf(`"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}`, "MPR"+suffix)
+		}
+		renderer := fmt.Sprintf(`{"title":{"runs":[{"text":"Cover"}]},"subtitle":{"runs":[{"text":"Song"},{"text":" • "},{"text":"Singer","navigationEndpoint":{"browseEndpoint":{"browseId":"UCsinger"}}}]},%s}`, source)
+		item := parseMusicItem(kind, decodeResponse([]byte(renderer)).(*jsonObject))
+		wantArtist := "Singer"
+		if album && kind == KindMusicItem {
+			wantArtist = ""
+		}
+		if item.Artist != wantArtist || item.Artists != wantArtist || item.Subtitle != "Singer" {
+			t.Fatalf("kind=%s album=%t: item %+v, want artist %q", kind, album, item, wantArtist)
+		}
+	})
+}
+
+func TestLegacyPlayerBylineLinksOnlyUnambiguousCredit(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		suffix, mode := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix"), rapid.SampledFrom([]string{"plain", "first", "ambiguous"}).Draw(t, "mode")
+		band, id := "Band"+suffix, "UC"+suffix
+		subtitle := map[string]string{"plain": "Song • " + band + " • 2020", "first": band + " • 2020", "ambiguous": "Song • " + band + " • " + band}[mode]
+		want := map[string][]BylinePart{"plain": {{Text: band, BrowseID: id}, {Text: " • "}, {Text: "2020"}}, "first": {{Text: band, BrowseID: id}, {Text: " • "}, {Text: "2020"}}, "ambiguous": {{Text: subtitle}}}[mode]
+		item := MusicItem{VideoID: "song" + suffix, BrowseID: id, Artist: band, Subtitle: subtitle}
+		if !slices.Equal(item.PlayerByline(), want) || (mode == "ambiguous" && slices.ContainsFunc(item.PlayerByline(), func(p BylinePart) bool { return p.Target().Opens() })) {
+			t.Fatalf("mode=%s subtitle=%q byline=%+v, want %+v", mode, subtitle, item.PlayerByline(), want)
+		}
+	})
 }

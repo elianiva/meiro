@@ -18,5 +18,6 @@ go_test(
     deps = [
         "//internal/lyrics",
         "@com_github_duxlabs_dev_dux_go//lyrics",
+        "@net_pgregory_rapid//:rapid",
     ],
 )

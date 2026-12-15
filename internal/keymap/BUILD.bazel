@@ -15,5 +15,5 @@ go_test(
     name = "keymap_test",
     srcs = ["keymap_test.go"],
     embed = [":keymap"],
-    deps = ["@com_github_egoist_mygo//ui"],
+    deps = ["@com_github_egoist_mygo//ui", "@net_pgregory_rapid//:rapid"],
 )

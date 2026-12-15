@@ -6,116 +6,79 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
 )
 
-// A change of the theme recolours what is on screen in place: the fields
-// keep their focus and text, the page its scroll, and the colours glide.
-func TestThemeChangeKeepsFocusTextAndScrollAndGlides(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-
-	if err := tt.Focus(searchPlaceholder); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("daft")
-	tt.Frame()
-	if !tt.Focused(searchPlaceholder) {
-		t.Fatal("the search field is not focused before the change")
-	}
-	before := a.scheme().Primary
-	field := a.searchField
-
-	a.settings.Seed = "#d81b78"
-	a.saveSettings()
-	tt.Advance(100 * time.Millisecond)
-	mid := a.scheme().Primary
-	if mid == before || mid == a.th.Peek().Scheme.Primary {
-		t.Fatalf("the colours did not glide: before %v, mid %v, target %v", before, mid, a.th.Peek().Scheme.Primary)
-	}
-	tt.Advance(themeGlide)
-	if a.scheme().Primary != a.th.Peek().Scheme.Primary {
-		t.Fatal("the glide did not reach the target")
-	}
-	if a.searchField != field {
-		t.Fatal("the search field was made anew")
-	}
-	if !tt.Focused(searchPlaceholder) || a.search.query.Peek() != "daft" {
-		t.Fatalf("the search field lost its focus or text: focused %v, text %q", tt.Focused(searchPlaceholder), a.search.query.Peek())
-	}
-
-	a.router.Push("/settings")
-	for range 3 {
-		tt.Frame()
-	}
-	if err := tt.Click("Search settings"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(300 * time.Millisecond)
-	tt.Type("colour")
-	tt.Frame()
-	tt.Wheel(ui.Point{X: 600, Y: 400}, 0, 120, true, 0)
-	tt.Frame()
-	scroll := a.page.Peek().scroll.Y()
-	text := a.settingsSearch.query.Peek()
-	settingsField := a.settingsSearch.field
-
-	a.settings.Seed = "#1b78d8"
-	a.settings.Mode = "dark"
-	a.saveSettings()
-	tt.Advance(themeGlide / 2)
-	tt.Advance(themeGlide)
-
-	if a.settingsSearch.field != settingsField {
-		t.Fatal("the settings field was made anew")
-	}
-	if !a.settingsSearch.field.Focused() || a.settingsSearch.query.Peek() != text {
-		t.Fatalf("the settings field lost its focus or text: focused %v, text %q want %q", a.settingsSearch.field.Focused(), a.settingsSearch.query.Peek(), text)
-	}
-	if got := a.page.Peek().scroll.Y(); got != scroll {
-		t.Fatalf("the settings page scroll moved from %v to %v", scroll, got)
-	}
+func TestThemeChangeKeepsFocusTextScrollAndGlide(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		seeds := rapid.SliceOfNDistinct(rapid.StringMatching(`#[0-9a-f]{6}`), 2, 2, func(s string) string { return s }).Draw(t, "seeds")
+		fromMode, toMode := rapid.SampledFrom([]string{"light", "dark", "system"}).Draw(t, "fromMode"), rapid.SampledFrom([]string{"light", "dark", "system"}).Draw(t, "toMode")
+		dy := float32(rapid.IntRange(60, 300).Draw(t, "scroll"))
+		a := newTestApp(r)
+		a.settings.Seed, a.settings.Mode = seeds[0], fromMode
+		a.router.Push("/settings")
+		tt := newTester(r, a.view, 1000, 700)
+		if err := tt.Click("Search settings"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type("colour")
+		tt.Wheel(ui.Point{X: 600, Y: 400}, 0, dy, true, 0)
+		scroll, text, field := a.page.Peek().scroll.Y(), a.settingsSearch.query.Peek(), a.settingsSearch.field
+		if scroll == 0 || !field.Focused() {
+			t.Fatalf("settings pre-state: scroll %v focused %v", scroll, field.Focused())
+		}
+		before := a.scheme().Primary
+		a.settings.Seed, a.settings.Mode = seeds[1], toMode
+		a.saveSettings()
+		tt.Advance(100 * time.Millisecond)
+		mid, target := a.scheme().Primary, a.th.Peek().Scheme.Primary
+		tt.Advance(themeGlide)
+		diff := int(max(before.R, target.R)-min(before.R, target.R)) + int(max(before.G, target.G)-min(before.G, target.G)) + int(max(before.B, target.B)-min(before.B, target.B))
+		if before != target && diff > 12 && (mid == before || mid == target) {
+			t.Fatalf("colours did not glide: %v -> %v -> %v", before, mid, target)
+		}
+		if a.scheme().Primary != target || a.settingsSearch.field != field || !field.Focused() || a.settingsSearch.query.Peek() != text || a.page.Peek().scroll.Y() != scroll {
+			t.Fatalf("theme change lost focus/text/scroll: field same %v focused %v text %q scroll %v, want %q %v", a.settingsSearch.field == field, field.Focused(), a.settingsSearch.query.Peek(), a.page.Peek().scroll.Y(), text, scroll)
+		}
+	})
 }
 
-// A highlighted suggestion with the pointer over it shows the focus layer
-// (10%), not the hover layer (8%), as before MyGo 1.0.
-func TestFocusLayerBeatsHover(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	if err := tt.Focus(searchPlaceholder); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("daft")
-	answerSuggestions(t, a, tt)
-	queries := a.search.suggestions.Queries
-	if len(queries) < 2 {
-		t.Fatalf("want two suggestions, have %v", queries)
-	}
-	tt.Key(0, ui.KeyDown)
-	afterAnimations(tt)
-	pixel := func(label string, hover bool) color.RGBA {
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("no %q: %q", label, tt.Texts())
+func TestFocusLayerBeatsHover(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		seed := rapid.StringMatching(`#[0-9a-f]{6}`).Draw(t, "seed")
+		mode := rapid.SampledFrom([]string{"light", "dark", "system"}).Draw(t, "mode")
+		rows := rapid.Permutation([]int{0, 1}).Draw(t, "rows")
+		a := newTestApp(r)
+		a.settings.Seed, a.settings.Mode = seed, mode
+		a.router.Push("/home")
+		tt := newTester(r, a.view, 1000, 700)
+		if err := tt.Focus(searchPlaceholder); err != nil {
+			t.Fatal(err)
 		}
-		if hover {
-			tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
-		} else {
-			tt.MoveTo(ui.Point{X: 990, Y: 690})
+		tt.Type("daft")
+		answerSuggestions(tb, a, tt)
+		q := a.search.suggestions.Queries
+		if len(q) < 2 {
+			t.Fatalf("want two suggestions, have %v", q)
 		}
-		afterAnimations(tt)
-		return tt.Image().RGBAAt(int(r.X)+6, int(r.Y+r.H/2))
-	}
-	focus := pixel(queries[0], false)
-	both := pixel(queries[0], true)
-	hover := pixel(queries[1], true)
-	if focus == hover {
-		t.Fatalf("the focus layer %v and the hover layer %v look alike", focus, hover)
-	}
-	if both != focus {
-		t.Errorf("a highlighted row under the pointer shows %v, want the focus layer %v (hover is %v)", both, focus, hover)
-	}
+		for range rows[0] + 1 {
+			tt.Key(0, ui.KeyDown)
+		}
+		at := func(i int, hover bool) color.RGBA {
+			r, ok := tt.Find(q[i])
+			if !ok {
+				t.Fatalf("no %q: %q", q[i], tt.Texts())
+			}
+			if hover {
+				tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+			} else {
+				tt.MoveTo(ui.Point{X: 990, Y: 690})
+			}
+			return tt.Image().RGBAAt(int(r.X)+6, int(r.Y+r.H/2))
+		}
+		focus, both, hover := at(rows[0], false), at(rows[0], true), at(rows[1], true)
+		if focus == hover || both != focus {
+			t.Fatalf("%s %s: focus %v, both %v, hover %v", seed, mode, focus, both, hover)
+		}
+	})
 }

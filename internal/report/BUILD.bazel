@@ -12,4 +12,5 @@ go_test(
     name = "report_test",
     srcs = ["report_test.go"],
     embed = [":report"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

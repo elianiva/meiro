@@ -1,34 +1,26 @@
 package youtube
 
 import (
-	"encoding/json"
+	"fmt"
 	"testing"
+
+	"pgregory.net/rapid"
 )
 
-func TestArtistSongsShelfKeepsTheListItsTitleOpens(t *testing.T) {
-	const page = `{"contents":{"sectionListRenderer":{"contents":[
-		{"musicShelfRenderer":{
-			"title":{"runs":[{"text":"Songs","navigationEndpoint":{"browseEndpoint":{"browseId":"VLOLAKall"}}}]},
-			"contents":[{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"vid-1"},"flexColumns":[
-				{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"First"}]}}}]}}]}},
-		{"musicShelfRenderer":{
-			"title":{"runs":[{"text":"Plain"}]},
-			"contents":[{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"vid-2"},"flexColumns":[
-				{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Second"}]}}}]}}]}},
-		{"musicShelfRenderer":{
-			"title":{"runs":[{"text":"Elsewhere","navigationEndpoint":{"browseEndpoint":{"browseId":"MPADother"}}}]},
-			"contents":[]}},
-		{"musicCarouselShelfRenderer":{
-			"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Albums","navigationEndpoint":{"browseEndpoint":{"browseId":"VLPLalbums"}}}]}}},
-			"contents":[]}}
-	]}}}`
-	got := browseResult(decodeResponse(json.RawMessage(page))).Sections
-	if len(got) != 4 {
-		t.Fatalf("sections = %d, want 4", len(got))
-	}
-	for i, want := range []string{"VLOLAKall", "", "", ""} {
-		if got[i].MoreID != want {
-			t.Errorf("section %d (%q) MoreID = %q, want %q", i, got[i].Title, got[i].MoreID, want)
+func TestArtistSongShelvesKeepOnlyTheListTheirTitleOpens(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		kind := rapid.SampledFrom([]string{"musicShelfRenderer", "musicCarouselShelfRenderer", "playlistVideoListRenderer"}).Draw(t, "kind")
+		target := rapid.StringMatching(`(VL|MPR|UC)?[A-Za-z0-9]{0,6}`).Draw(t, "target")
+		title := fmt.Sprintf(`{"runs":[{"text":"S","navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}]}`, target)
+		section := fmt.Sprintf(`{%q:{"title":%s,"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":%s}},"contents":[]}}`, kind, title, title)
+		page := fmt.Sprintf(`{"contents":{"sectionListRenderer":{"contents":[%s]}}}`, section)
+		got := browseResult(decodeResponse([]byte(page))).Sections
+		want := ""
+		if kind == "musicShelfRenderer" && len(target) > 1 && target[:2] == "VL" {
+			want = target
 		}
-	}
+		if len(got) != 1 || got[0].Kind != kind || got[0].MoreID != want {
+			t.Fatalf("%s title %q: sections %+v, want MoreID %q", kind, target, got, want)
+		}
+	})
 }

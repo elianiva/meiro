@@ -3,213 +3,118 @@ package lastfm
 import (
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-var t0 = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-
-var song = Track{Artist: "A", Title: "T"}
-
-type player struct {
-	l        *Listen
-	total    time.Duration
-	now      time.Time
-	position time.Duration
-	events   []Event
-}
-
-func newPlayer(total time.Duration, track Track, chosen bool) *player {
-	return &player{l: NewListen(track, chosen), total: total, now: t0}
-}
-
-func (p *player) sample() {
-	if e := p.l.Observe(p.now, p.position, p.total); e != Nothing {
-		p.events = append(p.events, e)
-	}
-}
-
-func (p *player) play(d time.Duration) {
-	for end := p.now.Add(d); p.now.Before(end); {
-		p.now = p.now.Add(250 * time.Millisecond)
-		p.position += 250 * time.Millisecond
-		p.sample()
-	}
-}
-
-func (p *player) wait(d time.Duration) {
-	p.now = p.now.Add(d)
-	p.l.Break()
-}
-
-func (p *player) stall(d time.Duration) {
-	for end := p.now.Add(d); p.now.Before(end); {
-		p.now = p.now.Add(250 * time.Millisecond)
-		p.sample()
-	}
-}
-
-func (p *player) seek(to time.Duration) {
-	p.position = to
-	p.l.Break()
-}
-
-func count(events []Event, want Event) int {
-	n := 0
-	for _, e := range events {
-		if e == want {
-			n++
+func TestListenQualifiesAtItsThreshold(t *testing.T) {
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	rapid.Check(t, func(t *rapid.T) {
+		total := time.Duration(rapid.OneOf(rapid.SampledFrom([]int{0, 30, 31, 180, 480, 481}), rapid.IntRange(0, 600)).Draw(t, "total")) * time.Second
+		l := NewListen(Track{Artist: "A", Title: "T"}, rapid.Bool().Draw(t, "chosen"))
+		qualified := 0
+		for i := 1; i <= 600; i++ {
+			if e := l.Observe(start.Add(time.Duration(i)*time.Second), time.Duration(i)*time.Second, total); e == Qualified {
+				qualified++
+				need, ok := time.Duration(0), total > MinTrack
+				if ok {
+					need = min(total/2, MaxThreshold)
+				}
+				if !ok || l.Listened() < need || l.Listened()-time.Second >= need {
+					t.Fatalf("qualified after %s of a %s track", l.Listened(), total)
+				}
+			}
 		}
-	}
-	return n
-}
-
-func TestListenQualifiesAtHalf(t *testing.T) {
-	p := newPlayer(3*time.Minute, song, true)
-	p.play(time.Second)
-	if len(p.events) != 1 || p.events[0] != Started {
-		t.Fatalf("events = %v, want just Started", p.events)
-	}
-	p.play(88 * time.Second)
-	if count(p.events, Qualified) != 0 {
-		t.Fatalf("scrobbled at %s of 180 s: %v", p.l.Listened(), p.events)
-	}
-	p.play(3 * time.Second)
-	if count(p.events, Qualified) != 1 {
-		t.Fatalf("events = %v, want Qualified once past half", p.events)
-	}
-	p.play(time.Minute)
-	if count(p.events, Qualified) != 1 {
-		t.Errorf("a play scrobbles once: %v", p.events)
-	}
-	if got := p.l.Started(); !got.Equal(t0.Add(250 * time.Millisecond)) {
-		t.Errorf("Started = %s, want the first confirmed sample", got)
-	}
-}
-
-func TestListenLongTrackQualifiesAtFourMinutes(t *testing.T) {
-	p := newPlayer(20*time.Minute, song, false)
-	p.play(3*time.Minute + 55*time.Second)
-	if count(p.events, Qualified) != 0 {
-		t.Fatal("scrobbled before four minutes")
-	}
-	p.play(15 * time.Second)
-	if count(p.events, Qualified) != 1 {
-		t.Fatalf("events = %v", p.events)
-	}
-}
-
-func TestListenShortTrackNeverQualifies(t *testing.T) {
-	p := newPlayer(30*time.Second, song, true)
-	p.play(30 * time.Second)
-	if count(p.events, Qualified) != 0 || count(p.events, Started) != 1 {
-		t.Errorf("a 30 s track: events = %v, want Started only", p.events)
-	}
-	unknown := newPlayer(0, song, true)
-	unknown.play(10 * time.Minute)
-	if count(unknown.events, Qualified) != 0 {
-		t.Error("a track of unknown length was scrobbled")
-	}
-}
-
-func TestListenQualifiesOnceTheLengthIsKnown(t *testing.T) {
-	p := newPlayer(0, song, true)
-	p.play(2 * time.Minute)
-	p.total = 3 * time.Minute
-	p.play(time.Second)
-	if count(p.events, Qualified) != 1 {
-		t.Errorf("events = %v", p.events)
-	}
-}
-
-func TestListenKeepsTimeBeforeTheTrackIsNamed(t *testing.T) {
-	p := newPlayer(3*time.Minute, Track{Title: "T"}, true)
-	p.play(30 * time.Second)
-	if len(p.events) != 0 {
-		t.Fatalf("events = %v, want none until the artist is known", p.events)
-	}
-	if got := p.l.Started(); !got.Equal(t0.Add(250 * time.Millisecond)) {
-		t.Fatalf("Started = %s, want the first sample", got)
-	}
-	p.l.Track = song
-	p.play(time.Second)
-	if count(p.events, Started) != 1 {
-		t.Fatalf("events = %v, want Started when the artist arrives", p.events)
-	}
-	p.play(time.Minute)
-	if count(p.events, Qualified) != 1 {
-		t.Errorf("events = %v after %s, want the play to qualify at half", p.events, p.l.Listened())
-	}
-}
-
-func TestListenPausedTimeDoesNotCount(t *testing.T) {
-	p := newPlayer(3*time.Minute, song, true)
-	p.play(60 * time.Second)
-	p.wait(30 * time.Minute)
-	p.play(20 * time.Second)
-	if count(p.events, Qualified) != 0 {
-		t.Fatalf("scrobbled with 80 s listened: %v (%s)", p.events, p.l.Listened())
-	}
-	p.play(11 * time.Second)
-	if count(p.events, Qualified) != 1 {
-		t.Errorf("events = %v (%s listened)", p.events, p.l.Listened())
-	}
-}
-
-func TestListenPauseWithoutBreakStillDoesNotCount(t *testing.T) {
-	p := newPlayer(3*time.Minute, song, true)
-	p.play(60 * time.Second)
-	p.now = p.now.Add(10 * time.Minute)
-	p.play(29 * time.Second)
-	if count(p.events, Qualified) != 0 || p.l.Listened() > 90*time.Second {
-		t.Errorf("listened %s, events %v", p.l.Listened(), p.events)
-	}
-}
-
-func TestListenBufferingDoesNotCount(t *testing.T) {
-	p := newPlayer(3*time.Minute, song, true)
-	p.play(60 * time.Second)
-	p.stall(10 * time.Minute)
-	p.play(20 * time.Second)
-	if count(p.events, Qualified) != 0 {
-		t.Errorf("listened %s: scrobbled through buffering", p.l.Listened())
-	}
-}
-
-func TestListenSeekForwardDoesNotCount(t *testing.T) {
-	p := newPlayer(3*time.Minute, song, true)
-	p.play(10 * time.Second)
-	p.seek(150 * time.Second)
-	p.play(5 * time.Second)
-	if count(p.events, Qualified) != 0 {
-		t.Fatalf("a seek past the half way point scrobbled: listened %s", p.l.Listened())
-	}
-	before := p.l.Listened()
-	p.position += 20 * time.Second
-	p.play(time.Second)
-	if got := p.l.Listened() - before; got > 1500*time.Millisecond {
-		t.Errorf("an unmarked jump counted: %s credited", got)
-	}
-}
-
-func TestListenSeekBackKeepsWhatWasHeard(t *testing.T) {
-	p := newPlayer(3*time.Minute, song, true)
-	p.play(80 * time.Second)
-	p.seek(0)
-	p.play(15 * time.Second)
-	if count(p.events, Qualified) != 1 {
-		t.Errorf("listening on after a seek back: events %v, listened %s", p.events, p.l.Listened())
-	}
-}
-
-func TestListenWithoutClearMetadataIsSilent(t *testing.T) {
-	for _, track := range []Track{{Title: "T"}, {Artist: "A"}, {Artist: "  ", Title: "T"}} {
-		p := newPlayer(3*time.Minute, track, true)
-		p.play(3 * time.Minute)
-		if len(p.events) != 0 {
-			t.Errorf("%+v: events %v, want none", track, p.events)
+		want := 0
+		if total > MinTrack {
+			want = 1
 		}
-	}
-	var l *Listen
-	if l.Observe(t0, 0, time.Minute) != Nothing {
-		t.Error("no listen, no events")
-	}
+		if qualified != want {
+			t.Fatalf("qualified %d times for a %s track, want %d", qualified, total, want)
+		}
+	})
+}
+
+func TestListenCreditsOnlyForwardPlayback(t *testing.T) {
+	const step = 250 * time.Millisecond
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	rapid.Check(t, func(t *rapid.T) {
+		total := time.Duration(rapid.SampledFrom([]int{0, 30, 60, 180, 480}).Draw(t, "total")) * time.Second
+		l := NewListen(Track{Title: "T"}, rapid.Bool().Draw(t, "chosen"))
+		if rapid.Bool().Draw(t, "named") {
+			l.Track = Track{Artist: "A", Title: "T"}
+		}
+		now, pos := start, time.Duration(0)
+		var listened, lastPos time.Duration
+		var lastAt, startedAt time.Time
+		haveLast, begun, confirmed, scrobbled := false, false, false, false
+		observe := func() Event {
+			e := l.Observe(now, pos, total)
+			if haveLast {
+				wait, moved := now.Sub(lastAt), pos-lastPos
+				if wait > 0 && wait <= 2*time.Second && moved >= 0 && moved <= wait+500*time.Millisecond {
+					listened += moved
+				}
+			}
+			lastAt, lastPos, haveLast = now, pos, true
+			if !begun {
+				begun, startedAt = true, now
+			}
+			want := Nothing
+			if l.Track.Valid() {
+				if !confirmed {
+					confirmed, want = true, Started
+				} else if !scrobbled && total > MinTrack {
+					if need := min(total/2, MaxThreshold); listened >= need {
+						scrobbled, want = true, Qualified
+					}
+				}
+			}
+			if l.Listened() != listened || l.Started() != startedAt {
+				t.Fatalf("listened = %s, want %s; started = %s, want %s", l.Listened(), listened, l.Started(), startedAt)
+			}
+			if e != want {
+				t.Fatalf("event = %v, want %v (listened %s of %s)", e, want, listened, total)
+			}
+			return e
+		}
+		t.Repeat(map[string]func(*rapid.T){
+			"play": func(t *rapid.T) {
+				for range rapid.IntRange(1, 8).Draw(t, "steps") {
+					now, pos = now.Add(step), pos+step
+					observe()
+				}
+			},
+			"wait": func(t *rapid.T) {
+				now = now.Add(time.Duration(rapid.IntRange(3, 60).Draw(t, "wait")) * time.Second)
+				if rapid.Bool().Draw(t, "break") {
+					l.Break()
+					haveLast = false
+				}
+			},
+			"stall": func(t *rapid.T) {
+				for range rapid.IntRange(1, 8).Draw(t, "steps") {
+					now = now.Add(step)
+					observe()
+				}
+			},
+			"seek": func(t *rapid.T) {
+				pos = time.Duration(rapid.IntRange(0, 300).Draw(t, "to")) * time.Second
+				l.Break()
+				haveLast = false
+			},
+			"jump": func(t *rapid.T) {
+				pos += time.Duration(rapid.IntRange(1, 60).Draw(t, "jump")) * time.Second
+			},
+			"name": func(t *rapid.T) {
+				if l.Track.Valid() {
+					t.Skip()
+				}
+				l.Track = Track{Artist: "A", Title: "T"}
+			},
+			"learn": func(t *rapid.T) {
+				total = time.Duration(rapid.SampledFrom([]int{30, 60, 180, 480}).Draw(t, "total")) * time.Second
+			},
+		})
+	})
 }

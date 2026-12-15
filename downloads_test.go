@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,7 +10,11 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"pgregory.net/rapid"
+
+	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -31,13 +36,13 @@ func downloadTone(t *testing.T) string {
 	return media.URL + "/audio"
 }
 
-type unreachable struct{}
+type downloadUnreachable struct{}
 
-func (unreachable) RoundTrip(*http.Request) (*http.Response, error) {
+func (downloadUnreachable) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errors.New("dial tcp: no route to host")
 }
 
-func audioFiles(t *testing.T, dir string) []string {
+func audioFiles(t testing.TB, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -52,159 +57,143 @@ func audioFiles(t *testing.T, dir string) []string {
 	return names
 }
 
-func TestDownloadsKeepTheAppRunning(t *testing.T) {
+func TestDownloadsKeepTheAppRunningUnderGeneratedSizes(t *testing.T) {
 	mediaURL := downloadTone(t)
-	a, r := playbackApp(t)
-	a.openDownloads(filepath.Join(t.TempDir(), "Downloads"))
-	r.url = func(string, int) (string, error) { return mediaURL, nil }
-	held, released := 0, 0
-	a.keepRunning = func(reason string) func() {
-		held++
-		if reason != "Downloading songs" {
-			t.Errorf("the app was kept running for %q", reason)
+	rapid.Check(t, func(rt *rapid.T) {
+		bt := likeRapidTB{t, rt}
+		n := rapid.IntRange(1, 4).Draw(rt, "songs")
+		a := likeApp(bt, false)
+		a.openDownloads(filepath.Join(bt.TempDir(), "Downloads"))
+		r := &resolved{err: map[string]error{}, url: func(string, int) (string, error) { return mediaURL, nil }}
+		a.streams = audio.NewURLs(r.resolve)
+		held, released, reason := 0, 0, ""
+		a.keepRunning = func(why string) func() {
+			held++
+			reason = why
+			return func() { released++ }
 		}
-		return func() { released++ }
-	}
-
-	a.queueDownloads([]youtube.MusicItem{
-		{VideoID: "dl-one", Title: "Download One", Kind: youtube.KindTrack},
-		{VideoID: "dl-two", Title: "Download Two", Kind: youtube.KindTrack},
-	}, true)
-	if held != 1 || released != 1 {
-		t.Fatalf("two downloads held the app %d times and let go %d times, want once each", held, released)
-	}
-	if a.downloading("dl-one") || a.downloading("dl-two") {
-		t.Fatal("the downloads did not finish")
-	}
-	if a.downloads.release != nil {
-		t.Fatal("the power hold stayed after the queue drained")
-	}
-	a.downloads.writer.Wait()
+		items := make([]youtube.MusicItem, n)
+		for i := range items {
+			items[i] = youtube.MusicItem{VideoID: fmt.Sprintf("dl-%d", i), Title: fmt.Sprintf("Download %d", i), Kind: youtube.KindTrack}
+		}
+		a.queueDownloads(items, true)
+		likeCheck(rt, held == 1 && released == 1 && reason == "Downloading songs", "two downloads held %d, released %d, for %q", held, released, reason)
+		likeCheck(rt, len(a.downloads.lib.Songs) == n && a.downloads.release == nil, "%d songs saved and release held=%v after %d downloads", len(a.downloads.lib.Songs), a.downloads.release != nil, n)
+		for _, item := range items {
+			likeCheck(rt, !a.downloading(item.VideoID), "still downloading %q", item.VideoID)
+		}
+		a.downloads.writer.Wait()
+	})
 }
 
 func TestADownloadedAlbumPlaysOffline(t *testing.T) {
 	mediaURL := downloadTone(t)
-	a, r := playbackApp(t)
+	resetFakes()
+	t.Cleanup(resetFakes)
 	dir := filepath.Join(t.TempDir(), "Downloads")
+	a := likeApp(t, false)
 	a.openDownloads(dir)
-	r.url = func(string, int) (string, error) { return mediaURL, nil }
-	a.router.Push("/album/MPREb_test")
+	r := &resolved{err: map[string]error{}, url: func(string, int) (string, error) { return mediaURL, nil }}
+	a.streams = audio.NewURLs(r.resolve)
 	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	if err := tt.Click("Download"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	a.downloads.writer.Wait()
-	if !tt.HasText("Downloaded") || len(audioFiles(t, dir)) != 1 {
-		t.Fatalf("the album did not download: files=%q texts=%q", audioFiles(t, dir), tt.Texts())
-	}
-	if err := tt.Click("Downloads"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	a.router.Back()
-	tt.Frame()
-	if a.path() != "/album/MPREb_test" || tt.HasText("Albums and playlists") || !tt.HasText("Album Track One") {
-		t.Fatalf("the album page took the Downloads page's content: path=%q texts=%q", a.path(), tt.Texts())
-	}
-
-	a.player.Stop()
-	a, r = playbackApp(t)
-	a.openDownloads(dir)
-	r.url = func(string, int) (string, error) { return "", errors.New("offline") }
-	a.account.public = youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: unreachable{}}})
-	a.router.Push("/downloads")
-	tt = newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	if !tt.HasText("Deep Focus") || !tt.HasText("Album Track One") {
-		t.Fatalf("the Downloads page should list the album and its song: %q", tt.Texts())
-	}
-	if err := tt.Click("Deep Focus"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.path() != "/album/MPREb_test" || !tt.HasText("Album Track One") {
-		t.Fatalf("the album should open from its download: path=%q texts=%q", a.path(), tt.Texts())
-	}
-	if err := tt.Click("Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.current.Peek().VideoID != "vid-3" || a.playErr.Peek() != "" || r.asked("vid-3") {
-		t.Fatalf("the song should play from its download: current=%q err=%q resolved=%v", a.current.Peek().VideoID, a.playErr.Peek(), r.asked("vid-3"))
-	}
-
-	a.player.Stop()
-	if err := tt.Click("Downloaded"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	a.downloads.writer.Wait()
-	if files := audioFiles(t, dir); len(files) != 0 || !tt.HasText("Download") {
-		t.Fatalf("removing the download should delete its audio: files=%q texts=%q", files, tt.Texts())
-	}
+	b := likeApp(t, false)
+	b.openDownloads(dir)
+	offline := &resolved{err: map[string]error{}, url: func(string, int) (string, error) { return "", errors.New("offline") }}
+	b.streams = audio.NewURLs(offline.resolve)
+	b.account.public = youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: downloadUnreachable{}}})
+	tb := newTester(t, b.view, 1000, 700)
+	rapid.Check(t, func(rt *rapid.T) {
+		width := rapid.IntRange(900, 1200).Draw(rt, "width")
+		resetFakes()
+		a.menu.close()
+		a.openDownloads(dir)
+		a.router.Push("/album/MPREb_test")
+		a.pages.Clear()
+		a.reloadPage()
+		tt.Resize(float32(width), 700)
+		tt.Advance(5 * time.Second)
+		likeCheck(rt, tt.Click("Download") == nil, "no Download: %q", tt.Texts())
+		tt.Frame()
+		a.downloads.writer.Wait()
+		likeCheck(rt, tt.HasText("Downloaded") && len(audioFiles(t, dir)) == 1, "the album did not download: files=%q texts=%q", audioFiles(t, dir), tt.Texts())
+		likeCheck(rt, tt.Click("Downloads") == nil, "no Downloads: %q", tt.Texts())
+		tt.Frame()
+		a.router.Back()
+		tt.Frame()
+		likeCheck(rt, a.path() == "/album/MPREb_test" && !tt.HasText("Albums and playlists") && tt.HasText("Album Track One"), "the album page took the Downloads content: path=%q texts=%q", a.path(), tt.Texts())
+		b.player.Stop()
+		b.current.Set(youtube.MusicItem{})
+		b.queue.replace(youtube.MusicItem{}, nil, 0, "")
+		b.playErr.Set("")
+		b.menu.close()
+		b.openDownloads(dir)
+		b.router.Push("/downloads")
+		b.pages.Clear()
+		b.reloadPage()
+		b.touch(b.t.downloads)
+		tb.Resize(float32(width), 700)
+		tb.Advance(5 * time.Second)
+		likeCheck(rt, tb.HasText("Deep Focus") && tb.HasText("Album Track One"), "the Downloads page should list the album and its song: %q", tb.Texts())
+		likeCheck(rt, tb.Click("Deep Focus") == nil, "no album: %q", tb.Texts())
+		tb.Frame()
+		likeCheck(rt, b.path() == "/album/MPREb_test" && tb.HasText("Album Track One"), "the album should open from its download: path=%q texts=%q", b.path(), tb.Texts())
+		likeCheck(rt, tb.Click("Album Track One") == nil, "no album song: %q", tb.Texts())
+		tb.Frame()
+		likeCheck(rt, b.current.Peek().VideoID == "vid-3" && b.playErr.Peek() == "" && !offline.asked("vid-3"), "the song should play from its download: current=%q err=%q resolved=%v", b.current.Peek().VideoID, b.playErr.Peek(), offline.asked("vid-3"))
+		b.player.Stop()
+		likeCheck(rt, tb.Click("Downloaded") == nil, "no Downloaded: %q", tb.Texts())
+		tb.Frame()
+		b.downloads.writer.Wait()
+		likeCheck(rt, len(audioFiles(t, dir)) == 0 && tb.HasText("Download"), "removing the download left files=%q texts=%q", audioFiles(t, dir), tb.Texts())
+	})
 }
 
 func TestADownloadedPlaylistPicksUpASongAddedLater(t *testing.T) {
 	mediaURL := downloadTone(t)
+	resetFakes()
+	t.Cleanup(resetFakes)
 	fakePlaylistGrows.Store(false)
 	t.Cleanup(func() { fakePlaylistGrows.Store(false) })
-
-	a, r := playbackApp(t)
-	dir := filepath.Join(t.TempDir(), "Downloads")
-	a.openDownloads(dir)
-	r.url = func(string, int) (string, error) { return mediaURL, nil }
-
-	a.router.Push("/playlist/VLPL_grows")
+	a := likeApp(t, false)
 	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	if files := audioFiles(t, dir); len(files) != 0 {
-		t.Fatalf("opening an undownloaded playlist saved %q", files)
-	}
-	if err := tt.Click("Download"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	a.downloads.writer.Wait()
-	if !tt.HasText("Downloaded") || len(audioFiles(t, dir)) != 1 {
-		t.Fatalf("the playlist did not download: files=%q texts=%q", audioFiles(t, dir), tt.Texts())
-	}
-
-	fakePlaylistGrows.Store(true)
-	if err := tt.Click("Downloads"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	a.pages.Clear()
-	if err := tt.Click("Growing Playlist"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	a.downloads.writer.Wait()
-	if !tt.HasText("Growing Track Two") || !tt.HasText("Downloaded") {
-		t.Fatalf("the new song was not downloaded: %q", tt.Texts())
-	}
-	if files := audioFiles(t, dir); len(files) != 2 {
-		t.Fatalf("files=%q, want the playlist's two songs", files)
-	}
-	collection, ok := a.downloads.lib.Collection("VLPL_grows")
-	if !ok || !slices.Equal(collection.Tracks, []string{"grow-one", "grow-two"}) {
-		t.Fatalf("collection=%#v, want both songs in the playlist's order", collection)
-	}
-	if n := r.count("grow-one"); n != 1 {
-		t.Errorf("the song downloaded before was fetched %d times, want once", n)
-	}
-
-	page, ok := a.offlinePage("VLPL_grows")
-	if !ok {
-		t.Fatal("the playlist has no offline page")
-	}
-	var titles []string
-	for _, item := range page.Items {
-		titles = append(titles, item.Title)
-	}
-	if !slices.Equal(titles, []string{"Growing Track One", "Growing Track Two"}) {
-		t.Fatalf("the offline page holds %q, want both songs", titles)
-	}
+	rapid.Check(t, func(rt *rapid.T) {
+		bt := likeRapidTB{t, rt}
+		opens := rapid.IntRange(1, 3).Draw(rt, "opens")
+		dir := filepath.Join(bt.TempDir(), "Downloads")
+		resetFakes()
+		fakePlaylistGrows.Store(false)
+		a.openDownloads(dir)
+		r := &resolved{err: map[string]error{}, url: func(string, int) (string, error) { return mediaURL, nil }}
+		a.streams = audio.NewURLs(r.resolve)
+		a.menu.close()
+		a.router.Push("/playlist/VLPL_grows")
+		a.pages.Clear()
+		a.reloadPage()
+		tt.Advance(5 * time.Second)
+		likeCheck(rt, len(audioFiles(bt, dir)) == 0, "opening an undownloaded playlist saved %q", audioFiles(bt, dir))
+		likeCheck(rt, tt.Click("Download") == nil, "no Download: %q", tt.Texts())
+		tt.Frame()
+		a.downloads.writer.Wait()
+		likeCheck(rt, tt.HasText("Downloaded") && len(audioFiles(bt, dir)) == 1, "the playlist did not download: files=%q texts=%q", audioFiles(bt, dir), tt.Texts())
+		fakePlaylistGrows.Store(true)
+		for range opens {
+			likeCheck(rt, tt.Click("Downloads") == nil, "no Downloads: %q", tt.Texts())
+			tt.Frame()
+			a.pages.Clear()
+			likeCheck(rt, tt.Click("Growing Playlist") == nil, "no playlist: %q", tt.Texts())
+			tt.Frame()
+			a.downloads.writer.Wait()
+		}
+		likeCheck(rt, tt.HasText("Growing Track Two") && tt.HasText("Downloaded") && len(audioFiles(bt, dir)) == 2, "the new song was not downloaded: files=%q texts=%q", audioFiles(bt, dir), tt.Texts())
+		collection, ok := a.downloads.lib.Collection("VLPL_grows")
+		likeCheck(rt, ok && slices.Equal(collection.Tracks, []string{"grow-one", "grow-two"}), "collection=%#v, want both songs in the playlist's order", collection)
+		likeCheck(rt, r.count("grow-one") == 1 && r.count("grow-two") == 1, "songs were fetched %d and %d times, want once each", r.count("grow-one"), r.count("grow-two"))
+		page, ok := a.offlinePage("VLPL_grows")
+		likeCheck(rt, ok, "the playlist has no offline page")
+		var titles []string
+		for _, item := range page.Items {
+			titles = append(titles, item.Title)
+		}
+		likeCheck(rt, slices.Equal(titles, []string{"Growing Track One", "Growing Track Two"}), "the offline page holds %q, want both songs", titles)
+	})
 }

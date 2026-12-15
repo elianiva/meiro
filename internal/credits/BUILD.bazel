@@ -12,4 +12,5 @@ go_test(
     name = "credits_test",
     srcs = ["credits_test.go"],
     embed = [":credits"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

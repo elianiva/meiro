@@ -3,90 +3,75 @@ package youtube
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"pgregory.net/rapid"
 )
 
-func writeClient(t *testing.T, status int, body string) (*Client, *string, *map[string]any) {
-	t.Helper()
-	auth, err := NewCookieAuth("SAPISID=test", CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var path string
-	var payload map[string]any
-	client := NewClient(Options{
-		CookieAuth: auth,
-		HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-			path = request.URL.Path
-			payload = nil
-			if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
-				t.Fatal(err)
-			}
-			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
-		})},
-	})
-	return client, &path, &payload
-}
-
-func TestRateTrackRefusals(t *testing.T) {
-	if err := NewClient(Options{}).RateTrack(context.Background(), "vid-1", Liked); err == nil {
-		t.Error("a signed-out like was sent")
-	}
-	client, path, _ := writeClient(t, http.StatusOK, `{}`)
-	if err := client.RateTrack(context.Background(), "  ", Liked); err == nil || *path != "" {
-		t.Errorf("a like without a video was sent to %q: %v", *path, err)
-	}
-	client, _, _ = writeClient(t, http.StatusBadRequest, `{"error":{"code":400,"message":"Request contains an invalid argument."}}`)
-	if err := client.RateTrack(context.Background(), "vid-1", Liked); err == nil || !strings.Contains(err.Error(), "HTTP 400") {
-		t.Errorf("a 400 was not an error: %v", err)
-	}
-	client, _, _ = writeClient(t, http.StatusOK, `{"error":{"message":"Precondition check failed."}}`)
-	if err := client.RateTrack(context.Background(), "vid-1", Liked); err == nil || !strings.Contains(err.Error(), "Precondition check failed.") {
-		t.Errorf("an error object in a 200 was not an error: %v", err)
-	}
-}
-
-func TestRateTrackUsesEachRatingEndpoint(t *testing.T) {
-	for _, test := range []struct {
-		status   LikeStatus
-		endpoint string
-	}{
-		{Liked, "/youtubei/v1/like/like"},
-		{Disliked, "/youtubei/v1/like/dislike"},
-		{Indifferent, "/youtubei/v1/like/removelike"},
-	} {
-		t.Run(test.endpoint, func(t *testing.T) {
-			client, path, _ := writeClient(t, http.StatusOK, `{}`)
-			if err := client.RateTrack(context.Background(), "vid-1", test.status); err != nil || *path != test.endpoint {
-				t.Fatalf("RateTrack(%d) = path %q, error %v; want %q", test.status, *path, err, test.endpoint)
-			}
-		})
-	}
-	client, path, _ := writeClient(t, http.StatusOK, `{}`)
-	if err := client.RateTrack(context.Background(), "vid-1", LikeUnknown); err == nil || *path != "" {
-		t.Fatalf("unknown rating wrote to %q: %v", *path, err)
-	}
-}
-
-func TestPanelItemsCarryTheirLikeStatus(t *testing.T) {
-	const response = `{"contents":{"playlistPanelRenderer":{"contents":[
-		{"playlistPanelVideoRenderer":{"videoId":"a","title":{"runs":[{"text":"A"}]},"menu":{"menuRenderer":{"topLevelButtons":[{"likeButtonRenderer":{"likeStatus":"LIKE"}}]}}}},
-		{"playlistPanelVideoRenderer":{"videoId":"b","title":{"runs":[{"text":"B"}]},"menu":{"menuRenderer":{"topLevelButtons":[{"likeButtonRenderer":{"likeStatus":"INDIFFERENT"}}]}}}},
-		{"playlistPanelVideoRenderer":{"videoId":"c","title":{"runs":[{"text":"C"}]},"menu":{"menuRenderer":{"topLevelButtons":[{"likeButtonRenderer":{"likeStatus":"SOMETHING_NEW"}}]}}}},
-		{"playlistPanelVideoRenderer":{"videoId":"d","title":{"runs":[{"text":"D"}]}}}
-	]}}}`
-	result := upNextResult(decodeResponse(json.RawMessage(response)))
-	got := map[string]LikeStatus{}
-	for _, item := range result.Items {
-		got[item.VideoID] = item.Like
-	}
-	want := map[string]LikeStatus{"a": Liked, "b": Indifferent, "c": LikeUnknown, "d": LikeUnknown}
-	for id, status := range want {
-		if got[id] != status {
-			t.Errorf("track %s: like %d, want %d", id, got[id], status)
+func TestRateTrackWritesKnownRatingsAndReportsRefusals(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
+		status, video, signedIn, failure := rapid.SampledFrom([]LikeStatus{Liked, Indifferent, Disliked, LikeUnknown}).Draw(t, "status"), rapid.SampledFrom([]string{"", "  ", "vid-1", "vid-abc"}).Draw(t, "video"), rapid.Bool().Draw(t, "signedIn"), rapid.SampledFrom([]string{"none", "http", "body"}).Draw(t, "failure")
+		code, body := http.StatusOK, map[string]string{"none": `{}`, "http": `{"error":{"code":400}}`, "body": `{"error":{"message":"Precondition check failed."}}`}[failure]
+		if failure == "http" {
+			code = http.StatusBadRequest
 		}
-	}
+		calls, path, payload := 0, "", map[string]any{}
+		var cookieAuth *CookieAuth
+		if signedIn {
+			cookieAuth = auth
+		}
+		client := NewClient(Options{CookieAuth: cookieAuth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls, path = calls+1, r.URL.Path
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			return &http.Response{StatusCode: code, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		err := client.RateTrack(context.Background(), video, status)
+		endpoint := map[LikeStatus]string{Liked: "like/like", Indifferent: "like/removelike", Disliked: "like/dislike"}[status]
+		sent := signedIn && endpoint != "" && strings.TrimSpace(video) != ""
+		target, _ := payload["target"].(map[string]any)
+		needle, wantPath := "", ""
+		wantCalls := 0
+		var wantVideoID any
+		if sent {
+			needle = map[string]string{"http": "HTTP 400", "body": "Precondition check failed."}[failure]
+			wantCalls = 1
+			wantPath = "/youtubei/v1/" + endpoint
+			wantVideoID = strings.TrimSpace(video)
+		}
+		if calls != wantCalls || (err == nil) != (sent && failure == "none") || path != wantPath || target["videoId"] != wantVideoID || (needle != "" && (err == nil || !strings.Contains(err.Error(), needle))) {
+			t.Fatalf("status=%d video=%q signedIn=%t failure=%s sent=%t err=%v calls=%d path=%q target=%v", status, video, signedIn, failure, sent, err, calls, path, target)
+		}
+	})
+}
+
+func TestParsedItemsCarryTheirLikeStatus(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		n, items, want := rapid.IntRange(0, 4).Draw(t, "items"), []string{}, map[string]LikeStatus{}
+		for i := range n {
+			id, name, hasMenu := fmt.Sprintf("v%d", i), rapid.SampledFrom([]string{"LIKE", "INDIFFERENT", "DISLIKE", "SOMETHING_NEW"}).Draw(t, "status"), rapid.Bool().Draw(t, "menu")
+			menu := ""
+			if hasMenu {
+				menu = fmt.Sprintf(`,"menu":{"menuRenderer":{"topLevelButtons":[{"likeButtonRenderer":{"likeStatus":%q}}]}}`, name)
+			}
+			items = append(items, fmt.Sprintf(`{"playlistPanelVideoRenderer":{"videoId":%q,"title":{"runs":[{"text":"T%d"}]}%s}}`, id, i, menu))
+			want[id] = LikeUnknown
+			if hasMenu {
+				want[id] = map[string]LikeStatus{"LIKE": Liked, "INDIFFERENT": Indifferent, "DISLIKE": Disliked}[name]
+			}
+		}
+		got := upNextResult(decodeResponse([]byte(fmt.Sprintf(`{"contents":{"playlistPanelRenderer":{"contents":[%s]}}}`, strings.Join(items, ",")))))
+		if len(got.Items) != n {
+			t.Fatalf("got %d items, want %d", len(got.Items), n)
+		}
+		for _, item := range got.Items {
+			if item.Like != want[item.VideoID] {
+				t.Fatalf("%s: like %d, want %d", item.VideoID, item.Like, want[item.VideoID])
+			}
+		}
+	})
 }

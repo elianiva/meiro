@@ -2,183 +2,134 @@ package youtube
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"pgregory.net/rapid"
 )
 
-func TestAccountChannelsReadBrandIDsFromIdentityTokens(t *testing.T) {
-	const response = `{"accountSectionListRenderer":{"contents":[{"accountItemSectionRenderer":{"contents":[
-		{"accountItemRenderer":{"accountName":{"simpleText":"Main channel"},"isSelected":true,"hasChannel":true}},
-		{"accountItemRenderer":{"accountName":{"simpleText":"Brand channel"},"hasChannel":true,"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[
-			{"accountSigninToken":{"signinUrl":"/signin?authuser=1"}},
-			{"pageIdToken":{"pageId":"UC-brand"}}
-		]}}}}
-	]}}]}}`
-
-	channels := extractAccountChannels(decodeResponse(json.RawMessage(response)), 0)
-	if len(channels) != 2 {
-		t.Fatalf("got %d account channels, want 2: %+v", len(channels), channels)
-	}
-	if got := channels[0]; got.Name != "Main channel" || !got.Selected || got.ChannelID != "" || got.AccountIndex != 0 {
-		t.Errorf("primary account = %+v, want selected without a page ID", got)
-	}
-	if got := channels[1]; got.Name != "Brand channel" || got.Selected || got.ChannelID != "UC-brand" || got.AccountIndex != 1 {
-		t.Errorf("brand account = %+v, want page ID UC-brand and account index 1", got)
-	}
-}
-
-func TestAccountChannelIndices(t *testing.T) {
-	for _, test := range []struct {
-		name     string
-		url      string
-		index    int
-		disabled bool
-	}{
-		{name: "default", url: "/signin?authuser=0", index: 0},
-		{name: "secondary", url: "/signin?action_handle_signin=true&authuser=2&next=%2F", index: 2},
-		{name: "absolute", url: "https://www.youtube.com/signin?authuser=3", index: 3},
-		{name: "protocol relative", url: "//www.youtube.com/signin?authuser=4", index: 4},
-		{name: "missing index", url: "/signin?next=%2F", index: -1, disabled: true},
-		{name: "empty URL", index: -1, disabled: true},
-		{name: "empty index", url: "/signin?authuser=", index: -1, disabled: true},
-		{name: "negative", url: "/signin?authuser=-1", index: -1, disabled: true},
-		{name: "email", url: "/signin?authuser=person@example.com", index: -1, disabled: true},
-		{name: "signed", url: "/signin?authuser=%2B1", index: -1, disabled: true},
-		{name: "overflow", url: "/signin?authuser=999999999999999999999999999999", index: -1, disabled: true},
-		{name: "bad escape", url: "/signin?authuser=%zz", index: -1, disabled: true},
-		{name: "bad URL", url: "https://[invalid/signin?authuser=2", index: -1, disabled: true},
-		{name: "duplicate indices", url: "/signin?authuser=1&authuser=2", index: -1, disabled: true},
-		{name: "invalid other query", url: "/signin?authuser=1&next=%zz", index: -1, disabled: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			encodedURL, err := json.Marshal(test.url)
-			if err != nil {
-				t.Fatal(err)
+func TestAccountChannelsReadIdentityTokensAndDeduplicate(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		defaultIndex, n := rapid.IntRange(0, 5).Draw(t, "default"), rapid.IntRange(0, 5).Draw(t, "accounts")
+		accounts, want, seen := []string{}, []AccountChannel{}, map[[4]string]bool{}
+		for range n {
+			name, mode, suffix := rapid.SampledFrom([]string{"Main", "Brand", "Same", ""}).Draw(t, "name"), rapid.SampledFrom([]string{"valid", "malformed", "none"}).Draw(t, "mode"), rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id")
+			index, pageID := rapid.IntRange(0, 42).Draw(t, "index"), ""
+			if rapid.Bool().Draw(t, "page") {
+				pageID = "UC" + suffix
 			}
-			response := `{"accountItem":{"accountName":{"simpleText":"Primary"},"hasChannel":true,"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountSigninToken":{"signinUrl":` + string(encodedURL) + `}}]}}}}`
-			channels := extractAccountChannels(decodeResponse(json.RawMessage(response)), 7)
-			if len(channels) != 1 {
-				t.Fatalf("got %d channels, want 1", len(channels))
+			var tokens []string
+			if mode == "valid" {
+				style := map[string]string{"rel": "/signin?authuser=%d", "abs": "https://www.youtube.com/signin?next=%%2F&authuser=%d", "proto": "//www.youtube.com/signin?authuser=%d"}[rapid.SampledFrom([]string{"rel", "abs", "proto"}).Draw(t, "style")]
+				tokens = append(tokens, fmt.Sprintf(`{"accountSigninToken":{"signinUrl":%q}}`, fmt.Sprintf(style, index)))
 			}
-			got := channels[0]
-			if got.AccountIndex != test.index || got.Disabled != test.disabled || got.ChannelID != "" || !got.HasChannel {
-				t.Errorf("primary account = %+v, want index %d, disabled %t, empty channel ID", got, test.index, test.disabled)
+			if mode == "malformed" {
+				badURL := rapid.SampledFrom([]string{"", "/signin?next=%2F", "/signin?authuser=", "/signin?authuser=-1", "/signin?authuser=%2B1", "/signin?authuser=person@example.com", "/signin?authuser=1&authuser=2", "/signin?authuser=1&next=%zz", "/signin?authuser=999999999999999999999999999999", "https://[invalid/signin?authuser=2", "/signin?authuser=" + rapid.StringMatching(`[A-Za-z@+_-]{1,6}`).Draw(t, "bad")}).Draw(t, "badUrl")
+				tokens = append(tokens, fmt.Sprintf(`{"accountSigninToken":{"signinUrl":%q}}`, badURL))
 			}
-		})
-	}
-}
-
-func TestAccountChannelsDeduplicateWithinGoogleAccount(t *testing.T) {
-	const response = `{"contents":[
-		{"accountItemRenderer":{"accountName":{"simpleText":"Same name"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountSigninToken":{"signinUrl":"/signin?authuser=0"}}]}}}},
-		{"accountItemRenderer":{"accountName":{"simpleText":"Same name"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountSigninToken":{"signinUrl":"/signin?authuser=2"}}]}}}},
-		{"accountItem":{"accountName":{"simpleText":"Same name"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountSigninToken":{"signinUrl":"/signin?authuser=2"}}]}}}},
-		{"accountItem":{"accountName":{"simpleText":"Same name"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountSigninToken":{"signinUrl":"/signin?authuser=bad"}}]}}}}
-	]}`
-	channels := extractAccountChannels(decodeResponse(json.RawMessage(response)), 0)
-	if len(channels) != 3 {
-		t.Fatalf("got %d channels, want 3: %+v", len(channels), channels)
-	}
-	for i, index := range []int{0, 2, -1} {
-		if got := channels[i]; got.AccountIndex != index || got.Disabled != (index < 0) {
-			t.Errorf("channel %d = %+v, want index %d", i, got, index)
+			if pageID != "" {
+				tokens = append(tokens, fmt.Sprintf(`{"pageIdToken":{"pageId":%q}}`, pageID))
+			}
+			service := ""
+			if len(tokens) > 0 {
+				service = fmt.Sprintf(`,"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[%s]}}`, strings.Join(tokens, ","))
+			}
+			key := "accountItem"
+			if rapid.Bool().Draw(t, "renderer") {
+				key = "accountItemRenderer"
+			}
+			accounts = append(accounts, fmt.Sprintf(`{%q:{"accountName":{"simpleText":%q},"hasChannel":true%s}}`, key, name, service))
+			expectedIndex := map[string]int{"valid": index, "malformed": -1, "none": defaultIndex}[mode]
+			if name == "" && pageID == "" {
+				continue
+			}
+			identity := [4]string{strconv.Itoa(expectedIndex), pageID, name, ""}
+			if seen[identity] {
+				continue
+			}
+			seen[identity] = true
+			want = append(want, AccountChannel{AccountIndex: expectedIndex, Name: name, ChannelID: pageID, Disabled: expectedIndex < 0, HasChannel: true})
 		}
-	}
-}
-
-func TestGetAccountsDefaultsToClientAccountIndex(t *testing.T) {
-	const response = `{"contents":[
-		{"accountItemRenderer":{"accountName":{"simpleText":"Primary"},"hasChannel":true}},
-		{"accountItemRenderer":{"accountName":{"simpleText":"Brand"},"hasChannel":true,"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":"UC-brand"}}]}}}},
-		{"accountItemRenderer":{"accountName":{"simpleText":"Other user"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountSigninToken":{"signinUrl":"/signin?authuser=3"}}]}}}}
-	]}`
-	auth, err := NewCookieAuth("SAPISID=test-only", CookieOptions{AccountIndex: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := NewClient(Options{
-		CookieAuth: auth,
-		HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			if got := r.Header.Get("X-Goog-AuthUser"); got != "1" {
-				t.Errorf("X-Goog-AuthUser = %q, want 1", got)
-			}
-			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response)), Request: r}, nil
-		})},
+		page := fmt.Sprintf(`{"contents":[%s]}`, strings.Join(accounts, ","))
+		got := extractAccountChannels(decodeResponse([]byte(page)), defaultIndex)
+		if !slices.Equal(got, want) {
+			t.Fatalf("accounts = %+v, want %+v\n%s", got, want, page)
+		}
 	})
-	accounts, err := client.GetAccounts(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(accounts.Items) != 3 {
-		t.Fatalf("got %d accounts, want 3", len(accounts.Items))
-	}
-	for i, index := range []int{1, 1, 3} {
-		if got := accounts.Items[i]; got.AccountIndex != index || got.Disabled {
-			t.Errorf("account %d = %+v, want enabled with index %d", i, got, index)
-		}
-	}
-	if accounts.Items[0].ChannelID != "" || accounts.Items[1].ChannelID != "UC-brand" {
-		t.Errorf("unexpected channel IDs: %+v", accounts.Items)
-	}
 }
 
 func TestSignInAccountsUseTheWebSwitcher(t *testing.T) {
-	const response = `{"data":{"actions":[{"getMultiPageMenuAction":{"menu":{"multiPageMenuRenderer":{"sections":[
-		{"accountSectionListRenderer":{"header":{"googleAccountHeaderRenderer":{"email":{"simpleText":"personal@example.test"}}},"contents":[{"accountItemSectionRenderer":{"contents":[
-			{"accountItem":{"accountName":{"simpleText":"Personal"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountSigninToken":{"signinUrl":"/signin?authuser=0"}}]}}}}
-		]}}]}},
-		{"accountSectionListRenderer":{"contents":[{"accountItemSectionRenderer":{"contents":[
-			{"accountItem":{"accountName":{"simpleText":"Music"},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountSigninToken":{"signinUrl":"/signin?authuser=2"}}]}}}}
-		]}}],"header":{"googleAccountHeaderRenderer":{"email":{"simpleText":"music@example.test"}}}}}
-	]}}}}]}}`
-	for _, body := range []string{response, ")]}'\n" + response, "<html>Sign in</html>"} {
-		auth, err := NewCookieAuth("SAPISID=test", CookieOptions{})
-		if err != nil {
-			t.Fatal(err)
+	rapid.Check(t, func(t *rapid.T) {
+		accountIndex := rapid.IntRange(0, 5).Draw(t, "accountIndex")
+		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+		mode := rapid.SampledFrom([]string{"valid", "xssi", "html", "unsafeHost", "unsafeScheme"}).Draw(t, "mode")
+		n := rapid.IntRange(0, 3).Draw(t, "accounts")
+		var sections, wantName, wantEmail []string
+		var wantIndexes []int
+		for i := range n {
+			name, email := fmt.Sprintf("Name%d%s", i, suffix), fmt.Sprintf("user%d%s@example.test", i, suffix)
+			idx := rapid.IntRange(0, 9).Draw(t, "idx")
+			sections = append(sections, fmt.Sprintf(`{"accountSectionListRenderer":{"header":{"googleAccountHeaderRenderer":{"email":{"simpleText":%q}}},"contents":[{"accountItemSectionRenderer":{"contents":[{"accountItem":{"accountName":{"simpleText":%q},"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"accountSigninToken":{"signinUrl":%q}}]}}}}]}}]}}`, email, name, fmt.Sprintf("/signin?authuser=%d", idx)))
+			wantName, wantEmail, wantIndexes = append(wantName, name), append(wantEmail, email), append(wantIndexes, idx)
 		}
-		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			if r.Method != http.MethodGet || r.URL.String() != "https://www.youtube.com/getAccountSwitcherEndpoint" {
-				t.Fatalf("account switcher request = %s %s", r.Method, r.URL)
-			}
-			if r.Header.Get("Cookie") != "SAPISID=test" || r.Header.Get("X-Goog-AuthUser") != "0" {
-				t.Fatal("account switcher request omitted the browser session")
-			}
+		switcher := fmt.Sprintf(`{"data":{"actions":[{"getMultiPageMenuAction":{"menu":{"multiPageMenuRenderer":{"sections":[%s]}}}}]}}`, strings.Join(sections, ","))
+		var calls int
+		var method, callURL, cookie, authUser string
+		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{AccountIndex: accountIndex})
+		base := map[string]string{"unsafeHost": "https://example.test", "unsafeScheme": "http://www.youtube.com"}[mode]
+		client := NewClient(Options{BaseURL: base, CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			method, callURL, cookie, authUser = r.Method, r.URL.String(), r.Header.Get("Cookie"), r.Header.Get("X-Goog-AuthUser")
+			body := map[string]string{"valid": switcher, "xssi": ")]}'\n" + switcher, "html": "<html>Sign in</html>"}[mode]
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		})}})
 		list, err := client.GetSignInAccounts(context.Background())
-		if strings.HasPrefix(body, "<html>") {
-			if err == nil {
-				t.Fatal("an HTML sign-in page was accepted as an account list")
+		if mode == "unsafeHost" || mode == "unsafeScheme" {
+			if err == nil || calls != 0 {
+				t.Fatalf("unsafe base accepted: err=%v calls=%d", err, calls)
 			}
-			continue
+			return
 		}
-		if err != nil {
-			t.Fatal(err)
+		if calls != 1 || method != http.MethodGet || callURL != "https://www.youtube.com/getAccountSwitcherEndpoint" || cookie != "SAPISID=test" || authUser != strconv.Itoa(accountIndex) {
+			t.Fatalf("calls=%d %s %s cookie=%q authUser=%q", calls, method, callURL, cookie, authUser)
 		}
-		if len(list.Items) != 2 || list.Items[0].AccountIndex != 0 || list.Items[1].AccountIndex != 2 || list.Items[1].Name != "Music" {
-			t.Fatalf("Google account choices = %+v", list.Items)
+		if mode == "html" {
+			if err == nil {
+				t.Fatal("an HTML sign-in page was accepted")
+			}
+			return
 		}
-		if list.Items[0].Email != "personal@example.test" || list.Items[1].Email != "music@example.test" {
-			t.Fatalf("account section emails = %+v", list.Items)
+		if err != nil || len(list.Items) != len(wantName) {
+			t.Fatalf("err=%v items=%+v want %d", err, list.Items, len(wantName))
 		}
-	}
+		for i, item := range list.Items {
+			if item.Name != wantName[i] || item.Email != wantEmail[i] || item.AccountIndex != wantIndexes[i] || item.Disabled {
+				t.Fatalf("item %d = %+v, want %q %q %d", i, item, wantName[i], wantEmail[i], wantIndexes[i])
+			}
+		}
+	})
 }
 
-func TestSignInAccountsRejectUnsafeHosts(t *testing.T) {
-	auth, err := NewCookieAuth("SAPISID=test", CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, base := range []string{"https://example.test", "http://www.youtube.com"} {
-		client := NewClient(Options{BaseURL: base, CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-			t.Fatal("credentials were sent to an unsafe host")
-			return nil, nil
+func TestGetAccountsUsesTheClientAccountIndex(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		index := rapid.IntRange(0, 5).Draw(t, "index")
+		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+		pageID := "UC" + suffix
+		body := fmt.Sprintf(`{"contents":[{"accountItemRenderer":{"accountName":{"simpleText":"Primary"},"hasChannel":true}},{"accountItemRenderer":{"accountName":{"simpleText":"Brand"},"hasChannel":true,"serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[{"pageIdToken":{"pageId":%q}}]}}}}]}`, pageID)
+		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{AccountIndex: index})
+		var header, path string
+		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			header, path = r.Header.Get("X-Goog-AuthUser"), r.URL.Path
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		})}})
-		if _, err := client.GetSignInAccounts(context.Background()); err == nil {
-			t.Fatal("unsafe cookie destination was accepted")
+		accounts, err := client.GetAccounts(context.Background())
+		if err != nil || header != strconv.Itoa(index) || path != "/youtubei/v1/account/accounts_list" || len(accounts.Items) != 2 || accounts.Items[0].AccountIndex != index || accounts.Items[1].AccountIndex != index || accounts.Items[0].ChannelID != "" || accounts.Items[1].ChannelID != pageID || accounts.Items[0].Disabled || accounts.Items[1].Disabled {
+			t.Fatalf("accounts=%+v err=%v header=%q path=%q", accounts, err, header, path)
 		}
-	}
+	})
 }

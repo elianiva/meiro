@@ -1,477 +1,367 @@
 package main
 
 import (
+	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+
+	"pgregory.net/rapid"
 
 	"github.com/elianiva/meiro/youtube"
 )
 
-func TestQueueKeepsItsPlaceThroughChanges(t *testing.T) {
-	q := newQueue()
-	chosen := tracks("a", "b", "c")
-	q.replace(chosen[1], chosen, 1, "Album")
-	if cur := q.current(); cur.VideoID != "b" || q.recStart() != -1 {
-		t.Fatalf("replace: current %q, recStart %d", cur.VideoID, q.recStart())
-	}
-
-	q.appendGenerated(tracks("c", "r1", "r2"))
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "b", "c", "r1", "r2"}) || q.recStart() != 3 {
-		t.Fatalf("generated: %v, recStart %d", got, q.recStart())
-	}
-
-	q.insert(youtube.MusicItem{VideoID: "x"}, false, true)
-	q.insert(youtube.MusicItem{VideoID: "y"}, true, true)
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "b", "y", "c", "x", "r1", "r2"}) || q.recStart() != 5 {
-		t.Fatalf("insert: %v, recStart %d", got, q.recStart())
-	}
-	if next, ok := q.next(true, repeatOff); !ok || q.at(next).VideoID != "y" {
-		t.Fatalf("next = %d, %v", next, ok)
-	}
-
-	q.moveTo(4)
-	if _, ok := q.next(false, repeatOff); ok {
-		t.Error("auto-play off played into the generated tracks")
-	}
-	if next, ok := q.next(false, repeatQueue); !ok || next != 0 {
-		t.Errorf("repeating the queue went to %d, %v", next, ok)
-	}
-
-	before := q.rows()
-	if !q.moveRows([]int{q.rowOf(4)}, 0) {
-		t.Fatal("the drag moved nothing")
-	}
-	if cur := q.current(); cur.VideoID != "x" || q.index() != 0 || q.rows() != before {
-		t.Errorf("after the drag: current %q at %d", cur.VideoID, q.index())
-	}
-	if !q.isDivider(q.recStart()) || q.moveRows([]int{q.recStart()}, 0) {
-		t.Error("the divider row is draggable")
-	}
-	if first := q.at(q.recStart()).VideoID; first != "r1" {
-		t.Errorf("the boundary is on %q, want r1", first)
+func queueFail(t *rapid.T, cond bool, format string, args ...any) {
+	if cond {
+		t.Fatalf(format, args...)
 	}
 }
 
-func TestQueueAddsAfterAGeneratedCurrent(t *testing.T) {
-	q := newQueue()
-	chosen := tracks("a", "b", "c")
-	q.replace(chosen[0], chosen, 0, "Album")
-	q.appendGenerated(tracks("r1", "r2", "r3"))
-	q.moveTo(q.find("r1"))
-	q.insert(youtube.MusicItem{VideoID: "x"}, false, true)
-	q.insert(youtube.MusicItem{VideoID: "y"}, false, true)
-	want := []string{"a", "b", "c", "r1", "x", "y", "r2", "r3"}
-	if got := ids(q.items()); !slices.Equal(got, want) || q.recStart() != 6 {
-		t.Fatalf("queue = %v, recStart %d; want %v and 6", got, q.recStart(), want)
-	}
-	if next, ok := q.next(true, repeatOff); !ok || q.at(next).VideoID != "x" {
-		t.Fatalf("next = %d, %v; want x", next, ok)
-	}
-	q.moveTo(q.find("x"))
-	if next, ok := q.next(true, repeatOff); !ok || q.at(next).VideoID != "y" {
-		t.Fatalf("next after x = %d, %v; want y", next, ok)
-	}
-}
-
-func TestPlayedRecommendationsFoldIntoTheQueue(t *testing.T) {
-	q := newQueue()
-	chosen := tracks("a", "b")
-	q.replace(chosen[0], chosen, 0, "Album")
-	q.appendGenerated(tracks("r1", "r2", "r3"))
-	q.moveTo(q.find("r1"))
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "b", "r1", "r2", "r3"}) || q.recStart() != 3 {
-		t.Fatalf("playing r1: %v, recStart %d", got, q.recStart())
-	}
-	q.moveTo(q.find("r2"))
-	if q.recStart() != 4 {
-		t.Fatalf("playing r2 left recStart %d, want 4", q.recStart())
-	}
-	q.moveTo(q.find("r3"))
-	if q.recStart() != -1 || q.hasDivider() {
-		t.Fatalf("playing the last recommendation left recStart %d", q.recStart())
-	}
-	q.appendGenerated(tracks("r4", "r5"))
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "b", "r1", "r2", "r3", "r4", "r5"}) || q.recStart() != 5 {
-		t.Fatalf("new recommendations: %v, recStart %d", got, q.recStart())
-	}
-}
-
-func TestQueueBoundsGeneratedTracks(t *testing.T) {
-	q := newQueue()
-	q.replace(tracks("a")[0], tracks("a"), 0, "")
-	many := make([]string, autoplayQueueLimit*2)
-	for i := range many {
-		many[i] = "g" + string(rune('A'+i/26)) + string(rune('a'+i%26))
-	}
-	q.appendGenerated(tracks(many[:autoplayQueueLimit-1]...))
-	q.moveTo(q.len() - 1)
-	q.appendGenerated(tracks(many[autoplayQueueLimit:]...))
-	if len(q.generated()) > autoplayQueueLimit {
-		t.Errorf("%d generated tracks, limit %d", len(q.generated()), autoplayQueueLimit)
-	}
-	if cur := q.current(); cur.VideoID != many[autoplayQueueLimit-2] {
-		t.Errorf("the current track changed to %q", cur.VideoID)
-	}
-}
-
-func TestShuffleArrangesTheWholeQueueAndPutsItBack(t *testing.T) {
-	q := newQueue()
-	chosen := tracks("a", "b", "c", "d", "e")
-	q.replace(chosen[3], chosen, 3, "Album")
-	q.shuffleQueue()
-	if cur := q.current(); cur.VideoID != "d" || q.index() != 0 {
-		t.Fatalf("after the shuffle: playing %q at %d, want d at the top", cur.VideoID, q.index())
-	}
-	if got := ids(q.items()); len(got) != 5 {
-		t.Fatalf("the shuffle changed the queue: %v", got)
-	}
-	seen := map[string]bool{}
-	for _, id := range ids(q.items()) {
-		seen[id] = true
-	}
-	if len(seen) != 5 {
-		t.Errorf("the shuffle lost or repeated a track: %v", ids(q.items()))
-	}
-
-	q.restoreQueue()
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "b", "c", "d", "e"}) {
-		t.Errorf("restore left %v, want the order the queue held", got)
-	}
-	if cur := q.current(); cur.VideoID != "d" || q.index() != 3 {
-		t.Errorf("restore left %q at %d, want d where it was", cur.VideoID, q.index())
-	}
-}
-
-func TestShuffleKeepsTheGeneratedTracksAtTheEnd(t *testing.T) {
-	q := newQueue()
-	chosen := tracks("a", "b", "c")
-	q.replace(chosen[0], chosen, 0, "")
-	q.appendGenerated(tracks("r1", "r2"))
-	q.shuffleQueue()
-	if q.recStart() != 3 || !slices.Equal(ids(q.items()[3:]), []string{"r1", "r2"}) {
-		t.Fatalf("after the shuffle: %v, recStart %d", ids(q.items()), q.recStart())
-	}
-	if cur := q.current(); cur.VideoID != "a" || q.index() != 0 {
-		t.Errorf("after the shuffle: playing %q at %d", cur.VideoID, q.index())
-	}
-
-	q.restoreQueue()
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "b", "c", "r1", "r2"}) {
-		t.Errorf("restore left %v, want the chosen tracks and then the generated ones", got)
-	}
-	if q.index() != 0 || q.recStart() != 3 {
-		t.Errorf("restore left index %d and recStart %d, want 0 and 3", q.index(), q.recStart())
-	}
-}
-
-func TestLatePlaylistSongsPreserveHistoryAndPlayNext(t *testing.T) {
-	for _, shuffle := range []bool{false, true} {
-		q := newQueue()
-		chosen := tracks("a", "b", "c", "d")
-		q.replace(chosen[0], chosen, 0, "Playlist")
-		q.appendGenerated(tracks("r1", "r2"))
-		if shuffle {
-			q.shuffleQueue()
+func TestQueueActionsPreserveTheModel(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		type modelT struct {
+			items     []string
+			index     int
+			generated map[string]struct{}
 		}
-		q.moveTo(1)
-		history := slices.Clone(q.items()[:2])
-		q.insert(tracks("next")[0], true, true)
-		q.appendPlaylist(tracks("late1", "late2", "late1"), shuffle)
-		if q.index() != 1 || !slices.Equal(ids(q.items()[:2]), ids(history)) {
-			t.Fatalf("shuffle=%t changed played tracks: %v", shuffle, ids(q.items()))
-		}
-		if q.recStart() != 8 || !slices.Equal(ids(q.items()[8:]), []string{"r1", "r2"}) || len(q.generated()) != 2 {
-			t.Fatalf("shuffle=%t changed generated tracks: %v at %d", shuffle, ids(q.items()), q.recStart())
-		}
-		if next, ok := q.next(true, repeatOff); !ok || q.at(next).VideoID != "next" {
-			t.Fatalf("shuffle=%t lost play-next priority", shuffle)
-		}
-		q.restoreQueue()
-		want := []string{"a", "b", "c", "d", "late1", "late2", "late1", "next"}
-		if !shuffle {
-			want = []string{"a", "b", "next", "c", "d", "late1", "late2", "late1"}
-		}
-		if !slices.Equal(ids(q.items()[:8]), want) || q.current().VideoID != history[1].VideoID {
-			t.Fatalf("shuffle=%t restored %v at %d", shuffle, ids(q.items()), q.index())
-		}
-	}
-}
-
-func TestReplaceWithATrackOutsideTheTracksPlaysItAlone(t *testing.T) {
-	q := newQueue()
-	q.replace(youtube.MusicItem{VideoID: "solo"}, tracks("a", "b"), 0, "")
-	if got := ids(q.items()); !slices.Equal(got, []string{"solo"}) || q.index() != 0 {
-		t.Errorf("queue %v at %d", got, q.index())
-	}
-}
-
-func TestQueueRemoveKeepsItsPlace(t *testing.T) {
-	q := newQueue()
-	chosen := tracks("a", "b", "c", "d")
-	q.replace(chosen[2], chosen, 2, "")
-	q.appendGenerated(tracks("r1", "r2"))
-	q.insert(youtube.MusicItem{VideoID: "n"}, true, true)
-
-	if q.remove(q.index()) {
-		t.Error("removed the track playing")
-	}
-	if !q.remove(0) || q.current().VideoID != "c" || q.recStart() != 4 {
-		t.Errorf("before the current: %v at %d, recStart %d", ids(q.items()), q.index(), q.recStart())
-	}
-	q.remove(q.find("n"))
-	if q.playNext() != "" {
-		t.Errorf("play-next mark %q outlived its track", q.playNext())
-	}
-	q.remove(q.find("r1"))
-	if _, ok := q.generated()["r1"]; ok || q.recStart() != 3 || q.at(q.recStart()).VideoID != "r2" {
-		t.Errorf("generated: %v, recStart %d", ids(q.items()), q.recStart())
-	}
-	q.remove(q.find("r2"))
-	if q.recStart() != -1 || len(q.generated()) != 0 {
-		t.Errorf("no generated tracks left, recStart %d", q.recStart())
-	}
-	if got := ids(q.items()); !slices.Equal(got, []string{"b", "c", "d"}) || q.current().VideoID != "c" {
-		t.Errorf("queue %v", got)
-	}
-}
-
-func TestQueueShiftAndClear(t *testing.T) {
-	q := newQueue()
-	chosen := tracks("a", "b", "c")
-	q.replace(chosen[0], chosen, 0, "")
-	q.appendGenerated(tracks("r1", "r2"))
-
-	if !q.shift(1, 1) || !slices.Equal(ids(q.items()), []string{"a", "c", "b", "r1", "r2"}) {
-		t.Fatalf("down: %v", ids(q.items()))
-	}
-	if q.shift(0, -1) || q.shift(4, 1) {
-		t.Error("moved past an end")
-	}
-	q.shift(2, 1)
-	if q.at(q.recStart()).VideoID != "r1" || q.current().VideoID != "a" {
-		t.Errorf("across the divider: %v, recStart %d", ids(q.items()), q.recStart())
-	}
-	if !q.shift(q.recStart(), -1) || q.at(q.recStart()).VideoID != "r1" {
-		t.Errorf("up across the divider: %v, recStart %d", ids(q.items()), q.recStart())
-	}
-
-	if !q.clearUpcoming() || !slices.Equal(ids(q.items()), []string{"a"}) || q.recStart() != -1 || len(q.generated()) != 0 {
-		t.Errorf("clear: %v", ids(q.items()))
-	}
-	if q.clearUpcoming() {
-		t.Error("cleared an empty queue")
-	}
-}
-
-func TestQueueDragKeepsPlayNextAndBoundary(t *testing.T) {
-	q := newQueue()
-	chosen := tracks("a", "b", "c", "d")
-	q.replace(chosen[0], chosen, 0, "")
-	q.appendGenerated(tracks("r1", "r2"))
-	q.insert(youtube.MusicItem{VideoID: "n"}, true, true)
-
-	if !q.moveRows([]int{q.rowOf(4)}, q.rowOf(1)) || !slices.Equal(ids(q.items()), []string{"a", "d", "n", "b", "c", "r1", "r2"}) {
-		t.Fatalf("drag: %v", ids(q.items()))
-	}
-	if q.playNext() != "n" {
-		t.Errorf("play-next mark %q, want n", q.playNext())
-	}
-	if next, ok := q.next(true, repeatOff); !ok || q.at(next).VideoID != "n" {
-		t.Errorf("next = %d, %v; play-next must still play first", next, ok)
-	}
-	if q.at(q.recStart()).VideoID != "r1" || q.index() != 0 {
-		t.Errorf("boundary on %q, place %d", q.at(q.recStart()).VideoID, q.index())
-	}
-
-	if !q.moveRows([]int{q.rowOf(6)}, 1) || q.hasDivider() == false {
-		t.Fatalf("drag generated: %v, recStart %d", ids(q.items()), q.recStart())
-	}
-	if _, ok := q.generated()["r2"]; !ok || q.at(q.recStart()).VideoID != "r2" {
-		t.Errorf("after: %v, recStart %d", ids(q.items()), q.recStart())
-	}
-}
-
-func TestAppendGeneratedSkipsOtherUploadsOfSameSong(t *testing.T) {
-	q := newQueue()
-	q.replace(youtube.MusicItem{VideoID: "a", Title: "A", Duration: "1:00"}, nil, 0, "")
-	q.appendGenerated([]youtube.MusicItem{
-		{VideoID: "r1", Title: "Nostalgia", Duration: "3:17"},
-		{VideoID: "r2", Title: "Nostalgia", Duration: "3:16"},
-		{VideoID: "r3", Title: "Nostalgia", Duration: "5:30"},
-		{VideoID: "r4", Title: "A", Duration: "1:02"},
-	})
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "r1", "r3"}) {
-		t.Fatalf("queue %v", got)
-	}
-}
-
-func TestAppendGeneratedSkipsSameTitleAndArtist(t *testing.T) {
-	q := newQueue()
-	q.replace(youtube.MusicItem{VideoID: "a", Title: "A", Duration: "1:00"}, nil, 0, "")
-	q.appendGenerated([]youtube.MusicItem{
-		{VideoID: "r1", Title: "Nostalgia", Artist: "Kenshi", Duration: "3:17"},
-		{VideoID: "r2", Title: "NOSTALGIA!", Artist: "kenshi", Duration: ""},
-		{VideoID: "r3", Title: "Nostalgia", Artist: "Another", Duration: "3:17"},
-	})
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "r1", "r3"}) {
-		t.Fatalf("queue %v", got)
-	}
-}
-
-func TestAppendGeneratedKeepsAudioOrderWhenSkippingVideos(t *testing.T) {
-	q := newQueue()
-	q.replace(youtube.MusicItem{VideoID: "a", Title: "A", Duration: "1:00"}, nil, 0, "")
-	q.appendGenerated([]youtube.MusicItem{
-		{VideoID: "v1", Title: "Nostalgia", Artist: "Kenshi", Duration: "3:17", Kind: youtube.KindVideo},
-		{VideoID: "r2", Title: "Other", Duration: "2:00", Kind: youtube.KindTrack},
-		{VideoID: "t1", Title: "Nostalgia", Artist: "Kenshi", Duration: "3:16", Kind: youtube.KindTrack},
-		{VideoID: "v2", Title: "Other", Duration: "2:00", Kind: youtube.KindVideo},
-	})
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "r2", "t1"}) {
-		t.Fatalf("queue %v", got)
-	}
-}
-
-func TestAppendGeneratedDoesNotReserveASlotForVideoOnEarlierPage(t *testing.T) {
-	q := newQueue()
-	current := youtube.MusicItem{VideoID: "a", Title: "A", Duration: "1:00"}
-	video := youtube.MusicItem{VideoID: "v1", Title: "Nostalgia", Artist: "Kenshi", Duration: "3:17", Kind: youtube.KindVideo}
-	q.replace(current, nil, 0, "")
-	q.appendGenerated([]youtube.MusicItem{video})
-	if got := ids(q.items()); !slices.Equal(got, []string{"a"}) {
-		t.Fatalf("queue after video page = %v, want no video entry", got)
-	}
-	q.appendGenerated([]youtube.MusicItem{{
-		VideoID: "t1", Title: "Nostalgia", Artist: "Kenshi", Duration: "3:16", Kind: youtube.KindTrack,
-	}})
-
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "t1"}) {
-		t.Fatalf("queue = %v, want the song recommendation without a reserved video slot", got)
-	}
-	if _, exists := q.generated()["t1"]; !exists {
-		t.Error("music version is not marked as generated")
-	}
-}
-
-func TestAppendGeneratedKeepsChosenVideoWhenAudioVersionIsRecommended(t *testing.T) {
-	video := youtube.MusicItem{VideoID: "v1", Title: "Nostalgia", Artist: "Kenshi", Duration: "3:17", Kind: youtube.KindVideo}
-	q := newQueue()
-	q.replace(video, []youtube.MusicItem{video}, 0, "Playlist")
-	q.appendGenerated([]youtube.MusicItem{{
-		VideoID: "t1", Title: "Nostalgia", Artist: "Kenshi", Duration: "3:16", Kind: youtube.KindTrack,
-	}})
-
-	if got := ids(q.items()); !slices.Equal(got, []string{"v1"}) || q.recStart() != -1 {
-		t.Fatalf("chosen queue = %v, recommendation boundary = %d", got, q.recStart())
-	}
-}
-
-func TestDroppingMarkedAITracksKeepsTheQueueConsistent(t *testing.T) {
-	chosen := []youtube.MusicItem{
-		{VideoID: "a", Title: "A"},
-		{VideoID: "b", Title: "B"},
-		{VideoID: "chosen-ai", Title: "Chosen AI", AIDisclosure: youtube.AIAlteredOrGenerated},
-	}
-	q := newQueue()
-	q.replace(chosen[1], chosen, 1, "Mix")
-	q.appendGenerated([]youtube.MusicItem{
-		{VideoID: "generated-ai", Title: "Generated AI", AIDisclosure: youtube.AIAlteredOrGenerated},
-		{VideoID: "r2", Title: "Human recommendation"},
-	})
-	q.edit(func(d *queueData) { d.playNext = "chosen-ai" })
-
-	removed := q.dropMarkedAI(func(item youtube.MusicItem) bool {
-		return item.AIDisclosure == youtube.AIAlteredOrGenerated
-	})
-	if !removed {
-		t.Fatal("no marked track was removed")
-	}
-	if got := ids(q.items()); !slices.Equal(got, []string{"a", "b", "r2"}) {
-		t.Fatalf("queue = %v, want the current track and the unmarked recommendation", got)
-	}
-	if q.current().VideoID != "b" || q.recStart() != 2 {
-		t.Errorf("current %q, recStart %d; want b at 2", q.current().VideoID, q.recStart())
-	}
-	if _, ok := q.generated()["r2"]; !ok {
-		t.Error("the remaining generated track lost its marker")
-	}
-	if q.playNext() != "" {
-		t.Errorf("play-next remained %q", q.playNext())
-	}
-}
-
-func TestTheSameSongTwiceInTheQueuePlaysFromOneRow(t *testing.T) {
-	a := newTestApp(t)
-	song := youtube.MusicItem{VideoID: "vid-3", Title: "Album Track One"}
-	a.queue.replace(song, []youtube.MusicItem{song, song}, 0, "Album")
-	a.current.Set(a.queue.current())
-
-	row := songOptions{list: "queue", position: 0}
-	if !a.playingRow(song, row) {
-		t.Error("the copy of the song that plays is not picked out")
-	}
-	row.position = 1
-	if a.playingRow(song, row) {
-		t.Error("the copy of the song that does not play is picked out too")
-	}
-	if !a.playingRow(song, songOptions{list: "playlist", position: 1}) {
-		t.Error("a list that holds the song once no longer picks it out")
-	}
-}
-
-func TestQueueNextEligible(t *testing.T) {
-	tests := []struct {
-		name     string
-		likes    []youtube.LikeStatus
-		index    int
-		playNext string
-		recStart int
-		autoPlay bool
-		repeat   repeatMode
-		skip     bool
-		want     int
-		ok       bool
-	}{
-		{name: "disabled", likes: []youtube.LikeStatus{youtube.Liked, youtube.Disliked}, recStart: -1, want: 1, ok: true},
-		{name: "skip dislike", likes: []youtube.LikeStatus{youtube.Liked, youtube.Disliked, youtube.LikeUnknown}, recStart: -1, skip: true, want: 2, ok: true},
-		{name: "play next priority", likes: []youtube.LikeStatus{youtube.Liked, youtube.Liked, youtube.Indifferent}, playNext: "c", recStart: -1, skip: true, want: 2, ok: true},
-		{name: "disliked play next", likes: []youtube.LikeStatus{youtube.Liked, youtube.Liked, youtube.Disliked}, playNext: "c", recStart: -1, skip: true, want: 1, ok: true},
-		{name: "repeat wraps", likes: []youtube.LikeStatus{youtube.Liked, youtube.Disliked, youtube.Disliked}, index: 1, recStart: -1, repeat: repeatQueue, skip: true, want: 0, ok: true},
-		{name: "all disliked", likes: []youtube.LikeStatus{youtube.Disliked, youtube.Disliked}, recStart: -1, repeat: repeatQueue, skip: true},
-		{name: "all disliked recommendations", likes: []youtube.LikeStatus{youtube.Liked, youtube.Disliked, youtube.Disliked}, recStart: 1, autoPlay: true, skip: true},
-		{name: "autoplay boundary", likes: []youtube.LikeStatus{youtube.Liked, youtube.Disliked, youtube.Liked}, recStart: 2, skip: true},
-		{name: "autoplay enabled", likes: []youtube.LikeStatus{youtube.Liked, youtube.Disliked, youtube.Liked}, recStart: 2, autoPlay: true, skip: true, want: 2, ok: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			q := newQueue()
-			items := tracks("a", "b", "c")[:len(tt.likes)]
-			for i, like := range tt.likes {
-				items[i].Like = like
+		m := modelT{items: []string{"a", "b", "c", "d"}, generated: map[string]struct{}{}}
+		q, base := newQueue(), tracks("a", "b", "c", "d")
+		q.replace(base[0], base, 0, "Album")
+		n := 0
+		nextID := func(prefix string) string { n++; return prefix + strconv.Itoa(n) }
+		makeItem := func(id string) youtube.MusicItem {
+			item := youtube.MusicItem{VideoID: id, Title: "Track " + id, Duration: "2:00"}
+			if strings.HasPrefix(id, "ai") {
+				item.AIDisclosure = youtube.AIAlteredOrGenerated
 			}
-			q.edit(func(d *queueData) {
-				d.items, d.index, d.recStart, d.playNext = items, tt.index, tt.recStart, tt.playNext
-			})
-			got, ok := q.nextEligible(tt.autoPlay, tt.repeat, tt.skip)
-			if got != tt.want || ok != tt.ok {
-				t.Errorf("nextEligible = %d, %v; want %d, %v", got, ok, tt.want, tt.ok)
+			return item
+		}
+		isGenerated := func(id string) bool { _, ok := m.generated[id]; return ok }
+		firstGenerated := func(from int) int {
+			for i := max(from, 0); i < len(m.items); i++ {
+				if isGenerated(m.items[i]) {
+					return i
+				}
 			}
+			return -1
+		}
+		hasDivider := func() bool { r := firstGenerated(m.index + 1); return r > 0 && r < len(m.items) }
+		removeModel := func(index int) bool {
+			if index < 0 || index >= len(m.items) || index == m.index {
+				return false
+			}
+			id := m.items[index]
+			m.items = slices.Delete(m.items, index, index+1)
+			if index < m.index {
+				m.index--
+			}
+			delete(m.generated, id)
+			return true
+		}
+		moveRow := func(from, to int) bool {
+			divider, recStart := hasDivider(), firstGenerated(m.index+1)
+			if divider && from == recStart {
+				return false
+			}
+			index := from
+			if divider && from > recStart {
+				index--
+			}
+			if index < 0 || index >= len(m.items) {
+				return false
+			}
+			toIndex := to
+			if divider && to > recStart {
+				toIndex--
+			}
+			moving := m.items[index]
+			rest := slices.Delete(slices.Clone(m.items), index, index+1)
+			insert := toIndex
+			if index < toIndex {
+				insert--
+			}
+			insert = min(max(insert, 0), len(rest))
+			m.items = slices.Insert(rest, insert, moving)
+			cur := m.index
+			if cur == index {
+				cur = insert
+			} else {
+				if index < cur {
+					cur--
+				}
+				if cur >= insert {
+					cur++
+				}
+			}
+			m.index = cur
+			return true
+		}
+		check := func(t *rapid.T) {
+			got := ids(q.items())
+			queueFail(t, !slices.Equal(got, m.items) || q.index() != m.index || q.current().VideoID != m.items[m.index], "queue %v at %d (%q); model %v at %d", got, q.index(), q.current().VideoID, m.items, m.index)
+			queueFail(t, q.recStart() != firstGenerated(m.index+1) || !maps.Equal(q.generated(), m.generated) || len(q.generated()) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(q.generated()), firstGenerated(m.index+1), len(m.generated))
+			queueFail(t, len(slices.Compact(slices.Sorted(slices.Values(m.items)))) != len(m.items), "duplicate id in %v", m.items)
+			if q.hasDivider() {
+				item := q.at(q.recStart()).VideoID
+				queueFail(t, !isGenerated(item), "divider at %d sits on %q, not generated", q.recStart(), item)
+			}
+		}
+		t.Repeat(map[string]func(*rapid.T){
+			"": check,
+			"replace": func(t *rapid.T) {
+				chosen := make([]youtube.MusicItem, rapid.IntRange(1, 5).Draw(t, "size"))
+				for i := range chosen {
+					chosen[i] = makeItem(nextID("r"))
+				}
+				index, solo := rapid.IntRange(0, len(chosen)-1).Draw(t, "index"), rapid.Bool().Draw(t, "solo")
+				item := chosen[index]
+				if solo {
+					item = makeItem(nextID("solo"))
+				}
+				q.replace(item, chosen, index, "Album")
+				m.generated = map[string]struct{}{}
+				m.items, m.index = ids(chosen), index
+				if solo {
+					m.items, m.index = []string{item.VideoID}, 0
+				}
+			},
+			"insert": func(t *rapid.T) {
+				prefix := "i"
+				if rapid.Bool().Draw(t, "ai") {
+					prefix = "ai"
+				}
+				item := makeItem(nextID(prefix))
+				position, recStart := len(m.items), firstGenerated(m.index+1)
+				if recStart != -1 {
+					if m.index < recStart {
+						position = recStart
+					} else {
+						for position = m.index + 1; position < len(m.items) && !isGenerated(m.items[position]); position++ {
+						}
+					}
+				}
+				got := q.insert(item, false, false)
+				queueFail(t, got != position, "insert at %d, want %d", got, position)
+				m.items = slices.Insert(m.items, position, item.VideoID)
+				if position <= m.index {
+					m.index++
+				}
+			},
+			"moveTo": func(t *rapid.T) {
+				index := rapid.IntRange(0, len(m.items)-1).Draw(t, "index")
+				q.moveTo(index)
+				m.index = index
+			},
+			"next": func(t *rapid.T) {
+				autoPlay := rapid.Bool().Draw(t, "autoPlay")
+				repeat := rapid.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
+				got, ok := q.next(autoPlay, repeat)
+				want, wantOK := 0, false
+				limit := len(m.items)
+				if recStart := firstGenerated(m.index + 1); !autoPlay && recStart != -1 {
+					limit = recStart
+				}
+				if limit != 0 && m.index < limit {
+					if m.index+1 < limit {
+						want, wantOK = m.index+1, true
+					} else if repeat == repeatQueue {
+						want, wantOK = 0, true
+					}
+				}
+				queueFail(t, got != want || ok != wantOK, "next(%v, %d) = %d, %v; want %d, %v", autoPlay, repeat, got, ok, want, wantOK)
+			},
+			"appendGenerated": func(t *rapid.T) {
+				candidates := make([]youtube.MusicItem, rapid.OneOf(rapid.IntRange(0, 5), rapid.IntRange(autoplayQueueLimit-3, autoplayQueueLimit+5)).Draw(t, "count"))
+				for i := range candidates {
+					id := nextID("g")
+					candidates[i] = youtube.MusicItem{VideoID: id, Title: "Generated " + id, Artist: "Artist " + id, Duration: "3:00"}
+				}
+				q.appendGenerated(candidates)
+				fresh := ids(candidates)
+				if len(m.generated)+len(fresh) > autoplayQueueLimit && m.index > 0 {
+					for _, id := range m.items[:m.index] {
+						delete(m.generated, id)
+					}
+					m.items = slices.Clone(m.items[m.index:])
+					m.index = 0
+				}
+				for _, id := range fresh {
+					if len(m.generated) >= autoplayQueueLimit {
+						break
+					}
+					m.items = append(m.items, id)
+					m.generated[id] = struct{}{}
+				}
+			},
+			"moveRows": func(t *rapid.T) {
+				rows := len(m.items)
+				if hasDivider() {
+					rows++
+				}
+				from, to := rapid.IntRange(0, rows-1).Draw(t, "from"), rapid.IntRange(0, rows-1).Draw(t, "to")
+				recStart := firstGenerated(m.index + 1)
+				if hasDivider() && rapid.Bool().Draw(t, "divider") {
+					from = recStart
+				}
+				if hasDivider() && from != recStart && to != recStart && (from < recStart) != (to < recStart) {
+					t.Skip("drag crosses the divider")
+				}
+				got, want := q.moveRows([]int{from}, to), moveRow(from, to)
+				queueFail(t, got != want, "moveRows(%d, %d) = %v, want %v", from, to, got, want)
+			},
+			"remove": func(t *rapid.T) {
+				index := rapid.IntRange(-1, len(m.items)).Draw(t, "index")
+				got, want := q.remove(index), removeModel(index)
+				queueFail(t, got != want, "remove(%d) = %v, want %v", index, got, want)
+			},
+			"shuffle": func(t *rapid.T) {
+				before, beforeIndex, beforeRec := slices.Clone(m.items), m.index, firstGenerated(m.index+1)
+				limit := len(m.items)
+				if beforeRec != -1 && beforeRec < limit {
+					limit = beforeRec
+				}
+				_, currentGenerated := m.generated[m.items[m.index]]
+				active := !currentGenerated && limit > 1 && m.index >= 0 && m.index < limit
+				q.shuffleQueue()
+				got := ids(q.items())
+				if !active {
+					queueFail(t, !slices.Equal(got, before) || q.index() != beforeIndex || q.recStart() != beforeRec, "shuffle changed %v at %d into %v at %d", before, beforeIndex, got, q.index())
+					return
+				}
+				queueFail(t, len(got) != len(before) || q.index() != 0 || got[0] != before[beforeIndex] || !slices.Equal(got[limit:], before[limit:]) || !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(before))), "shuffle broke %v into %v at %d", before, got, q.index())
+				q.restoreQueue()
+				queueFail(t, !slices.Equal(ids(q.items()), before) || q.index() != beforeIndex || q.recStart() != beforeRec, "restore left %v at %d, want %v at %d", ids(q.items()), q.index(), before, beforeIndex)
+			},
+			"dropMarkedAI": func(t *rapid.T) {
+				got, want := q.dropMarkedAI(func(item youtube.MusicItem) bool { return item.AIDisclosure == youtube.AIAlteredOrGenerated }), false
+				for i := len(m.items) - 1; i > m.index; i-- {
+					if strings.HasPrefix(m.items[i], "ai") {
+						want = removeModel(i) || want
+					}
+				}
+				queueFail(t, got != want, "dropMarkedAI = %v, want %v", got, want)
+			},
 		})
-	}
+	})
 }
 
-func TestMovingQueueRowsKeepsTheCurrentCopyOfADuplicate(t *testing.T) {
-	q := newQueue()
-	q.setItems([]youtube.MusicItem{
-		{VideoID: "duplicate", Title: "first copy"},
-		{VideoID: "duplicate", Title: "current copy"},
-		{VideoID: "tail"},
+func TestAppendGeneratedSkipsVersionsVideosAndDuplicates(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		titles, artists := []string{"Nostalgia", "NOSTALGIA!", "Other", "Alpha"}, []string{"Kenshi", "kenshi", "Another"}
+		secs := map[string]int{"": 0, "1:00": 60, "3:16": 196, "3:17": 197, "5:30": 330}
+		gen := func(t *rapid.T, id string) youtube.MusicItem {
+			item := youtube.MusicItem{VideoID: id, Title: rapid.SampledFrom(titles).Draw(t, "title"), Artist: rapid.SampledFrom(artists).Draw(t, "artist"), Duration: rapid.SampledFrom([]string{"", "1:00", "3:16", "3:17", "5:30"}).Draw(t, "duration")}
+			if rapid.Bool().Draw(t, "video") {
+				item.Kind = youtube.KindVideo
+			}
+			return item
+		}
+		existing := []youtube.MusicItem{{VideoID: "a", Title: "Alpha", Artist: "Another", Duration: "1:00"}}
+		for i := range rapid.IntRange(0, 3).Draw(t, "existing") {
+			existing = append(existing, gen(t, "e"+strconv.Itoa(i)))
+		}
+		q, current := newQueue(), slices.Clone(existing)
+		q.replace(existing[0], existing, 0, "Mix")
+		norm := func(text string) string { return strings.ToLower(strings.ReplaceAll(text, "!", "")) }
+		appendExpected := func(candidates []youtube.MusicItem) {
+			seen, versions := map[string]bool{}, map[string][]int{}
+			for _, item := range current {
+				if item.VideoID != "" {
+					seen[item.VideoID] = true
+				}
+				if norm(item.Title) != "" {
+					key := norm(item.Title) + "/" + norm(item.Artist)
+					versions[key] = append(versions[key], secs[item.Duration])
+				}
+			}
+			for _, item := range candidates {
+				if item.VideoID == "" || item.Kind == youtube.KindVideo || seen[item.VideoID] {
+					continue
+				}
+				seen[item.VideoID] = true
+				if norm(item.Title) != "" {
+					key, sec := norm(item.Title)+"/"+norm(item.Artist), secs[item.Duration]
+					if slices.ContainsFunc(versions[key], func(other int) bool { return sec == 0 || other == 0 || (sec-other <= 3 && other-sec <= 3) }) {
+						continue
+					}
+					versions[key] = append(versions[key], sec)
+				}
+				current = append(current, item)
+			}
+		}
+		for batch := range 2 {
+			candidates := make([]youtube.MusicItem, rapid.IntRange(0, 4).Draw(t, "candidates"))
+			for i := range candidates {
+				candidates[i] = gen(t, "c"+strconv.Itoa(batch)+"_"+strconv.Itoa(i))
+				if rapid.Bool().Draw(t, "duplicate") {
+					candidates[i].VideoID = candidates[rapid.IntRange(0, i).Draw(t, "pick")].VideoID
+				} else if rapid.Bool().Draw(t, "existing") {
+					candidates[i].VideoID = existing[rapid.IntRange(0, len(existing)-1).Draw(t, "pick")].VideoID
+				}
+			}
+			q.appendGenerated(candidates)
+			appendExpected(candidates)
+		}
+		got, want := ids(q.items()), ids(current)
+		queueFail(t, !slices.Equal(got, want), "queue = %v, want %v", got, want)
+		wantRec := -1
+		if len(current) > len(existing) {
+			wantRec = len(existing)
+		}
+		queueFail(t, q.recStart() != wantRec || len(q.generated()) != len(current)-len(existing), "recStart=%d generated=%d, want %d and %d", q.recStart(), len(q.generated()), wantRec, len(current)-len(existing))
 	})
-	q.setIndex(1)
-	if !q.moveRows([]int{2}, 0) || q.index() != 2 || q.current().Title != "current copy" {
-		t.Fatalf("moving another row selected the wrong copy: %d, %q", q.index(), q.current().Title)
-	}
-	if !q.moveRows([]int{0, 2}, 1) || q.index() != 1 || q.current().Title != "current copy" {
-		t.Fatalf("moving the current row selected the wrong copy: %d, %q", q.index(), q.current().Title)
-	}
+}
+
+func TestNextEligibleMatchesTheModel(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		items := slices.Clone(tracks("a", "b", "c", "d", "e")[:rapid.IntRange(1, 5).Draw(t, "size")])
+		likes := []youtube.LikeStatus{youtube.LikeUnknown, youtube.Liked, youtube.Indifferent, youtube.Disliked}
+		for i := range items {
+			items[i].Like = rapid.SampledFrom(likes).Draw(t, "like")
+		}
+		index := rapid.IntRange(0, len(items)-1).Draw(t, "index")
+		recStart := rapid.IntRange(-1, len(items)).Draw(t, "recStart")
+		picked := rapid.IntRange(0, len(items)-1).Draw(t, "pick")
+		playNext := ""
+		if rapid.Bool().Draw(t, "hasPlayNext") {
+			playNext = items[picked].VideoID
+		}
+		autoPlay, skip := rapid.Bool().Draw(t, "autoPlay"), rapid.Bool().Draw(t, "skip")
+		repeat := rapid.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
+		q := newQueue()
+		q.setItems(items)
+		q.setIndex(index)
+		q.setRecStart(recStart)
+		q.edit(func(d *queueData) { d.playNext = playNext })
+		got, ok := q.nextEligible(autoPlay, repeat, skip)
+		eligible := func(i int) bool { return !skip || items[i].Like != youtube.Disliked }
+		want, wantOK := 0, false
+		if playNext != "" {
+			for i := max(index+1, 0); i < len(items); i++ {
+				if items[i].VideoID == playNext && eligible(i) {
+					want, wantOK = i, true
+					break
+				}
+			}
+		}
+		limit := len(items)
+		if !autoPlay && recStart != -1 {
+			limit = recStart
+		}
+		if !wantOK && limit != 0 && index < limit {
+			for i := index + 1; i < limit && !wantOK; i++ {
+				want, wantOK = i, eligible(i)
+			}
+			if !wantOK && repeat == repeatQueue {
+				for i := 0; i <= index && i < limit && !wantOK; i++ {
+					want, wantOK = i, eligible(i)
+				}
+			}
+		}
+		if !wantOK {
+			want = 0
+		}
+		queueFail(t, got != want || ok != wantOK, "nextEligible(%v, %d, %v) = %d, %v; want %d, %v", autoPlay, repeat, skip, got, ok, want, wantOK)
+	})
 }

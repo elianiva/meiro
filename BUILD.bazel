@@ -295,6 +295,11 @@ go_test(
     # parallel in one process, and one after another they take about five
     # minutes under the race detector. Each shard runs its share of them in
     # a process of its own, at the same time as the others.
+    #
+    # The app-level properties build a window per case, so they check 20 cases
+    # instead of rapid's 100: 100 makes the race run miss its five minute limit.
+    # Pass -rapid.checks=100 to check more while iterating locally.
+    args = ["-rapid.checks=20"],
     shard_count = 8,
     deps = [
         "//internal/artwork",
@@ -320,5 +325,6 @@ go_test(
         "@com_github_egoist_mygo//:mygo",
         "@com_github_egoist_mygo//style",
         "@com_github_egoist_mygo//ui",
+        "@net_pgregory_rapid//:rapid",
     ],
 )

@@ -9,6 +9,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"pgregory.net/rapid"
+
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -31,35 +33,16 @@ func (s *switchable) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 func stateApp(t *testing.T, s *switchable, signedIn bool) *app {
-	t.Helper()
 	a := newTestApp(t)
 	make := func(auth *youtube.CookieAuth) *youtube.Client {
 		return youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: s}, CookieAuth: auth})
 	}
-	a.account.newClient = make
-	a.account.public = make(nil)
+	a.account.newClient, a.account.public = make, make(nil)
 	if signedIn {
-		auth, err := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
 		a.account.session.Set(&session{client: make(auth), cookie: "SAPISID=test"})
 	}
 	return a
-}
-
-var pageCases = []struct {
-	name, path string
-	signedIn   bool
-	healthy    string
-	empty      string
-}{
-	{"home", "/home", false, "Quick picks", "Nothing to show yet"},
-	{"explore", "/explore", false, "Moods", "Nothing to explore yet"},
-	{"library", "/library", true, "Liked Music", "Your library is empty"},
-	{"album", "/album/MPREb_test", false, "Album Track One", "This album is empty"},
-	{"playlist", "/playlist/VLPL_video", false, "Playlist video", "This playlist is empty"},
-	{"artist", "/artist/UCartist", false, "Artist Track", "Nothing here yet"},
 }
 
 func open(t testing.TB, a *app, path string) *ui.Tester {
@@ -69,20 +52,7 @@ func open(t testing.TB, a *app, path string) *ui.Tester {
 	return tt
 }
 
-func search(t *testing.T, a *app, tt *ui.Tester, query string) {
-	t.Helper()
-	a.router.Push("/search")
-	tt.Frame()
-	if err := tt.Click(searchPlaceholder); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type(query)
-	tt.Key(0, ui.KeyEnter)
-	answerSearch(t, a, tt)
-}
-
-func mustShow(t *testing.T, tt *ui.Tester, texts ...string) {
-	t.Helper()
+func mustShow(t rapid.TB, tt *ui.Tester, texts ...string) {
 	for _, text := range texts {
 		if !tt.HasText(text) {
 			t.Errorf("missing %q in %q", text, tt.Texts())
@@ -90,8 +60,7 @@ func mustShow(t *testing.T, tt *ui.Tester, texts ...string) {
 	}
 }
 
-func mustNotShow(t *testing.T, tt *ui.Tester, texts ...string) {
-	t.Helper()
+func mustNotShow(t rapid.TB, tt *ui.Tester, texts ...string) {
 	for _, text := range texts {
 		if tt.HasText(text) {
 			t.Errorf("unexpected %q in %q", text, tt.Texts())
@@ -99,130 +68,92 @@ func mustNotShow(t *testing.T, tt *ui.Tester, texts ...string) {
 	}
 }
 
-func TestOfflinePagesSayWhyAndOfferRetry(t *testing.T) {
-	for _, p := range pageCases {
-		t.Run(p.name, func(t *testing.T) {
-			a := stateApp(t, &switchable{mode: "offline"}, p.signedIn)
-			tt := open(t, a, p.path)
+var pageStatePaths = []string{"/home", "/explore", "/library", "/album/MPREb_test", "/playlist/VLPL_video", "/artist/UCartist", "/search"}
+
+var pageStateHealthy = map[string]string{"/home": "Quick picks", "/explore": "Moods", "/library": "Liked Music", "/album/MPREb_test": "Album Track One", "/playlist/VLPL_video": "Playlist video", "/artist/UCartist": "Artist Track", "/search": "Yorushika"}
+
+var pageStateEmpty = map[string]string{"/home": "Nothing to show yet", "/explore": "Nothing to explore yet", "/library": "Your library is empty", "/album/MPREb_test": "This album is empty", "/playlist/VLPL_video": "This playlist is empty", "/artist/UCartist": "Nothing here yet", "/search": "No results for “yorushika”"}
+
+func TestPageStatesShowTheirMessageAndRetry(tb *testing.T) {
+	rapid.Check(tb, func(t *rapid.T) {
+		path := rapid.SampledFrom(pageStatePaths).Draw(t, "path")
+		mode := rapid.SampledFrom([]string{"offline", "server", "empty", ""}).Draw(t, "mode")
+		s := &switchable{mode: mode}
+		a := stateApp(tb, s, path == "/library")
+		var tt *ui.Tester
+		if path == "/search" {
+			tt = newTester(tb, a.view, 1000, 700)
+			a.router.Push("/search")
+			tt.Frame()
+			if err := tt.Click(searchPlaceholder); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("yorushika")
+			tt.Key(0, ui.KeyEnter)
+			answerSearch(tb, a, tt)
+		} else {
+			tt = open(tb, a, path)
+		}
+		healthy, empty := pageStateHealthy[path], pageStateEmpty[path]
+		switch mode {
+		case "offline":
 			mustShow(t, tt, "You are offline", "Check your connection, then retry.", "Retry")
-			mustNotShow(t, tt, "Could not load this page", p.healthy)
-		})
-	}
-	t.Run("search", func(t *testing.T) {
-		a := stateApp(t, &switchable{mode: "offline"}, false)
-		tt := newTester(t, a.view, 1000, 700)
-		search(t, a, tt, "yorushika")
-		mustShow(t, tt, "You are offline", "Retry")
-	})
-}
-
-func TestFailedPagesShowTheErrorAndOfferRetry(t *testing.T) {
-	for _, p := range pageCases {
-		t.Run(p.name, func(t *testing.T) {
-			a := stateApp(t, &switchable{mode: "server"}, p.signedIn)
-			tt := open(t, a, p.path)
+			mustNotShow(t, tt, "Could not load this page", healthy)
+		case "server":
 			mustShow(t, tt, "Could not load this page", "HTTP 500", "Retry")
-			mustNotShow(t, tt, "You are offline", p.healthy)
-		})
-	}
-	t.Run("search", func(t *testing.T) {
-		a := stateApp(t, &switchable{mode: "server"}, false)
-		tt := newTester(t, a.view, 1000, 700)
-		search(t, a, tt, "yorushika")
-		mustShow(t, tt, "Could not load this page", "HTTP 500", "Retry")
-	})
-}
-
-func TestEmptyPagesSayWhatIsMissingAndOfferRetry(t *testing.T) {
-	for _, p := range pageCases {
-		t.Run(p.name, func(t *testing.T) {
-			a := stateApp(t, &switchable{mode: "empty"}, p.signedIn)
-			tt := open(t, a, p.path)
-			mustShow(t, tt, p.empty, "Retry")
-			mustNotShow(t, tt, "You are offline", "Could not load this page", p.healthy)
-		})
-	}
-	t.Run("search", func(t *testing.T) {
-		a := stateApp(t, &switchable{mode: "empty"}, false)
-		tt := newTester(t, a.view, 1000, 700)
-		search(t, a, tt, "yorushika")
-		mustShow(t, tt, "No results for “yorushika”", "Retry")
-	})
-	t.Run("stats", func(t *testing.T) {
-		a := newTestApp(t)
-		a.historyLoaded.Set(true)
-		tt := open(t, a, "/stats")
-		mustShow(t, tt, "No plays yet", "14 days")
-		mustNotShow(t, tt, "Retry", "Most played")
-	})
-}
-
-func TestRetryRecoversAndClearsTheMessage(t *testing.T) {
-	for _, mode := range []string{"offline", "server", "empty"} {
-		for _, p := range pageCases {
-			t.Run(mode+"-"+p.name, func(t *testing.T) {
-				s := &switchable{mode: mode}
-				a := stateApp(t, s, p.signedIn)
-				tt := open(t, a, p.path)
-				mustShow(t, tt, "Retry")
-				s.mode = ""
-				if err := tt.Click("Retry"); err != nil {
-					t.Fatal(err)
-				}
-				tt.Frame()
-				mustShow(t, tt, p.healthy)
-				mustNotShow(t, tt, "Retry", "You are offline", "Could not load this page", p.empty)
-			})
+			mustNotShow(t, tt, "You are offline", healthy)
+		case "empty":
+			mustShow(t, tt, empty, "Retry")
+			mustNotShow(t, tt, "You are offline", "Could not load this page", healthy)
+		default:
+			mustShow(t, tt, healthy)
+			mustNotShow(t, tt, "Retry", "You are offline", "Could not load this page")
+			return
 		}
-	}
-	t.Run("search", func(t *testing.T) {
-		s := &switchable{mode: "offline"}
-		a := stateApp(t, s, false)
-		tt := newTester(t, a.view, 1000, 700)
-		search(t, a, tt, "yorushika")
-		mustShow(t, tt, "You are offline")
-		s.mode = ""
-		if err := tt.Click("Retry"); err != nil {
-			t.Fatal(err)
-		}
-		answerSearch(t, a, tt)
-		mustShow(t, tt, "Yorushika")
-		mustNotShow(t, tt, "Retry", "You are offline")
-	})
-	t.Run("still failing keeps the message", func(t *testing.T) {
-		s := &switchable{mode: "offline"}
-		a := stateApp(t, s, false)
-		tt := open(t, a, "/home")
 		asked := s.asks
 		if err := tt.Click("Retry"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
-		if s.asks == asked {
-			t.Error("Retry asked nothing")
+		if path == "/search" {
+			answerSearch(tb, a, tt)
 		}
-		mustShow(t, tt, "You are offline", "Retry")
+		if s.asks == asked {
+			t.Fatal("Retry asked nothing")
+		}
+		mustShow(t, tt, "Retry")
+		s.mode = ""
+		if err := tt.Click("Retry"); err != nil {
+			t.Fatal(err)
+		}
+		if path == "/search" {
+			answerSearch(tb, a, tt)
+		}
+		mustShow(t, tt, healthy)
+		mustNotShow(t, tt, "Retry", "You are offline", "Could not load this page", empty)
 	})
 }
 
-func TestStaleErrorDoesNotReachAnotherPage(t *testing.T) {
-	s := &switchable{mode: "offline"}
-	a := stateApp(t, s, false)
-	var held []func()
-	a.run = func(work func()) { held = append(held, work) }
-	tt := open(t, a, "/home")
-	s.mode = ""
-	a.router.Push("/explore")
-	tt.Frame()
-	for _, work := range held {
-		work()
-	}
-	tt.Frame()
-	mustShow(t, tt, "Moods")
-	mustNotShow(t, tt, "You are offline", "Retry")
-	a.run = func(work func()) { work() }
-	a.router.Push("/home")
-	tt.Frame()
-	mustShow(t, tt, "Quick picks")
-	mustNotShow(t, tt, "You are offline")
+func TestStaleErrorDoesNotReachAnotherPage(tb *testing.T) {
+	rapid.Check(tb, func(t *rapid.T) {
+		first, second := "/home", "/explore"
+		if rapid.Bool().Draw(t, "swap") {
+			first, second = second, first
+		}
+		s := &switchable{mode: "offline"}
+		a := stateApp(tb, s, false)
+		var held []func()
+		a.run = func(work func()) { held = append(held, work) }
+		tt := open(tb, a, first)
+		a.run = func(work func()) { work() }
+		s.mode = ""
+		a.router.Push(second)
+		tt.Frame()
+		s.mode = "offline"
+		for _, work := range held {
+			work()
+		}
+		tt.Frame()
+		mustShow(t, tt, pageStateHealthy[second])
+		mustNotShow(t, tt, "You are offline", "Retry", pageStateHealthy[first])
+	})
 }

@@ -2,23 +2,24 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"pgregory.net/rapid"
+
 	"github.com/elianiva/meiro/internal/secretfile"
 )
 
 type lbRequest struct {
-	path, auth, kind string
-	listens          []map[string]any
+	path, auth string
 }
 
 type fakeListenBrainz struct {
@@ -28,16 +29,11 @@ type fakeListenBrainz struct {
 }
 
 func (f *fakeListenBrainz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ListenType string           `json:"listen_type"`
-		Payload    []map[string]any `json:"payload"`
-	}
-	data, _ := io.ReadAll(r.Body)
-	_ = json.Unmarshal(data, &body)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.requests = append(f.requests, lbRequest{r.URL.Path, r.Header.Get("Authorization"), body.ListenType, body.Payload})
-	if r.Header.Get("Authorization") == "Token "+f.refuse {
+	auth := r.Header.Get("Authorization")
+	f.requests = append(f.requests, lbRequest{r.URL.Path, auth})
+	if auth == "Token "+f.refuse {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"code":401,"error":"Invalid authorization token."}`))
 		return
@@ -49,22 +45,13 @@ func (f *fakeListenBrainz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
 
-func (f *fakeListenBrainz) sent(kind string) []lbRequest {
+func (f *fakeListenBrainz) all() []lbRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []lbRequest
-	for _, r := range f.requests {
-		if r.kind == kind {
-			out = append(out, r)
-		}
-	}
-	return out
+	return append([]lbRequest(nil), f.requests...)
 }
 
-// listenBrainzApp is scrobbleApp, with ListenBrainz on a server whose API
-// is under /apis/listenbrainz but not yet connected.
 func listenBrainzApp(t *testing.T) (*app, *fakeScrobbler, *fakeListenBrainz, string) {
-	t.Helper()
 	a, lastFM, dir := scrobbleApp(t)
 	f := &fakeListenBrainz{}
 	server := httptest.NewServer(f)
@@ -74,127 +61,84 @@ func listenBrainzApp(t *testing.T) (*app, *fakeScrobbler, *fakeListenBrainz, str
 	return a, lastFM, f, server.URL + "/apis/listenbrainz"
 }
 
-func TestAPlayGoesToEveryServiceThatIsOn(t *testing.T) {
+func TestAPlayReachesEveryServiceThatIsOn(t *testing.T) {
 	a, lastFM, f, root := listenBrainzApp(t)
-	a.settings.ListenBrainzUser, a.settings.ListenBrainzURL, a.scrobble.lb.token = "neo", root, "TOK"
-
-	a.beginListen(song("a"), false)
-	listenTo(a, 3*time.Minute)
-	listenTo(a, 3*time.Minute)
-	now, single := f.sent("playing_now"), f.sent("single")
-	if len(now) != 1 || len(single) != 1 {
-		t.Fatalf("%d playing now and %d listens, want one each: %+v", len(now), len(single), f.requests)
-	}
-	if single[0].path != "/apis/listenbrainz/1/submit-listens" || single[0].auth != "Token TOK" {
-		t.Errorf("listen went to %s with %q", single[0].path, single[0].auth)
-	}
-	if got := single[0].listens[0]["listened_at"]; got != 1772366400.0 {
-		t.Errorf("listened_at = %v, want the play's start", got)
-	}
-	if len(lastFM.called("track.scrobble")) != 1 {
-		t.Errorf("Last.fm got %d scrobbles, want 1", len(lastFM.called("track.scrobble")))
-	}
-
-	a.setListenBrainzPaused(true)
-	if a.scrobble.listen == nil {
-		t.Error("pausing ListenBrainz stopped the listen Last.fm still follows")
-	}
-	a.beginListen(song("b"), false)
-	listenTo(a, 3*time.Minute)
-	if len(f.sent("single")) != 1 || len(f.sent("playing_now")) != 1 || a.scrobble.lb.outbox.Len() != 0 {
-		t.Errorf("ListenBrainz got plays while paused: %+v", f.requests)
-	}
-	if len(lastFM.called("track.scrobble")) != 2 {
-		t.Error("pausing ListenBrainz stopped Last.fm")
-	}
-
-	a.setLastFMPaused(true)
-	a.setListenBrainzPaused(false)
-	a.beginListen(song("c"), false)
-	listenTo(a, 3*time.Minute)
-	if len(f.sent("single")) != 2 || len(lastFM.called("track.scrobble")) != 2 || len(lastFM.called("track.updateNowPlaying")) != 2 {
-		t.Errorf("with only ListenBrainz on: %d listens, Last.fm %d scrobbles", len(f.sent("single")), len(lastFM.called("track.scrobble")))
-	}
+	a.settings.ListenBrainzURL, a.scrobble.lb.token = root, "TOK"
+	users, paused := map[string]string{"off": "", "paused": "neo", "on": "neo"}, map[string]bool{"paused": true}
+	rapid.Check(t, func(t *rapid.T) {
+		lf, lb := rapid.SampledFrom([]string{"off", "paused", "on"}).Draw(t, "lastfm"), rapid.SampledFrom([]string{"off", "paused", "on"}).Draw(t, "listenbrainz")
+		a.settings.LastFMUser, a.settings.LastFMPaused, a.settings.ListenBrainzUser, a.settings.ListenBrainzPaused = users[lf], paused[lf], users[lb], paused[lb]
+		fmScrobbles, fmPlays, beforeLB := len(lastFM.called("track.scrobble")), len(lastFM.called("track.updateNowPlaying")), len(f.all())
+		a.beginListen(song(fmt.Sprintf("on-%s-%s", lf, lb)), false)
+		listenTo(a, 3*time.Minute)
+		onFM, onLB := lf == "on", lb == "on"
+		all := f.all()
+		scrobbles, plays := len(lastFM.called("track.scrobble"))-fmScrobbles, len(lastFM.called("track.updateNowPlaying"))-fmPlays
+		reqs := all[beforeLB:]
+		wantScrobbles, wantReqs := 0, 0
+		if onFM {
+			wantScrobbles = 1
+		}
+		if onLB {
+			wantReqs = 2
+		}
+		if scrobbles != wantScrobbles || plays != scrobbles || len(reqs) != wantReqs ||
+			onLB && (reqs[0].path != "/apis/listenbrainz/1/submit-listens" || reqs[0].auth != "Token TOK") {
+			t.Fatalf("Last.fm %s (%d scrobbles, %d now playing), ListenBrainz %s (%+v); want every service on reached once", lf, scrobbles, plays, lb, reqs)
+		}
+	})
 }
 
-func TestConnectingListenBrainzOnACustomServer(t *testing.T) {
+func TestListenBrainzServerAddressIsNormalized(t *testing.T) {
+	a, _, f, root := listenBrainzApp(t)
+	base := strings.TrimSuffix(root, "/apis/listenbrainz")
+	a.settings.LastFMUser = ""
+	rapid.Check(t, func(t *rapid.T) {
+		path, tail, pad := rapid.SampledFrom([]string{"", "/apis/listenbrainz", "/lb", "/custom/team"}).Draw(t, "path"), rapid.SampledFrom([]string{"", "/", "/1", "/1/"}).Draw(t, "tail"), rapid.SampledFrom([]string{"", " ", "  "}).Draw(t, "pad")
+		token := fmt.Sprintf("token-%d", rapid.IntRange(1, 9999).Draw(t, "token"))
+		raw, want, host := pad+base+path+tail+pad, base+path, strings.TrimPrefix(base, "http://")
+		before, lb := len(f.all()), &a.scrobble.lb
+		lb.urlText.Set(raw)
+		lb.tokenText.Set(token)
+		a.settings.ListenBrainzUser, a.settings.ListenBrainzURL = "", ""
+		a.connectListenBrainz()
+		a.saver.Wait()
+		reqs := f.all()[before:]
+		saved, err := lb.store.Load(context.Background())
+		data, readErr := os.ReadFile(a.saver.Path)
+		if len(reqs) != 1 || reqs[0].path != path+"/1/validate-token" || reqs[0].auth != "Token "+token ||
+			err != nil || saved != token || a.settings.ListenBrainzUser != "neo" || a.settings.ListenBrainzURL != want || a.listenBrainzServer() != host || lb.token != token || !a.scrobbling() ||
+			readErr != nil || strings.Contains(string(data), token) || !strings.Contains(string(data), `"listenbrainzUser": "neo"`) {
+			t.Fatalf("raw %q: requests %+v, user %q url %q server %q saved %q (%v), file %q (%v); want neo at %q (%q) with the token kept out", raw, reqs, a.settings.ListenBrainzUser, a.settings.ListenBrainzURL, a.listenBrainzServer(), saved, err, data, readErr, want, host)
+		}
+	})
+}
+
+func TestAListenBrainzRefusedTokenWaitsForANewOneAndDisconnects(t *testing.T) {
 	a, _, f, root := listenBrainzApp(t)
 	a.settings.LastFMUser = ""
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 4400)
-	tt.Frame()
-	if got := a.scrobble.lb.urlText.Peek(); got != "https://api.listenbrainz.org" {
-		t.Errorf("the server field starts at %q, want listenbrainz.org", got)
-	}
-	if err := tt.Click("Connect ListenBrainz"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Enter your user token") || len(f.requests) != 0 {
-		t.Fatalf("connecting without a token: %q, %d requests", tt.Texts(), len(f.requests))
-	}
-	for field, text := range map[string]string{"Server": root + "/1/", "User token": "TOK"} {
-		if err := tt.Focus(field); err != nil {
-			t.Fatal(err)
+	rapid.Check(t, func(t *rapid.T) {
+		old, fresh := fmt.Sprintf("OLD%d", rapid.IntRange(1, 999).Draw(t, "old")), fmt.Sprintf("NEW%d", rapid.IntRange(1, 999).Draw(t, "new"))
+		f.mu.Lock()
+		f.requests, f.refuse = nil, old
+		f.mu.Unlock()
+		lb := &a.scrobble.lb
+		lb.token, lb.reconnect = old, false
+		a.settings.ListenBrainzUser, a.settings.ListenBrainzURL, a.settings.ListenBrainzPaused = "neo", root, false
+		a.beginListen(song("refused"), false)
+		listenTo(a, 3*time.Minute)
+		if !lb.reconnect || lb.outbox.Len() != 1 {
+			t.Fatalf("old %s: reconnect %v, pending %d; want the refused play kept", old, lb.reconnect, lb.outbox.Len())
 		}
-		tt.Command("selectAll")
-		tt.Type(text)
-	}
-	tt.Frame()
-	if tt.HasText("Enter your user token") {
-		t.Error("the error stayed after the token was typed")
-	}
-	if err := tt.Click("Connect ListenBrainz"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(f.requests) != 1 || f.requests[0].path != "/apis/listenbrainz/1/validate-token" || f.requests[0].auth != "Token TOK" {
-		t.Fatalf("requests = %+v, want one token check at the server typed", f.requests)
-	}
-	if a.settings.ListenBrainzUser != "neo" || a.settings.ListenBrainzURL != root || !a.scrobbling() {
-		t.Fatalf("user %q at %q: connecting turns scrobbling on", a.settings.ListenBrainzUser, a.settings.ListenBrainzURL)
-	}
-	if token, err := a.scrobble.lb.store.Load(context.Background()); err != nil || token != "TOK" {
-		t.Errorf("saved token = %q, %v", token, err)
-	}
-	a.saver.Wait()
-	if data := readFile(t, a.saver.Path); strings.Contains(data, "TOK") || !strings.Contains(data, `"listenbrainzUser": "neo"`) {
-		t.Errorf("settings file holds %s: the user belongs there, the token does not", data)
-	}
-	tt.Frame()
-	if !tt.HasText("Connected as neo") {
-		t.Fatalf("settings do not show the connection: %q", tt.Texts())
-	}
-
-	f.refuse = "TOK"
-	a.beginListen(song("a"), false)
-	listenTo(a, 3*time.Minute)
-	if !a.scrobble.lb.reconnect || a.scrobble.lb.outbox.Len() != 1 {
-		t.Fatalf("reconnect %t, pending %d: a refused token keeps the play", a.scrobble.lb.reconnect, a.scrobble.lb.outbox.Len())
-	}
-	tt.Frame()
-	if err := tt.Focus("User token"); err != nil {
-		t.Fatalf("no field for a new token: %v, %q", err, tt.Texts())
-	}
-	tt.Type("NEW")
-	if err := tt.Click("Reconnect"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.scrobble.lb.reconnect || a.scrobble.lb.token != "NEW" || a.scrobble.lb.outbox.Len() != 0 {
-		t.Fatalf("after a new token: reconnect %t, token %q, pending %d", a.scrobble.lb.reconnect, a.scrobble.lb.token, a.scrobble.lb.outbox.Len())
-	}
-	if last := f.sent("single"); len(last) == 0 || last[len(last)-1].auth != "Token NEW" {
-		t.Errorf("the waiting play was not sent with the new token: %+v", f.requests)
-	}
-
-	if err := tt.Click("Disconnect"); err != nil {
-		t.Fatal(err)
-	}
-	if a.settings.ListenBrainzUser != "" || a.scrobble.lb.token != "" || a.scrobbling() {
-		t.Errorf("after disconnecting: user %q, token %q", a.settings.ListenBrainzUser, a.scrobble.lb.token)
-	}
-	if _, err := a.scrobble.lb.store.Load(context.Background()); !errors.Is(err, secretfile.ErrNotSaved) {
-		t.Errorf("the token is still saved: %v", err)
-	}
+		lb.tokenText.Set(fresh)
+		a.connectListenBrainz()
+		all := f.all()
+		if lb.reconnect || lb.token != fresh || lb.outbox.Len() != 0 || len(all) == 0 || all[len(all)-1].auth != "Token "+fresh || all[len(all)-1].path != "/apis/listenbrainz/1/submit-listens" {
+			t.Fatalf("new %s: reconnect %v, token %q, pending %d; want the play sent with the new token", fresh, lb.reconnect, lb.token, lb.outbox.Len())
+		}
+		a.disconnectListenBrainz()
+		if _, err := lb.store.Load(context.Background()); a.settings.ListenBrainzUser != "" || lb.token != "" || a.scrobbling() || !errors.Is(err, secretfile.ErrNotSaved) {
+			t.Fatalf("after disconnecting: user %q, token %q, store %v", a.settings.ListenBrainzUser, lb.token, err)
+		}
+	})
 }

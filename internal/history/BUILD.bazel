@@ -12,4 +12,5 @@ go_test(
     name = "history_test",
     srcs = ["history_test.go"],
     embed = [":history"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

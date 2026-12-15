@@ -9,73 +9,51 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-func TestStreamArgsProtocolWhitelist(t *testing.T) {
-	args := streamArgs("https://media.test/audio", 0, true, 1)
-	index := slices.Index(args, "-protocol_whitelist")
-	if index < 0 || index+1 == len(args) {
-		t.Fatalf("no protocol whitelist in %v", args)
-	}
-	if slices.Contains(strings.Split(args[index+1], ","), "file") {
-		t.Fatalf("remote stream may read local files: %q", args[index+1])
-	}
+func TestStreamArgsWhitelistsRemoteProtocols(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		url := rapid.SampledFrom([]string{"http://", "https://", "HTTP://", "file://", "ftp://"}).Draw(t, "scheme") + rapid.StringMatching(`[a-z0-9.-]+/[a-z0-9._-]*`).Draw(t, "url")
+		args := streamArgs(url, 0, true, 1)
+		i, remote := slices.Index(args, "-protocol_whitelist"), strings.HasPrefix(strings.ToLower(url), "http")
+		if remote != (i >= 0) || slices.Contains(args, "-af") || slices.Contains(args, "-filter_complex") {
+			t.Fatalf("streamArgs(%q) whitelist index %d, remote %v: %v", url, i, remote, args)
+		}
+		if allowed := strings.Split(args[min(i+1, len(args)-1)], ","); remote && (!slices.Contains(allowed, "http") || !slices.Contains(allowed, "https") || slices.Contains(allowed, "file")) {
+			t.Fatalf("streamArgs(%q) whitelist = %q", url, args[i+1])
+		}
+	})
 }
 
-func TestReapObservesExitWhileReaderIsPaused(t *testing.T) {
+func TestReapObservesExitWithUnreadOutput(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("test command uses sh")
 	}
-	p := &Player{}
-	cmd := exec.Command("sh", "-c", "exit 7")
-	pipe, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stdout = writer
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	_ = writer.Close()
-	s := &session{cmd: cmd, pipe: pipe, done: make(chan struct{}), quit: make(chan struct{}), source: newCountingReader(pipe, nil)}
-	go p.reap(s)
-	select {
-	case <-s.done:
-	case <-time.After(time.Second):
-		t.Fatal("process exit was not observed while the reader was idle")
-	}
-	close(s.quit)
-}
-
-func TestCleanExitWithUnreadOutputIsNotAFailure(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test command uses sh")
-	}
-	p := &Player{}
-	cmd := exec.Command("sh", "-c", "printf abcd")
-	pipe, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stdout = writer
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	_ = writer.Close()
-	s := &session{
-		cmd: cmd, pipe: pipe, stderr: &boundedBuffer{limit: 16},
-		done: make(chan struct{}), quit: make(chan struct{}), source: newCountingReader(pipe, nil),
-	}
-	go p.reap(s)
-	<-s.done
-	if !p.pendingSamples(s) {
-		t.Fatal("clean exit with unread output must not read as a failed stream")
-	}
-	data, err := io.ReadAll(s.source)
-	if err != nil || string(data) != "abcd" {
-		t.Fatalf("read %q, %v: output lost after exit", data, err)
-	}
-	if p.pendingSamples(s) {
-		t.Fatal("nothing is pending once the reader has the data")
-	}
+	rapid.Check(t, func(t *rapid.T) {
+		payload, code := rapid.StringMatching(`[a-z0-9]{0,12}`).Draw(t, "output"), rapid.SampledFrom([]string{"0", "7"}).Draw(t, "exit")
+		cmd := exec.Command("sh", "-c", `printf %s "$1"; exit "$2"`, "sh", payload, code)
+		pipe, writer, _ := os.Pipe()
+		cmd.Stdout = writer
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		_ = writer.Close()
+		s := &session{cmd: cmd, pipe: pipe, stderr: &boundedBuffer{limit: 16}, done: make(chan struct{}), quit: make(chan struct{}), source: newCountingReader(pipe, nil)}
+		p := &Player{session: s}
+		go p.reap(s)
+		select {
+		case <-s.done:
+		case <-time.After(time.Second):
+			t.Fatal("process exit was not observed while the reader was paused")
+		}
+		if code == "0" && (!p.pendingSamples(s) || p.Failure() != "" || p.StreamFailed()) || code != "0" && p.Failure() == "" {
+			t.Fatalf("exit %s: pending %v, failure %q", code, p.pendingSamples(s), p.Failure())
+		}
+		data, err := io.ReadAll(s.source)
+		if err != nil || string(data) != payload || p.pendingSamples(s) {
+			t.Fatalf("read %q, %v; pending %v, want %q", data, err, p.pendingSamples(s), payload)
+		}
+	})
 }

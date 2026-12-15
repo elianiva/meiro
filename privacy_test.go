@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"pgregory.net/rapid"
+
 	"github.com/elianiva/meiro/internal/sentry"
 	"github.com/elianiva/meiro/internal/settings"
 )
@@ -28,144 +30,97 @@ func (r *crashRecorder) capture(crash sentry.Crash) error {
 	return nil
 }
 
-func TestFirstRunAsksBeforeTheInstallPing(t *testing.T) {
-	a := newTestApp(t)
-	r := &pingRecorder{}
-	a.capture = r.capture
-	path := filepath.Join(t.TempDir(), "settings.json")
-	a.saver.Path = path
-	a.startPrivacy()
-	if !a.privacy.ask.Peek() {
-		t.Fatal("the first run does not ask about the install ping")
-	}
-
-	tt := newTester(t, a.view, 1000, 900)
-	tt.Frame()
-	for _, want := range []string{"Send one anonymous ping?", "No thanks", "Just ping", "Send details"} {
-		if !tt.HasText(want) {
-			t.Errorf("the notice does not show %q: %q", want, tt.Texts())
+func TestPrivacyAnswerMatchesTheEventAndSavedSettings(tb *testing.T) {
+	path := filepath.Join(tb.TempDir(), "settings.json")
+	rapid.Check(tb, func(t *rapid.T) {
+		answer := rapid.SampledFrom([]string{"No thanks", "Just ping", "Send details"}).Draw(t, "answer")
+		a, r := newTestApp(tb), &pingRecorder{}
+		a.capture, a.saver.Path = r.capture, path
+		a.startPrivacy()
+		tt := newTester(tb, a.view, 1000, 900)
+		tt.Frame()
+		if !a.privacy.ask.Peek() || len(r.events) != 0 || !tt.HasText("Send one anonymous ping?") || !tt.HasText("No thanks") || !tt.HasText("Just ping") || !tt.HasText("Send details") {
+			t.Fatalf("first run ask=%v events=%v texts=%q", a.privacy.ask.Peek(), r.events, tt.Texts())
 		}
-	}
-	if len(r.events) != 0 {
-		t.Fatalf("the ping went out before the answer: %v", r.events)
-	}
-
-	if err := tt.Click("Send details"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(r.events) != 1 || r.events[0] != "install" {
-		t.Fatalf("sent %v, want one install ping", r.events)
-	}
-	for _, key := range []string{"os", "arch", "version"} {
-		if r.props[0][key] == nil {
-			t.Errorf("the install ping lacks %q: %v", key, r.props[0])
+		if err := tt.Click(answer); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if a.settings.UsagePing == nil || !*a.settings.UsagePing || !a.settings.UsagePingDetails || !a.settings.UsagePingSent {
-		t.Errorf("the answer came back as %+v", a.settings)
-	}
-	if a.privacy.ask.Peek() {
-		t.Error("the notice stayed up after the answer")
-	}
-	a.saver.Wait()
-
-	next := newTestApp(t)
-	next.settings = settings.Load(path)
-	next.capture = r.capture
-	next.startPrivacy()
-	if next.privacy.ask.Peek() || len(r.events) != 1 {
-		t.Errorf("the next launch asked again (%v) or sent again (%v)", next.privacy.ask.Peek(), r.events)
-	}
+		tt.Frame()
+		send, details := answer != "No thanks", answer == "Send details"
+		wantEvents := 0
+		if send {
+			wantEvents = 1
+		}
+		if len(r.events) != wantEvents || (send && r.events[0] != "install") || (send && details != (len(r.props[0]) == 3)) {
+			t.Fatalf("answer %q sent %v with %v", answer, r.events, r.props)
+		}
+		if details && (r.props[0]["os"] == nil || r.props[0]["arch"] == nil || r.props[0]["version"] == nil) {
+			t.Fatalf("details lack os, arch or version: %v", r.props[0])
+		}
+		if a.privacy.ask.Peek() || a.settings.UsagePing == nil || *a.settings.UsagePing != send || a.settings.UsagePingDetails != details || a.settings.UsagePingSent != send {
+			t.Fatalf("answer %q saved %+v", answer, a.settings)
+		}
+		a.saver.Wait()
+		next := newTestApp(tb)
+		next.settings, next.capture = settings.Load(path), r.capture
+		next.startPrivacy()
+		if next.privacy.ask.Peek() || len(r.events) != wantEvents || next.settings.UsagePing == nil || *next.settings.UsagePing != send || next.settings.UsagePingDetails != details || next.settings.UsagePingSent != send {
+			t.Fatalf("second launch asked %v, sent %v, loaded %+v", next.privacy.ask.Peek(), r.events, next.settings)
+		}
+	})
 }
 
-func TestJustPingSendsNoDetails(t *testing.T) {
-	a := newTestApp(t)
-	r := &pingRecorder{}
-	a.capture = r.capture
-	a.startPrivacy()
-	tt := newTester(t, a.view, 1000, 900)
-	tt.Frame()
-	if err := tt.Click("Just ping"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(r.events) != 1 || r.events[0] != "install" {
-		t.Fatalf("sent %v, want one install ping", r.events)
-	}
-	if len(r.props[0]) != 0 {
-		t.Errorf("the fallback carries %v, want nothing", r.props[0])
-	}
-	if a.settings.UsagePingDetails || a.settings.UsagePing == nil || !*a.settings.UsagePing {
-		t.Errorf("the answer came back as %+v", a.settings)
-	}
+func TestBuildWithNoKeysAsksNothing(tb *testing.T) {
+	rapid.Check(tb, func(t *rapid.T) {
+		a := newTestApp(tb)
+		a.capture, a.sendCrash = nil, nil
+		if ping := rapid.SampledFrom([]int{-1, 0, 1}).Draw(t, "ping"); ping >= 0 {
+			on := ping == 1
+			a.settings.UsagePing = &on
+		}
+		a.settings.UsagePingSent = rapid.Bool().Draw(t, "sent")
+		a.startPrivacy()
+		if a.privacy.ask.Peek() {
+			t.Fatal("a build that cannot send asked")
+		}
+		a.router.Push("/settings")
+		tt := newTester(tb, a.view, 1000, 900)
+		tt.Frame()
+		if tt.HasText("Anonymous ping") || tt.HasText("Crash reports") {
+			t.Fatalf("a build that cannot send shows the privacy card: %q", tt.Texts())
+		}
+	})
 }
 
-func TestDecliningTheInstallPingSendsNothing(t *testing.T) {
-	a := newTestApp(t)
-	r := &pingRecorder{}
-	a.capture = r.capture
-	path := filepath.Join(t.TempDir(), "settings.json")
-	a.saver.Path = path
-	a.startPrivacy()
-	tt := newTester(t, a.view, 1000, 900)
-	tt.Frame()
-	if err := tt.Click("No thanks"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(r.events) != 0 {
-		t.Fatalf("a no sent %v", r.events)
-	}
-	if a.settings.UsagePing == nil || *a.settings.UsagePing || a.settings.UsagePingDetails || a.settings.UsagePingSent {
-		t.Errorf("the answer came back as %+v", a.settings)
-	}
-	a.saver.Wait()
-
-	next := newTestApp(t)
-	next.settings = settings.Load(path)
-	next.capture = r.capture
-	next.startPrivacy()
-	if next.privacy.ask.Peek() || len(r.events) != 0 {
-		t.Errorf("the next launch asked again (%v) or sent (%v)", next.privacy.ask.Peek(), r.events)
-	}
-}
-
-func TestCrashReportsFollowTheSwitch(t *testing.T) {
-	a := newTestApp(t)
-	r := &crashRecorder{}
-	a.sendCrash = r.capture
-
-	a.settings.CrashReports = false
-	a.crashed("loading a thing", "boom", []byte("goroutine 1 [running]"), false)
-	if a.crash.Peek().reported || len(r.crashes) != 0 {
-		t.Fatalf("a crash was sent with reports off: reported=%v crashes=%v", a.crash.Peek().reported, r.crashes)
-	}
-	a.crash.Set(nil)
-
-	a.settings.CrashReports = true
-	a.crashed("loading a thing", "boom", []byte("goroutine 1 [running]"), false)
-	if !a.crash.Peek().reported || len(r.crashes) != 1 {
-		t.Fatalf("reported=%v crashes=%v, want one crash report", a.crash.Peek().reported, r.crashes)
-	}
-	if got := r.crashes[0]; got.Where != "loading a thing" || got.Message != "boom" {
-		t.Errorf("report = %+v", got)
-	}
-	tt := newTester(t, a.view, 1000, 900)
-	tt.Frame()
-	if !tt.HasText("Crash reports are on") || !tt.HasText("to Sentry") {
-		t.Errorf("the crash dialog does not say the report was sent: %q", tt.Texts())
-	}
+func TestCrashReportsFollowTheSwitch(tb *testing.T) {
+	rapid.Check(tb, func(t *rapid.T) {
+		a, r := newTestApp(tb), &crashRecorder{}
+		a.sendCrash = r.capture
+		on := rapid.Bool().Draw(t, "on")
+		a.settings.CrashReports = on
+		a.crashed("loading a thing", "boom", []byte("goroutine 1 [running]"), false)
+		if a.crash.Peek().reported != on || (len(r.crashes) == 1) != on {
+			t.Fatalf("reported=%v crashes=%v, want on=%v", a.crash.Peek().reported, r.crashes, on)
+		}
+		if !on {
+			return
+		}
+		if got := r.crashes[0]; got.Where != "loading a thing" || got.Message != "boom" {
+			t.Fatalf("report = %+v", got)
+		}
+		tt := newTester(tb, a.view, 1000, 900)
+		tt.Frame()
+		if !tt.HasText("Crash reports are on") || !tt.HasText("to Sentry") {
+			t.Fatalf("the crash dialog does not say the report was sent: %q", tt.Texts())
+		}
+	})
 }
 
 func TestPrivacyCardControlsBothMessages(t *testing.T) {
 	a := newTestApp(t)
 	pings := &pingRecorder{}
-	crashes := &crashRecorder{}
-	a.capture = pings.capture
-	a.sendCrash = crashes.capture
-	no := false
-	a.settings.UsagePing = &no
+	a.capture, a.sendCrash = pings.capture, (&crashRecorder{}).capture
+	a.settings.UsagePing = new(bool)
 	a.router.Push("/settings")
 	tt := newTester(t, a.view, 1000, 900)
 	tt.Frame()
@@ -177,21 +132,13 @@ func TestPrivacyCardControlsBothMessages(t *testing.T) {
 	if !tt.HasText("Anonymous ping") || !tt.HasText("Crash reports") {
 		t.Fatalf("the privacy card is missing: %q", tt.Texts())
 	}
-
 	if err := tt.Click("Anonymous install ping"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(pings.events) != 1 || pings.events[0] != "install" || !a.settings.UsagePingSent {
-		t.Fatalf("turning the ping on sent %v (sent %v)", pings.events, a.settings.UsagePingSent)
+	if len(pings.events) != 1 || pings.events[0] != "install" || !a.settings.UsagePingSent || a.settings.UsagePingDetails || !tt.HasText("Sent") || !tt.HasText("ping only") {
+		t.Fatalf("turning the ping on sent %v, sent=%v details=%v, card=%q", pings.events, a.settings.UsagePingSent, a.settings.UsagePingDetails, tt.Texts())
 	}
-	if !tt.HasText("Sent") || !tt.HasText("ping only") {
-		t.Errorf("the card does not show the ping went out: %q", tt.Texts())
-	}
-	if a.settings.UsagePingDetails {
-		t.Error("turning the switch on sent the system details without asking for them")
-	}
-
 	if err := tt.Click("Send crash reports"); err != nil {
 		t.Fatal(err)
 	}
@@ -205,20 +152,5 @@ func TestPrivacyCardControlsBothMessages(t *testing.T) {
 	tt.Frame()
 	if a.settings.CrashReports {
 		t.Error("the crash report switch did not turn off")
-	}
-}
-
-func TestABuildWithNoKeysIsSilent(t *testing.T) {
-	a := newTestApp(t)
-	a.capture, a.sendCrash = nil, nil
-	a.startPrivacy()
-	if a.privacy.ask.Peek() {
-		t.Fatal("a build that cannot send asked anyway")
-	}
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 900)
-	tt.Frame()
-	if tt.HasText("Anonymous ping") || tt.HasText("Crash reports") {
-		t.Errorf("a build that cannot send shows the privacy card: %q", tt.Texts())
 	}
 }

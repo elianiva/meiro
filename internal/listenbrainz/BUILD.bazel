@@ -12,5 +12,5 @@ go_test(
     name = "listenbrainz_test",
     srcs = ["client_test.go"],
     embed = [":listenbrainz"],
-    deps = ["//internal/lastfm"],
+    deps = ["//internal/lastfm", "@net_pgregory_rapid//:rapid"],
 )

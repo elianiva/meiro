@@ -1,43 +1,31 @@
 package report
 
 import (
+	"cmp"
 	"net/url"
-	"strings"
 	"testing"
+
+	"pgregory.net/rapid"
 )
 
-func TestParseFFmpeg(t *testing.T) {
-	for in, want := range map[string]string{
-		"ffmpeg version 7.1 Copyright (c) 2000-2024 the FFmpeg developers\nbuilt with gcc": "7.1",
-		"ffmpeg version n6.0-12-gabc Copyright":                                            "n6.0-12-gabc",
-		"something else entirely":                                                          "",
-		"":                                                                                 "",
-	} {
-		if got := ParseFFmpeg(in); got != want {
-			t.Errorf("ParseFFmpeg(%q) = %q, want %q", in, got, want)
+func TestParseFFmpegAndYtDlp(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		ver := rapid.StringMatching(`[0-9][0-9a-zA-Z.\-]*`).Draw(t, "version")
+		good := "ffmpeg version " + ver + rapid.SampledFrom([]string{"", " Copyright", "\nsecond line"}).Draw(t, "tail")
+		bad := rapid.SampledFrom([]string{"", "ffmpeg", "ffmpeg version", "ffmpeg version ", "FFmpeg version 1", "ffmpeg\nversion 1", "x" + rapid.String().Draw(t, "junk")}).Draw(t, "bad")
+		ws := rapid.SampledFrom([]string{" ", "\t", "\n"}).Draw(t, "ws")
+		if ffGood, ffBad, yt := ParseFFmpeg(good), ParseFFmpeg(bad), ParseYtDlp(ws+"2025.01.15"+ws+"\nsecond"); ffGood != ver || ffBad != "" || yt != "2025.01.15" {
+			t.Fatalf("ParseFFmpeg(%q) = %q (want %q), ParseFFmpeg(%q) = %q (want empty), ParseYtDlp = %q", good, ffGood, ver, bad, ffBad, yt)
 		}
-	}
+	})
 }
 
-func TestURLFillsTheBugReportForm(t *testing.T) {
-	info := Info{App: "1.2.3", OS: "linux", Arch: "arm64", YtDlp: "2025.01.15", FFmpeg: ""}
-	raw := info.URL()
-	if !strings.HasPrefix(raw, "https://github.com/elianiva/meiro/issues/new?") {
-		t.Fatalf("unexpected link %s", raw)
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := u.Query()
-	for key, want := range map[string]string{
-		"template":   "bug_report.yml",
-		"version":    "1.2.3",
-		"os-version": "linux arm64",
-		"tools":      "yt-dlp: 2025.01.15\nffmpeg: unknown",
-	} {
-		if got := q.Get(key); got != want {
-			t.Errorf("%s = %q, want %q", key, got, want)
+func TestURLCarriesTheFormFields(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		i := Info{App: rapid.StringN(0, 3, 5).Draw(t, "app"), OS: rapid.StringN(0, 3, 5).Draw(t, "os"), Arch: rapid.StringN(0, 3, 5).Draw(t, "arch"), YtDlp: rapid.StringN(0, 3, 5).Draw(t, "yt"), FFmpeg: rapid.StringN(0, 3, 5).Draw(t, "ff")}
+		want := issuesURL + "?" + url.Values{"template": {"bug_report.yml"}, "version": {cmp.Or(i.App, "development build")}, "os-version": {i.OS + " " + i.Arch}, "tools": {"yt-dlp: " + cmp.Or(i.YtDlp, Unknown) + "\nffmpeg: " + cmp.Or(i.FFmpeg, Unknown)}}.Encode()
+		if got := i.URL(); got != want {
+			t.Fatalf("URL = %q, want %q", got, want)
 		}
-	}
+	})
 }

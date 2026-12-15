@@ -5,106 +5,71 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
 )
 
-func TestDialogScrollsPastTheWindow(t *testing.T) {
-	open := ui.NewSignal(true)
-	const window = 300
-	tt := ui.NewTester(func() {
-		Provide(New(Config{}, false))
-		Dialog(open, 400, func() {
-			ui.Text("first").Label("first")
-			ui.Box().Style(s.Height(600)).Label("spacer")
-			ui.Text("last").Label("last")
-		})
-	}, 500, window)
-	tt.Frame()
-
-	panel, ok := tt.Find("dialog-panel")
-	if !ok || panel.Y < 0 || panel.Y+panel.H > window {
-		t.Fatalf("the dialog is not inside the window: %+v", panel)
-	}
-	if last, ok := tt.Find("last"); ok && last.Y < panel.Y+panel.H {
-		t.Fatalf("the end of the dialog is already in view, at %+v, so nothing scrolls", last)
-	}
-
-	tt.Scroll(ui.Point{X: panel.X + panel.W/2, Y: panel.Y + panel.H/2}, 0, 2000)
-	tt.Frame()
-	last, ok := tt.Find("last")
-	if !ok || last.Y < panel.Y || last.Y+last.H > panel.Y+panel.H {
-		t.Fatalf("scrolling did not bring the end into the dialog: ok=%v last %+v panel %+v", ok, last, panel)
-	}
-	first, _ := tt.Find("first")
-	if first.Y+first.H > panel.Y {
-		t.Fatalf("scrolling left the start of the dialog in view, at %+v", first)
-	}
-	noUntracked(t, tt)
-}
-
-func TestDialogFitsATallWindow(t *testing.T) {
-	open := ui.NewSignal(true)
-	tt := ui.NewTester(func() {
-		Provide(New(Config{}, false))
-		Dialog(open, 400, func() {
-			ui.Text("only").Label("only")
-		})
-	}, 500, 400)
-	tt.Frame()
-
-	panel, ok := tt.Find("dialog-panel")
-	only, shown := tt.Find("only")
-	if !ok || !shown || only.Y < panel.Y || only.Y+only.H > panel.Y+panel.H {
-		t.Fatalf("a short dialog hides its content: panel %+v only %+v", panel, only)
-	}
-	if panel.H > 200 {
-		t.Fatalf("a short dialog takes the window's height, %+v", panel)
-	}
-	noUntracked(t, tt)
-}
-
-func TestDialogClosesFromTheScrimAndEscape(t *testing.T) {
-	for _, close := range []func(*ui.Tester){
-		func(tt *ui.Tester) { tt.Key(0, ui.KeyEscape) },
-		func(tt *ui.Tester) { tt.ClickAt(ui.Point{X: 8, Y: 8}) },
-	} {
+func TestDialogStaysInsideTheWindowAndScrollsToItsEnd(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		w, h := rapid.Float32Range(240, 900).Draw(t, "width"), rapid.Float32Range(160, 800).Draw(t, "height")
+		width, content := rapid.Float32Range(100, 700).Draw(t, "dialogWidth"), rapid.SampledFrom([]float32{0, h * 2, h*3 + 200}).Draw(t, "content")
 		open := ui.NewSignal(true)
 		tt := ui.NewTester(func() {
 			Provide(New(Config{}, false))
-			Dialog(open, 200, func() {
-				ui.Text("inside").Label("inside")
+			Dialog(open, width, func() {
+				ui.Text("first").Label("first")
+				ui.Box().Style(s.Height(content)).Label("spacer")
+				ui.Text("last").Label("last")
 			})
-		}, 500, 400)
-		tt.Frame()
-		close(tt)
-		tt.Frame()
-		tt.Frame()
-		if open.Peek() {
-			t.Fatal("the dialog stayed open")
+		}, w, h)
+		panel, ok := tt.Find("dialog-panel")
+		if !ok || panel.X < 0 || panel.Y < 0 || panel.X+panel.W > w || panel.Y+panel.H > h || panel.H > h-dialogWindowMargin+1 {
+			t.Fatalf("dialog panel %+v is not inside the %gx%g window", panel, w, h)
 		}
-		if _, ok := tt.Find("inside"); ok {
-			t.Fatal("the dialog still shows after it closed")
+		first, _ := tt.Find("first")
+		last, _ := tt.Find("last")
+		if last.Y+last.H <= panel.Y+panel.H {
+			if first.Y < panel.Y || first.Y+first.H > panel.Y+panel.H {
+				t.Fatalf("content that fits is clipped: %+v in %+v", first, panel)
+			}
+		} else {
+			tt.Scroll(ui.Point{X: panel.X + panel.W/2, Y: panel.Y + panel.H/2}, 0, 10000)
+			last, _ = tt.Find("last")
+			first, _ = tt.Find("first")
+			if last.Y < panel.Y || last.Y+last.H > panel.Y+panel.H || first.Y+first.H > panel.Y {
+				t.Fatalf("scrolling did not reveal the dialog end: first %+v, last %+v, panel %+v", first, last, panel)
+			}
 		}
-	}
-
-	open := ui.NewSignal(true)
-	tt := ui.NewTester(func() {
-		Provide(New(Config{}, false))
-		Dialog(open, 200, func() {
-			ui.Text("inside").Label("inside")
-		})
-	}, 500, 400)
-	tt.Frame()
-	panel, _ := tt.Find("dialog-panel")
-	tt.ClickAt(ui.Point{X: panel.X + panel.W/2, Y: panel.Y + panel.H/2})
-	tt.Frame()
-	if !open.Peek() {
-		t.Fatal("a press on the panel closed the dialog")
-	}
-	noUntracked(t, tt)
+		noUntracked(t, tt)
+	})
 }
 
-func noUntracked(t *testing.T, tt *ui.Tester) {
-	t.Helper()
+func TestDialogClosesFromScrimOrEscapeButNotPanel(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		w, h := rapid.Float32Range(300, 700).Draw(t, "width"), rapid.Float32Range(240, 600).Draw(t, "height")
+		action := rapid.IntRange(0, 2).Draw(t, "action")
+		open := ui.NewSignal(true)
+		tt := ui.NewTester(func() {
+			Provide(New(Config{}, false))
+			Dialog(open, 200, func() { ui.Text("inside").Label("inside") })
+		}, w, h)
+		panel, _ := tt.Find("dialog-panel")
+		switch action {
+		case 0:
+			tt.Key(0, ui.KeyEscape)
+		case 1:
+			tt.ClickAt(ui.Point{X: 8, Y: 8})
+		default:
+			tt.ClickAt(ui.Point{X: panel.X + panel.W/2, Y: panel.Y + panel.H/2})
+		}
+		_, shown := tt.Find("inside")
+		if open.Peek() != (action == 2) || shown != (action == 2) {
+			t.Fatalf("action %d left open %v, shown %v", action, open.Peek(), shown)
+		}
+		noUntracked(t, tt)
+	})
+}
+
+func noUntracked(t rapid.TB, tt *ui.Tester) {
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Fatalf("untracked signal reads: %v", u)
 	}

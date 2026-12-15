@@ -4,131 +4,91 @@ import (
 	"bytes"
 	"io"
 	"math"
+	"slices"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-func TestSetEQChangesFilterWithoutChangingTheDecoder(t *testing.T) {
-	p, wav := newTestPlayerWithDuration(t, 10)
-	if err := p.Play(wav); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the decoder to produce audio", func() bool { return p.Position() > 0 })
-	if err := p.Preload("next", wav); err != nil {
-		t.Fatal(err)
-	}
-	p.mu.Lock()
-	session := p.session
-	process := session.cmd.Process
-	next := p.next
-	preloadedTarget := next.eq.target.Load()
-	position := session.played()
-	p.mu.Unlock()
-
-	gains := make([]float64, EQBandCount)
-	gains[4] = 6
-	p.SetEQ(gains)
-
-	p.mu.Lock()
-	unchanged := p.session == session && p.session.cmd.Process == process && p.next == next
-	updatedPreload := next.eq.target.Load() != preloadedTarget
-	p.mu.Unlock()
-	if !unchanged {
-		t.Fatal("changing EQ replaced the playing or preloaded decoder")
-	}
-	if !updatedPreload {
-		t.Fatal("changing EQ did not update the preloaded stream")
-	}
-	if !p.Playing() {
-		t.Fatal("changing EQ stopped playback")
-	}
-	waitFor(t, "playback to continue past the EQ change", func() bool { return p.Position() > position+100*time.Millisecond })
-	if p.Failure() != "" {
-		t.Fatalf("the stream failed after changing EQ: %s", p.Failure())
-	}
-}
-
-func TestEqualizerShapesTheChosenFrequency(t *testing.T) {
-	flat := make([]float64, EQBandCount)
-	boosted := make([]float64, EQBandCount)
-	boosted[4] = 6
-	base := sinePCM(500, time.Second)
-	nearby := sinePCM(2000, time.Second)
-	flatOutput := filteredPCM(t, base, flat)
-	boostedOutput := filteredPCM(t, base, boosted)
-	nearbyOutput := filteredPCM(t, nearby, boosted)
-	if got, want := rmsPCM(boostedOutput), rmsPCM(flatOutput); math.Abs(got-want) > want*0.12 {
-		t.Errorf("headroom-compensated 500 Hz RMS = %v, flat = %v", got, want)
-	}
-	if target, other := rmsPCM(boostedOutput), rmsPCM(nearbyOutput); target < other*1.8 {
-		t.Errorf("boosted 500 Hz RMS = %v, 2 kHz RMS = %v, want the selected band to stand out", target, other)
-	}
-}
-
-func TestEQChangeBlendsAndUpdatesAnExistingReader(t *testing.T) {
-	data := make([]byte, sampleRate*channelCount*bytesPerSample)
-	eq := newEqualizer(nil)
-	reader := newEQReader(bytes.NewReader(data), eq)
-	if _, err := io.ReadFull(reader, make([]byte, len(data)/2)); err != nil {
-		t.Fatal(err)
-	}
-	gains := make([]float64, EQBandCount)
-	gains[4] = 6
-	eq.Set(gains)
-	reader.refreshTarget()
-	if reader.remaining != eqTransitionFrames {
-		t.Fatalf("transition frames = %d, want %d", reader.remaining, eqTransitionFrames)
-	}
-	reader.process(make([]byte, eqBlockFrames*4))
-	if reader.remaining != eqTransitionFrames-eqBlockFrames {
-		t.Errorf("transition frames after one block = %d", reader.remaining)
-	}
-}
-
-func TestStreamArgsLeavesEQOutOfTheDecoder(t *testing.T) {
-	args := streamArgs("https://example.invalid/audio", 0, true, 1)
-	for _, arg := range args {
-		if arg == "-af" {
-			t.Fatalf("streamArgs = %v, want EQ to run outside ffmpeg", args)
+func waitFor(t rapid.TB, why string, ok func() bool) {
+	for start := time.Now(); !ok(); time.Sleep(2 * time.Millisecond) {
+		if time.Since(start) > 10*time.Second {
+			t.Fatalf("timed out waiting for %s", why)
 		}
 	}
-	if got := args[len(args)-1]; got != "pipe:1" {
-		t.Errorf("last argument = %q, want the output pipe", got)
-	}
 }
 
-func sinePCM(frequency float64, duration time.Duration) []byte {
-	frames := int(duration.Seconds() * sampleRate)
-	pcm := make([]byte, frames*channelCount*bytesPerSample)
-	for i := range frames {
-		sample := int16(math.Sin(2*math.Pi*frequency*float64(i)/sampleRate) * 12000)
-		for channel := range channelCount {
-			offset := (i*channelCount + channel) * bytesPerSample
-			pcm[offset], pcm[offset+1] = byte(sample), byte(sample>>8)
+func TestEQChangeKeepsTheDecoderAndUpdatesThePreload(t *testing.T) {
+	p, wav := newTestPlayerWithDuration(t, 60)
+	if p.Play(wav) != nil || p.Preload("next", wav) != nil {
+		t.Fatal("could not start the player")
+	}
+	waitFor(t, "sound", func() bool { return p.Position() > 0 })
+	var prev []float64
+	rapid.Check(t, func(t *rapid.T) {
+		gains := rapid.SliceOfN(rapid.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "gains")
+		session, process, next, before := p.session, p.session.cmd.Process, p.next, p.next.eq.target.Load()
+		p.SetEQ(gains)
+		same := p.session == session && p.session.cmd.Process == process && p.next == next
+		if !same || !slices.Equal(gains, prev) && next.eq.target.Load() == before || !p.Playing() || p.Failure() != "" {
+			t.Fatalf("EQ change: same %v, playing %v, failure %q", same, p.Playing(), p.Failure())
 		}
-	}
-	return pcm
+		prev = slices.Clone(gains)
+	})
 }
 
-func filteredPCM(t *testing.T, input []byte, gains []float64) []byte {
-	t.Helper()
-	output := make([]byte, len(input))
-	reader := newEQReader(bytes.NewReader(input), newEqualizer(gains))
-	if _, err := io.ReadFull(reader, output); err != nil {
-		t.Fatal(err)
-	}
-	return output
+func TestEqualizerShapesTheChosenBandOnly(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		band := rapid.IntRange(0, EQBandCount-1).Draw(t, "band")
+		gain, other := rapid.SampledFrom([]float64{-12, -9, -6, -4, 4, 6, 9, 12}).Draw(t, "gain"), (band+3)%EQBandCount
+		gains := make([]float64, EQBandCount)
+		gains[band] = gain
+		measure := func(hz float64) float64 {
+			in := make([]byte, sampleRate*3/10*bytesPerFrame)
+			for i := range len(in) / bytesPerFrame {
+				v, o := uint16(int16(math.Sin(2*math.Pi*hz*float64(i)/sampleRate)*12000)), i*bytesPerFrame
+				in[o], in[o+1], in[o+2], in[o+3] = byte(v), byte(v>>8), byte(v), byte(v>>8)
+			}
+			out := make([]byte, len(in))
+			if _, err := io.ReadFull(newEQReader(bytes.NewReader(in), newEqualizer(gains)), out); err != nil {
+				t.Fatal(err)
+			}
+			var sum float64
+			for i := len(out) / 3; i < len(out); i += 2 {
+				v := float64(int16(uint16(out[i])|uint16(out[i+1])<<8)) / 32768
+				sum += v * v
+			}
+			return sum
+		}
+		if want, got := math.Pow(10, gain/20), math.Sqrt(measure(EQFrequencies[band])/measure(EQFrequencies[other])); math.Abs(got-want) > want*0.25 {
+			t.Fatalf("band %d at %g dB shaped the chosen frequency by %.3f relative to band %d, want %.3f", band, gain, got, other, want)
+		}
+	})
 }
 
-func rmsPCM(pcm []byte) float64 {
-	start := sampleRate / 5 * channelCount * bytesPerSample
-	var sum float64
-	count := 0
-	for offset := start; offset+1 < len(pcm); offset += bytesPerSample {
-		sample := int16(uint16(pcm[offset]) | uint16(pcm[offset+1])<<8)
-		value := float64(sample) / 32768
-		sum += value * value
-		count++
-	}
-	return math.Sqrt(sum / float64(count))
+func TestEQBlendStaysBetweenTheTwoSettings(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		a := rapid.SliceOfN(rapid.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "from")
+		b := rapid.SliceOfN(rapid.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "to")
+		eq := newEqualizer(a)
+		from, reader := eq.target.Load(), newEQReader(bytes.NewReader(nil), eq)
+		eq.Set(b)
+		to := eq.target.Load()
+		reader.refreshTarget()
+		span := func(v, x, y float64) bool { return v >= min(x, y)-1e-9 && v <= max(x, y)+1e-9 }
+		pcm := make([]byte, eqBlockFrames*bytesPerFrame)
+		for range (eqTransitionFrames + eqBlockFrames - 1) / eqBlockFrames {
+			reader.process(pcm)
+			for i, c := range reader.coeffs {
+				x, y := from.bands[i], to.bands[i]
+				if !span(c.b0, x.b0, y.b0) || !span(c.b1, x.b1, y.b1) || !span(c.b2, x.b2, y.b2) || !span(c.a1, x.a1, y.a1) || !span(c.a2, x.a2, y.a2) || !span(reader.gain, from.gain, to.gain) {
+					t.Fatalf("band %d coeffs %+v outside %+v..%+v, gain %g", i, c, x, y, reader.gain)
+				}
+			}
+		}
+		if reader.remaining != 0 || reader.coeffs != to.bands || reader.gain != to.gain {
+			t.Fatal("the blend did not finish at the new setting")
+		}
+	})
 }

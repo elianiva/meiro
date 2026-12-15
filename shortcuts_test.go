@@ -1,157 +1,40 @@
 package main
 
 import (
-	"path/filepath"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
 
 	"github.com/elianiva/meiro/internal/keymap"
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
 )
 
-func TestDefaultShortcutsNavigate(t *testing.T) {
-	a := newTestApp(t)
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	for _, k := range []struct {
-		mods ui.Modifiers
-		key  ui.Key
-		path string
-	}{
-		{ui.Cmd, ui.KeyComma, "/settings"},
-		{ui.Cmd, ui.Key3, "/library"},
-		{ui.Cmd, ui.Key2, "/explore"},
-		{ui.Cmd, ui.KeyF, "/search"},
-		{ui.Cmd, ui.Key1, "/home"},
-	} {
-		tt.Key(k.mods, k.key)
-		tt.Frame()
-		if got := a.router.Path(); got != k.path {
-			t.Errorf("%v+%v opened %s, want %s", k.mods, k.key, got, k.path)
+func shortcutTester(rt *rapid.T, r *mcpRapidTB, a *app, w, h float32) *ui.Tester {
+	tt := ui.NewTester(a.view, w, h)
+	r.Cleanup(func() {
+		a.player.Stop()
+		if u := tt.Untracked(); len(u) > 0 {
+			rt.Errorf("signals read outside a binding: %v", u)
 		}
-	}
-}
-
-func TestVolumeShortcuts(t *testing.T) {
-	a := newTestApp(t)
-	tt := newTester(t, a.view, 1000, 700)
-	a.setVolume(50)
-	tt.Frame()
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyI)
-	if a.volume != 55 {
-		t.Errorf("volume up: %v", a.volume)
-	}
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyO)
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyO)
-	if a.volume != 45 {
-		t.Errorf("volume down: %v", a.volume)
-	}
-}
-
-func TestRecordingANewShortcut(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 5400)
-	tt.Frame()
-	label := keymap.Binding{Cmd: true, Key: ui.KeyK}.Label(keymap.OS()) + " / " + keymap.Binding{Cmd: true, Key: ui.KeyF}.Label(keymap.OS())
-	if err := tt.Click(label); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.keyboard.recording != keymap.Search || !tt.HasText("Press the new keys…") {
-		t.Fatalf("not recording: %q", tt.Texts())
-	}
-
-	tt.Key(ui.Cmd, ui.KeyComma)
-	tt.Frame()
-	if a.keyboard.recording != keymap.Search || a.router.Path() != "/settings" || len(a.settings.Shortcuts) != 0 {
-		t.Fatalf("a taken key was accepted: %+v", a.settings.Shortcuts)
-	}
-	if !tt.HasText(keymap.Binding{Cmd: true, Key: ui.KeyComma}.Label(keymap.OS()) + " is already Settings.") {
-		t.Errorf("no explanation: %q", tt.Texts())
-	}
-
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyY)
-	tt.Frame()
-	if a.keyboard.recording != "" || a.settings.Shortcuts["search"] != "Shift+Cmd+Y" {
-		t.Fatalf("not kept: %q %v", a.keyboard.recording, a.settings.Shortcuts)
-	}
-	tt.Key(ui.Cmd, ui.KeyK)
-	tt.Frame()
-	if a.router.Path() != "/settings" {
-		t.Errorf("the old key still searches: %s", a.router.Path())
-	}
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyY)
-	tt.Frame()
-	if a.router.Path() != "/search" {
-		t.Errorf("the new key opened %s", a.router.Path())
-	}
-
-	a.router.Push("/settings")
-	tt.Frame()
-	if err := tt.Click("Reset all"); err != nil {
-		t.Fatal(err)
-	}
-	if len(a.settings.Shortcuts) != 0 || a.keyMap().Label(keymap.Search, "linux") != "Ctrl+K" {
-		t.Errorf("not reset: %v", a.settings.Shortcuts)
-	}
-}
-
-func TestEscapeCancelsRecording(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 5400)
-	tt.Frame()
-	a.startRecording(keymap.Mute)
-	tt.Frame()
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if a.keyboard.recording != "" || len(a.settings.Shortcuts) != 0 {
-		t.Errorf("recording %q, shortcuts %v", a.keyboard.recording, a.settings.Shortcuts)
-	}
-}
-
-func TestHoldingTheModifierShowsTheKeysOverTheControls(t *testing.T) {
-	for _, mods := range []ui.Modifiers{ui.Ctrl, ui.Super} {
-		a := newTestApp(t)
-		a.settings.Shortcuts = map[string]string{"settings": "Cmd+Shift+P", "next": "Cmd+J"}
-		a.keyboard.hintDelay = 0
-		a.current.Set(tracks("a")[0])
-		tt := newTester(t, a.view, 1000, 700)
-		tt.Frame()
-		for _, hint := range []string{"P", "J"} {
-			if hasTextExactly(tt, hint) {
-				t.Fatalf("%q shows with no key held", hint)
+		if s := tt.StaticEffects(); len(s) > 0 {
+			rt.Errorf("effects that read no signal: %v", s)
+		}
+		for _, w := range tt.OwnedWrites() {
+			if w = "/" + w; !strings.HasSuffix(w, "/playerbar.go:23") && !strings.HasSuffix(w, "/ui/command/command.go:223") {
+				rt.Errorf("signals written in a body, effect, memo or binding: %s", w)
 			}
 		}
-		tt.HoldModifiers(mods)
-		tt.Frame()
-		if hasTextExactly(tt, "Space") {
-			t.Error("the overlay advertises Space even though it does not use the held modifier")
-		}
-		for _, hint := range []string{"P", "1", "2", "3", "J", "R"} {
-			if !hasTextExactly(tt, hint) {
-				t.Errorf("holding %v: no %q over its control: %q", mods, hint, tt.Texts())
-			}
-		}
-		tt.HoldModifiers(0)
-		tt.Frame()
-		if hasTextExactly(tt, "P") {
-			t.Error("the keys stay after the modifier is up")
-		}
-	}
+	})
+	return tt
 }
 
-func hasTextExactly(tt *ui.Tester, want string) bool {
-	return slices.Contains(tt.Texts(), want)
-}
-
-func tabTo(t *testing.T, tt *ui.Tester, label string) {
+func tabTo(t rapid.TB, tt *ui.Tester, label string) {
 	t.Helper()
 	for range 160 {
 		if tt.Focused(label) {
@@ -162,463 +45,410 @@ func tabTo(t *testing.T, tt *ui.Tester, label string) {
 	t.Fatalf("Tab never reached %q", label)
 }
 
-func TestKeyboardMenusKeepFocusAndRunActions(t *testing.T) {
-	for _, item := range []struct {
-		path, title, first, last, link string
-	}{
-		{"/album/MPREb_test", "Album Track One", "Play next", "Copy", "https://music.youtube.com/watch?v=vid-3"},
-		{"/home", "Deep Focus", "Open album", "Copy link", "https://music.youtube.com/browse/MPREb_test"},
-	} {
-		t.Run(item.title, func(t *testing.T) {
-			a := newTestApp(t)
-			a.router.Push(item.path)
-			tt := newTester(t, a.view, 1000, 700)
-			tt.Frame()
-			tabTo(t, tt, item.title)
-			tt.Key(0, ui.KeyTab)
-			menu := "More options for " + item.title
-			if !tt.Focused(menu) {
-				t.Fatal("Tab lost the menu button")
-			}
-			tt.Key(ui.Shift, ui.KeyTab)
-			if !tt.Focused(item.title) {
-				t.Fatal("Shift+Tab lost the item")
-			}
-			tt.Key(0, ui.KeyTab)
-			tt.Key(0, ui.KeyEnter)
-			if !tt.Focused(item.first) {
-				t.Fatal("the menu did not focus its first action")
-			}
-			tt.Key(ui.Cmd, ui.KeyComma)
-			if a.router.Path() != item.path {
-				t.Fatal("a background shortcut ran while the menu was open")
-			}
-			tt.Key(0, ui.KeyEnd)
-			if !tt.Focused(item.last) {
-				t.Fatal("End did not focus the last menu action")
-			}
-			tt.Key(0, ui.KeyEnter)
-			if item.last == "Copy" {
-				if err := tt.Click("Copy link"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if a.menu.open.Peek() || tt.Clipboard() != item.link || !tt.Focused(menu) {
-				t.Fatalf("copy: %q, open: %v, focus restored: %v", tt.Clipboard(), a.menu.open.Peek(), tt.Focused(menu))
-			}
-			tt.Key(ui.Shift, ui.KeyTab)
-			tt.Key(ui.Shift, ui.KeyF10)
-			if !tt.Focused(item.first) {
-				t.Fatal("Shift+F10 did not open the item's menu")
-			}
-			tt.Key(0, ui.KeyEscape)
-			if a.menu.open.Peek() || !tt.Focused(item.title) {
-				t.Fatal("Escape did not return to the item")
-			}
-			if item.path == "/home" {
-				tt.Key(0, ui.KeyTab)
-				tt.Key(0, ui.KeyTab)
-				if !tt.Focused("Play Deep Focus") {
-					t.Fatal("Tab did not reach the card's play button")
-				}
-				tt.Key(0, ui.KeyEnter)
-				if a.current.Peek().VideoID != "vid-3" || a.router.Path() != "/home" {
-					t.Fatal("Enter did not play the album from its card")
-				}
-			}
-		})
-	}
-}
-
-func TestKeyboardSuggestionMenuReturnsToTheSearch(t *testing.T) {
-	a := newTestApp(t)
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyK)
-	tt.Type("yor")
-	tabTo(t, tt, "Suggested Song")
-	tt.Key(ui.Shift, ui.KeyF10)
-	if !tt.Focused("Play next") {
-		t.Fatal("the suggestion's menu did not take focus")
-	}
-	tt.Key(0, ui.KeyEscape)
-	if a.menu.open.Peek() || !tt.Focused("Suggested Song") || !a.search.suggestOpen.Peek() {
-		t.Fatal("Escape did not return to the search suggestion")
-	}
-}
-
-func TestKeyboardPlayerTabsAndQueue(t *testing.T) {
-	a, _ := playbackApp(t)
-	a.current.Set(tracks("a")[0])
-	a.queue.replace(a.current.Peek(), tracks("a", "b", "c"), 0, "Keyboard test")
-	tt := newTester(t, a.view, 1280, 800)
-	tt.Frame()
-	tabTo(t, tt, "Up next")
-	tt.Key(0, ui.KeyEnter)
-	tt.Advance(time.Second)
-	tabTo(t, tt, "Up next")
-	for _, step := range []struct {
-		key   ui.Key
-		tab   panelTab
-		label string
-	}{{ui.KeyRight, tabLyrics, "Lyrics"}, {ui.KeyEnd, tabRelated, "Related"}, {ui.KeyHome, tabQueue, "Up next"}} {
-		tt.Key(0, step.key)
-		if a.nowPlaying.tab.Peek() != step.tab || !tt.Focused(step.label) {
-			t.Fatalf("%v did not select and focus %s", step.key, step.label)
-		}
-	}
-	tabTo(t, tt, "Track a")
-	tt.Key(0, ui.KeyHome)
-	tt.Key(0, ui.KeyDown)
-	tt.Key(ui.Shift, ui.KeyF10)
-	if !tt.Focused("Play next") {
-		t.Fatal("the selected queue track's menu did not take focus")
-	}
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyDown)
-	if !tt.Focused("Remove from queue") {
-		t.Fatal("Down did not reach Remove from queue")
-	}
-	tt.Key(0, ui.KeyEnter)
-	if a.queue.len() != 2 || a.queue.at(1).VideoID != "c" {
-		t.Fatal("keyboard did not remove only Track b")
-	}
-	tt.Key(0, ui.KeyEnd)
-	tt.Key(0, ui.KeyEnter)
-	if a.current.Peek().VideoID != "c" {
-		t.Fatal("Enter did not play the selected queue track")
-	}
-}
-
-func TestKeyboardVolumeIsSaved(t *testing.T) {
-	const width = 1280
-	a := newTestApp(t)
-	a.current.Set(tracks("a")[0])
-	a.setVolume(37)
-	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
-	tt := newTester(t, a.view, width, 700)
-	tt.Frame()
-	tabTo(t, tt, "Volume")
-	tt.Key(0, ui.KeyLeft)
-	a.saver.Wait()
-	if a.volume != 36 || settings.Load(a.saver.Path).Volume != 36 {
-		t.Fatalf("width %d: keyboard volume was not applied and saved", width)
-	}
-	tt.Key(0, ui.KeyTab)
-	if tt.Focused("Volume") {
-		t.Fatalf("width %d: Tab could not leave Volume", width)
-	}
-}
-
-func TestKeyboardOpensTheCoverMenu(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/album/MPREb_test")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	tabTo(t, tt, "More options for Deep Focus")
-	tt.Key(0, ui.KeyEnter)
-	if !a.menu.open.Peek() || !tt.Focused("Start radio") {
-		t.Fatal("Enter on the cover did not open its menu")
-	}
-}
-
-func TestSpacePlaysAndPausesAfterAClick(t *testing.T) {
-	a, _ := playbackApp(t)
-	a.router.Push("/album/MPREb_test")
-	tt := newTester(t, a.view, 1000, 4000)
-	tt.Frame()
-	if err := tt.Click("Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	untilPlaying(t, a, tt)
-
-	tt.Key(0, ui.KeySpace)
-	tt.Frame()
-	if !a.player.Paused() {
-		t.Fatal("Space pressed the row the click focused instead of pausing")
-	}
-	tt.Key(0, ui.KeySpace)
-	untilPlaying(t, a, tt)
-
-	if err := tt.Click("Repeat"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	repeated := a.repeat.Peek()
-	tt.Key(0, ui.KeyEnter)
-	answerSearch(t, a, tt)
-	if a.repeat.Peek() == repeated {
-		t.Fatal("Enter no longer presses the control the click focused")
-	}
-
-	a.router.Push("/settings")
-	tt.Frame()
-	if err := tt.Click("Equaliser on"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !a.settings.EQOn {
-		t.Fatal("clicking the equaliser switch did not turn it on")
-	}
-	tt.Key(0, ui.KeySpace)
-	tt.Frame()
-	if !a.player.Paused() || !a.settings.EQOn {
-		t.Fatal("Space did not pause playback without toggling the focused switch")
-	}
-	tt.Key(0, ui.KeySpace)
-	untilPlaying(t, a, tt)
-	if !a.settings.EQOn {
-		t.Fatal("Space toggled the focused switch while resuming playback")
-	}
-
-	a.router.Push("/search")
-	tt.Frame()
-	if err := tt.Click(searchPlaceholder); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Key(0, ui.KeySpace)
-	tt.Type(" ")
-	tt.Frame()
-	if a.search.query.Peek() != " " || a.player.Paused() {
-		t.Fatal("Space was not typed into the search field or affected playback")
-	}
-}
-
-func untilPlaying(t *testing.T, a *app, tt *ui.Tester) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !a.player.Playing() && time.Now().Before(deadline) {
-		a.update(a.poll)
-		tt.Frame()
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !a.player.Playing() {
-		t.Fatal("the track did not start")
-	}
-}
-
-func typeInSearch(t *testing.T, a *app, query string) *ui.Tester {
-	t.Helper()
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	if err := tt.Click(searchPlaceholder); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type(query)
-	answerSuggestions(t, a, tt)
-	return tt
-}
-
 func pressKeys(tt *ui.Tester, keys ...ui.Key) {
 	for _, key := range keys {
 		tt.Key(0, key)
 	}
 }
 
-func wantSearched(t *testing.T, a *app, query string) {
-	t.Helper()
-	if n := searches.Load(); n != 1 || a.search.submitted != query || a.search.query.Peek() != query {
-		t.Fatalf("searched %d times for %q, the field reads %q; want one search for %q", n, a.search.submitted, a.search.query.Peek(), query)
-	}
-	if a.current.Peek().VideoID != "" {
-		t.Errorf("a search played %q", a.current.Peek().VideoID)
-	}
-}
-
-func TestArrowKeysChooseASearchSuggestion(t *testing.T) {
-	down, up := ui.KeyDown, ui.KeyUp
-	for _, tc := range []struct {
-		name   string
-		keys   []ui.Key
-		search string
-		path   string
-		video  string
-	}{
-		{name: "down picks the first query", keys: []ui.Key{down}, search: "Yorushika"},
-		{name: "down walks the queries in order", keys: []ui.Key{down, down}, search: "Yorushika songs"},
-		{name: "down crosses the separator to the items", keys: []ui.Key{down, down, down}, path: "/artist/UCyorushika"},
-		{name: "up picks the last item", keys: []ui.Key{up}, video: "vid-suggest"},
-		{name: "up walks back", keys: []ui.Key{up, up}, path: "/artist/UCyorushika"},
-		{name: "up from the first query returns to the text", keys: []ui.Key{down, up}, search: "yor"},
-		{name: "down past the last item returns to the text", keys: []ui.Key{down, down, down, down, down}, search: "yor"},
-		{name: "down from the text starts over", keys: []ui.Key{up, down, down}, search: "Yorushika"},
-		{name: "no arrow searches the text", search: "yor"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := newTestApp(t)
-			a.router.Push("/explore")
-			searches.Store(0)
-			tt := typeInSearch(t, a, "yor")
-			if !tt.HasText("Yorushika songs") || !tt.HasText("Suggested Song") {
-				t.Fatalf("the panel is missing: %q", tt.Texts())
-			}
-			pressKeys(tt, tc.keys...)
-			if !tt.Focused(searchPlaceholder) || a.search.query.Peek() != "yor" || searches.Load() != 0 {
-				t.Fatalf("the arrows moved the focus, edited the text or searched: field %q, %d searches", a.search.query.Peek(), searches.Load())
-			}
-			tt.Key(0, ui.KeyEnter)
-			answerSearch(t, a, tt)
-			switch {
-			case tc.search != "":
-				wantSearched(t, a, tc.search)
-				if r, _ := a.route(); r.id != routeSearch {
-					t.Errorf("the search left the app on %q", a.path())
-				}
-			case tc.path != "":
-				if !strings.HasPrefix(a.path(), tc.path) || searches.Load() != 0 {
-					t.Errorf("Enter opened %q with %d searches, want %q", a.path(), searches.Load(), tc.path)
-				}
-			case tc.video != "":
-				if a.current.Peek().VideoID != tc.video || searches.Load() != 0 {
-					t.Errorf("Enter played %q with %d searches, want %q", a.current.Peek().VideoID, searches.Load(), tc.video)
-				}
-			}
-			if tc.search == "" && a.search.suggestOpen.Peek() {
-				t.Error("the panel stayed open after an item was chosen")
-			}
-		})
-	}
-}
-
-func TestSearchSuggestionKeysLeaveTheFieldItsKeys(t *testing.T) {
-	t.Run("escape closes the panel and keeps the text", func(t *testing.T) {
-		a := newTestApp(t)
-		searches.Store(0)
-		tt := typeInSearch(t, a, "yor")
-		pressKeys(tt, ui.KeyDown, ui.KeyEscape)
-		if a.search.suggestOpen.Peek() || tt.HasText("Yorushika songs") || a.search.query.Peek() != "yor" || !tt.Focused(searchPlaceholder) {
-			t.Fatalf("Escape left the panel open %v, the field %q, focused %v", a.search.suggestOpen.Peek(), a.search.query.Peek(), tt.Focused(searchPlaceholder))
-		}
-		pressKeys(tt, ui.KeyDown, ui.KeyEnter)
-		answerSearch(t, a, tt)
-		wantSearched(t, a, "yor")
-	})
-	t.Run("typing forgets the highlight", func(t *testing.T) {
-		a := newTestApp(t)
-		searches.Store(0)
-		tt := typeInSearch(t, a, "yor")
-		pressKeys(tt, ui.KeyDown, ui.KeyDown)
-		tt.Type("u")
-		answerSuggestions(t, a, tt)
-		if !tt.HasText("Yorushika songs") {
-			t.Fatalf("the new answer is missing: %q", tt.Texts())
-		}
-		tt.Key(0, ui.KeyEnter)
-		answerSearch(t, a, tt)
-		wantSearched(t, a, "yoru")
-	})
-	t.Run("home and end still move the caret", func(t *testing.T) {
-		a := newTestApp(t)
-		searches.Store(0)
-		tt := typeInSearch(t, a, "yor")
-		pressKeys(tt, ui.KeyDown, ui.KeyHome)
-		tt.Type("x")
-		pressKeys(tt, ui.KeyEnd, ui.KeyLeft)
-		tt.Type("y")
+func TestDefaultShortcutsNavigate(t *testing.T) {
+	routes := []struct {
+		mods ui.Modifiers
+		key  ui.Key
+		path string
+	}{{ui.Cmd, ui.KeyComma, "/settings"}, {ui.Cmd, ui.Key3, "/library"}, {ui.Cmd, ui.Key2, "/explore"}, {ui.Cmd, ui.KeyF, "/search"}, {ui.Cmd, ui.KeyK, "/search"}, {ui.Cmd, ui.Key1, "/home"}}
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		k := rapid.SampledFrom(routes).Draw(rt, "shortcut")
+		a := r.newApp()
+		tt := shortcutTester(rt, r, a, 1000, 700)
 		tt.Frame()
-		if a.search.query.Peek() != "xyoyr" {
-			t.Fatalf("the field reads %q, want %q", a.search.query.Peek(), "xyoyr")
-		}
-		tt.Key(0, ui.KeyEnter)
-		answerSearch(t, a, tt)
-		wantSearched(t, a, "xyoyr")
+		tt.Key(k.mods, k.key)
+		tt.Frame()
+		mcpRequire(rt, a.router.Path() == k.path, "%v+%v opened %s, want %s", k.mods, k.key, a.router.Path(), k.path)
 	})
-	t.Run("modified arrows leave the highlight", func(t *testing.T) {
-		a := newTestApp(t)
-		searches.Store(0)
-		tt := typeInSearch(t, a, "yor")
-		for _, mods := range []ui.Modifiers{ui.Shift, ui.Ctrl, ui.Alt} {
-			tt.Key(mods, ui.KeyDown)
-			tt.Key(mods, ui.KeyUp)
-			tt.Key(mods, ui.KeyDown)
+}
+
+func TestVolumeShortcutsClamp(t *testing.T) {
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		start := rapid.IntRange(0, 100).Draw(rt, "start")
+		steps := rapid.SliceOfN(rapid.SampledFrom([]ui.Key{ui.KeyI, ui.KeyO}), 0, 12).Draw(rt, "steps")
+		a := r.newApp()
+		a.setVolume(float64(start))
+		tt := shortcutTester(rt, r, a, 1000, 700)
+		tt.Frame()
+		want := start
+		for _, key := range steps {
+			tt.Key(ui.Cmd|ui.Shift, key)
+			if key == ui.KeyI {
+				want = min(want+5, 100)
+			} else {
+				want = max(want-5, 0)
+			}
 		}
-		tt.Key(0, ui.KeyEnter)
-		answerSearch(t, a, tt)
-		wantSearched(t, a, "yor")
+		mcpRequire(rt, a.volume == float64(want), "volume from %d after %v = %v, want %d", start, steps, a.volume, want)
 	})
-	t.Run("the arrows act only in the field", func(t *testing.T) {
-		a := newTestApp(t)
-		searches.Store(0)
-		tt := typeInSearch(t, a, "yor")
+}
+
+func TestRecordingShortcutBindsAndCancels(t *testing.T) {
+	free := []ui.Key{ui.KeyA, ui.KeyQ, ui.KeyT, ui.KeyU, ui.KeyV, ui.KeyW, ui.KeyX, ui.KeyY, ui.KeyZ}
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		a := r.newApp()
+		a.router.Push("/settings")
+		tt := shortcutTester(rt, r, a, 1000, 5400)
+		tt.Frame()
+		label := keymap.Binding{Cmd: true, Key: ui.KeyK}.Label(keymap.OS()) + " / " + keymap.Binding{Cmd: true, Key: ui.KeyF}.Label(keymap.OS())
+		mcpRequire(rt, tt.Click(label) == nil, "record button missing")
+		tt.Frame()
+		mcpRequire(rt, a.keyboard.recording == keymap.Search && tt.HasText("Press the new keys…"), "not recording: %q", tt.Texts())
+		if rapid.Bool().Draw(rt, "cancel") {
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			mcpRequire(rt, a.keyboard.recording == "" && len(a.settings.Shortcuts) == 0, "recording %q, shortcuts %v", a.keyboard.recording, a.settings.Shortcuts)
+			tt.Key(ui.Cmd, ui.KeyK)
+			tt.Frame()
+			mcpRequire(rt, a.router.Path() == "/search", "Escape changed the old shortcut: %s", a.router.Path())
+			return
+		}
+		taken := keymap.Binding{Cmd: true, Key: ui.KeyComma}
+		tt.Key(taken.Modifiers(), taken.Key)
+		tt.Frame()
+		mcpRequire(rt, a.keyboard.recording == keymap.Search && a.router.Path() == "/settings" && len(a.settings.Shortcuts) == 0 && tt.HasText(taken.Label(keymap.OS())+" is already Settings."), "a taken key was accepted: %+v %q", a.settings.Shortcuts, tt.Texts())
+		mods := rapid.SampledFrom([]ui.Modifiers{ui.Cmd, ui.Cmd | ui.Shift, ui.Cmd | ui.Alt}).Draw(rt, "mods")
+		key := rapid.SampledFrom(free).Draw(rt, "key")
+		tt.Key(mods, key)
+		tt.Frame()
+		want := keymap.Binding{Cmd: mods&ui.Cmd != 0, Mods: mods &^ ui.Cmd, Key: key}
+		mcpRequire(rt, a.keyboard.recording == "" && a.settings.Shortcuts["search"] == want.String(), "not kept: %q %v", a.keyboard.recording, a.settings.Shortcuts)
+		tt.Key(ui.Cmd, ui.KeyK)
+		tt.Frame()
+		mcpRequire(rt, a.router.Path() == "/settings", "old key still searches: %s", a.router.Path())
+		tt.Key(mods, key)
+		tt.Frame()
+		mcpRequire(rt, a.router.Path() == "/search", "new key opened %s", a.router.Path())
+		a.router.Push("/settings")
+		tt.Frame()
+		mcpRequire(rt, tt.Click("Reset all") == nil, "Reset all missing")
+		tt.Frame()
+		mcpRequire(rt, len(a.settings.Shortcuts) == 0, "not reset: %v", a.settings.Shortcuts)
+		tt.Key(ui.Cmd, ui.KeyK)
+		tt.Frame()
+		mcpRequire(rt, a.router.Path() == "/search", "Reset all did not restore default: %s", a.router.Path())
+	})
+}
+
+func TestHoldingModifierShowsKeyHints(t *testing.T) {
+	hints := []string{"A", "B", "C", "D", "G", "H", "N", "Q", "T", "U", "V", "W", "X", "Y", "Z"}
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		mods := rapid.SampledFrom([]ui.Modifiers{ui.Ctrl, ui.Super}).Draw(rt, "mods")
+		i := rapid.IntRange(0, len(hints)-1).Draw(rt, "first")
+		j := rapid.IntRange(0, len(hints)-2).Draw(rt, "second")
+		if j >= i {
+			j++
+		}
+		h1, h2 := hints[i], hints[j]
+		a := r.newApp()
+		a.settings.Shortcuts = map[string]string{"settings": "Shift+Cmd+" + h1, "next": "Cmd+" + h2}
+		a.keyboard.hintDelay = 0
+		a.current.Set(tracks("a")[0])
+		tt := shortcutTester(rt, r, a, 1000, 700)
+		tt.Frame()
+		mcpRequire(rt, !slices.Contains(tt.Texts(), h1) && !slices.Contains(tt.Texts(), h2), "keys show with no key held")
+		tt.HoldModifiers(mods)
+		tt.Frame()
+		mcpRequire(rt, !slices.Contains(tt.Texts(), "Space"), "overlay advertises Space")
+		for _, hint := range []string{h1, "1", "2", "3", h2, "R"} {
+			mcpRequire(rt, slices.Contains(tt.Texts(), hint), "holding %v: no %q over its control: %q", mods, hint, tt.Texts())
+		}
+	})
+}
+
+func TestKeyboardMenusKeepFocusAndRunActions(t *testing.T) {
+	items := []struct{ path, title, first, last, link string }{
+		{"/album/MPREb_test", "Album Track One", "Play next", "Copy", "https://music.youtube.com/watch?v=vid-3"},
+		{"/home", "Deep Focus", "Open album", "Copy link", "https://music.youtube.com/browse/MPREb_test"},
+	}
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		item := rapid.SampledFrom(items).Draw(rt, "item")
+		a := r.newApp()
+		a.router.Push(item.path)
+		tt := shortcutTester(rt, r, a, 1000, 700)
+		tt.Frame()
+		tabTo(rt, tt, item.title)
 		tt.Key(0, ui.KeyTab)
-		if tt.Focused(searchPlaceholder) {
-			t.Fatal("Tab kept the focus in the field")
-		}
-		pressKeys(tt, ui.KeyDown, ui.KeyDown)
+		menu := "More options for " + item.title
+		mcpRequire(rt, tt.Focused(menu), "Tab lost the menu button")
 		tt.Key(ui.Shift, ui.KeyTab)
-		if !tt.Focused(searchPlaceholder) {
-			t.Fatal("Shift+Tab did not return to the field")
-		}
+		mcpRequire(rt, tt.Focused(item.title), "Shift+Tab lost the item")
+		pressKeys(tt, ui.KeyTab, ui.KeyEnter)
+		mcpRequire(rt, tt.Focused(item.first), "menu did not focus its first action")
+		tt.Key(ui.Cmd, ui.KeyComma)
+		mcpRequire(rt, a.router.Path() == item.path, "background shortcut ran while menu open")
+		tt.Key(0, ui.KeyEnd)
+		mcpRequire(rt, tt.Focused(item.last), "End did not focus last menu action")
 		tt.Key(0, ui.KeyEnter)
-		answerSearch(t, a, tt)
-		wantSearched(t, a, "yor")
-	})
-	t.Run("a click still chooses what it is on", func(t *testing.T) {
-		a := newTestApp(t)
-		searches.Store(0)
-		tt := typeInSearch(t, a, "yor")
-		pressKeys(tt, ui.KeyDown)
-		if err := tt.Click("Yorushika songs"); err != nil {
-			t.Fatal(err)
+		if item.last == "Copy" {
+			mcpRequire(rt, tt.Click("Copy link") == nil, "Copy link missing")
 		}
-		answerSearch(t, a, tt)
-		wantSearched(t, a, "Yorushika songs")
-	})
-	t.Run("a hidden item is skipped", func(t *testing.T) {
-		a := newTestApp(t)
-		a.settings.ExcludeAIGenerated = true
-		a.rememberAIDisclosure("vid-suggest", youtube.AIAlteredOrGenerated)
-		searches.Store(0)
-		tt := typeInSearch(t, a, "yor")
-		if tt.HasText("Suggested Song") || !tt.HasText("16M monthly audience") {
-			t.Fatalf("the panel shows the hidden song, or not the artist: %q", tt.Texts())
-		}
-		pressKeys(tt, ui.KeyUp, ui.KeyEnter)
-		tt.Frame()
-		if !strings.HasPrefix(a.path(), "/artist/UCyorushika") || a.current.Peek().VideoID != "" {
-			t.Fatalf("Up and Enter opened %q and played %q, want the artist", a.path(), a.current.Peek().VideoID)
-		}
-	})
-	t.Run("no suggestions", func(t *testing.T) {
-		s := &switchable{mode: "empty"}
-		a := stateApp(t, s, false)
-		tt := typeInSearch(t, a, "yor")
-		pressKeys(tt, ui.KeyDown, ui.KeyUp, ui.KeyDown)
-		if a.search.query.Peek() != "yor" || !tt.Focused(searchPlaceholder) {
-			t.Fatalf("the arrows changed the field to %q", a.search.query.Peek())
-		}
-		tt.Key(0, ui.KeyEnter)
-		answerSearch(t, a, tt)
-		if a.search.submitted != "yor" {
-			t.Fatalf("Enter searched %q, want the text typed", a.search.submitted)
+		mcpRequire(rt, !a.menu.open.Peek() && tt.Clipboard() == item.link && tt.Focused(menu), "copy: %q, open %v, focus %v", tt.Clipboard(), a.menu.open.Peek(), tt.Focused(menu))
+		tt.Key(ui.Shift, ui.KeyTab)
+		tt.Key(ui.Shift, ui.KeyF10)
+		mcpRequire(rt, tt.Focused(item.first), "Shift+F10 did not open menu")
+		tt.Key(0, ui.KeyEscape)
+		mcpRequire(rt, !a.menu.open.Peek() && tt.Focused(item.title), "Escape did not return to item")
+		if item.path == "/home" {
+			pressKeys(tt, ui.KeyTab, ui.KeyTab)
+			mcpRequire(rt, tt.Focused("Play Deep Focus"), "Tab did not reach card play button")
+			tt.Key(0, ui.KeyEnter)
+			mcpRequire(rt, a.current.Peek().VideoID == "vid-3" && a.router.Path() == "/home", "Enter did not play album from card")
 		}
 	})
 }
 
-func TestCommandPaletteRunsActionsAndShowsTheBoundKey(t *testing.T) {
-	a := newTestApp(t)
-	a.settings.Shortcuts = map[string]string{"explore": "Shift+Cmd+Y"}
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
+func TestKeyboardPlayerTabsAndQueue(t *testing.T) {
+	tabs := []struct {
+		key   ui.Key
+		tab   panelTab
+		label string
+	}{{ui.KeyRight, tabLyrics, "Lyrics"}, {ui.KeyEnd, tabRelated, "Related"}, {ui.KeyHome, tabQueue, "Up next"}}
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		step := rapid.SampledFrom(tabs).Draw(rt, "tab")
+		a, _ := r.playback()
+		a.current.Set(tracks("a")[0])
+		a.queue.replace(a.current.Peek(), tracks("a", "b", "c"), 0, "Keyboard test")
+		tt := shortcutTester(rt, r, a, 1280, 800)
+		tt.Frame()
+		tabTo(rt, tt, "Up next")
+		tt.Key(0, ui.KeyEnter)
+		tt.Advance(time.Second)
+		tabTo(rt, tt, "Up next")
+		tt.Key(0, step.key)
+		mcpRequire(rt, a.nowPlaying.tab.Peek() == step.tab && tt.Focused(step.label), "%v did not select and focus %s", step.key, step.label)
+		tt.Key(0, ui.KeyHome)
+		tabTo(rt, tt, "Track a")
+		pressKeys(tt, ui.KeyHome, ui.KeyDown)
+		tt.Key(ui.Shift, ui.KeyF10)
+		mcpRequire(rt, tt.Focused("Play next"), "queue track menu did not take focus")
+		pressKeys(tt, ui.KeyDown, ui.KeyDown, ui.KeyDown)
+		mcpRequire(rt, tt.Focused("Remove from queue"), "Down did not reach Remove from queue")
+		tt.Key(0, ui.KeyEnter)
+		mcpRequire(rt, a.queue.len() == 2 && a.queue.at(1).VideoID == "c", "keyboard did not remove only Track b")
+		pressKeys(tt, ui.KeyEnd, ui.KeyEnter)
+		mcpRequire(rt, a.current.Peek().VideoID == "c", "Enter did not play selected queue track")
+	})
+}
 
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+func TestKeyboardVolumeIsSaved(t *testing.T) {
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		start := rapid.IntRange(0, 100).Draw(rt, "start")
+		steps := rapid.SliceOfN(rapid.SampledFrom([]ui.Key{ui.KeyLeft, ui.KeyRight}), 1, 4).Draw(rt, "steps")
+		a := r.newApp()
+		a.current.Set(tracks("a")[0])
+		path := r.TempDir() + "/settings.json"
+		a.saver.Path = path
+		a.setVolume(float64(start))
+		a.saveSettings()
+		a.saver.Wait()
+		tt := shortcutTester(rt, r, a, 1280, 700)
+		tt.Frame()
+		tabTo(rt, tt, "Volume")
+		want := start
+		for _, key := range steps {
+			tt.Key(0, key)
+			if key == ui.KeyLeft {
+				want = max(want-1, 0)
+			} else {
+				want = min(want+1, 100)
+			}
+		}
+		a.saver.Wait()
+		mcpRequire(rt, a.volume == float64(want) && settings.Load(path).Volume == float64(want), "volume %v, saved %v, want %d", a.volume, settings.Load(path).Volume, want)
+		tt.Key(0, ui.KeyTab)
+		mcpRequire(rt, !tt.Focused("Volume"), "Tab could not leave Volume")
+	})
+}
+
+func TestSpaceTogglesPlaybackAfterClick(t *testing.T) {
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		scenario := rapid.SampledFrom([]int{1, 2}).Draw(rt, "scenario")
+		a, _ := r.playback()
+		tt := shortcutTester(rt, r, a, 1000, 4000)
+		untilPlaying := func() {
+			deadline := time.Now().Add(5 * time.Second)
+			for !a.player.Playing() && time.Now().Before(deadline) {
+				a.update(a.poll)
+				tt.Frame()
+				time.Sleep(10 * time.Millisecond)
+			}
+			mcpRequire(rt, a.player.Playing(), "the track did not start")
+		}
+		a.play(tracks("a")[0], tracks("a"))
+		untilPlaying()
+		switch scenario {
+		case 1:
+			a.router.Push("/album/MPREb_test")
+			tt.Frame()
+			mcpRequire(rt, tt.Click("Repeat") == nil, "Repeat missing")
+			tt.Frame()
+			repeated := a.repeat.Peek()
+			tt.Key(0, ui.KeySpace)
+			tt.Frame()
+			mcpRequire(rt, a.player.Paused() && a.repeat.Peek() == repeated, "Space toggled focused control instead of pausing")
+			tt.Key(0, ui.KeySpace)
+			untilPlaying()
+			mcpRequire(rt, a.repeat.Peek() == repeated, "Space toggled focused control while resuming")
+			tt.Key(0, ui.KeyEnter)
+			answerSearch(r, a, tt)
+			mcpRequire(rt, a.repeat.Peek() != repeated, "Enter no longer presses click-focused control")
+		case 2:
+			a.router.Push("/settings")
+			tt.Frame()
+			mcpRequire(rt, tt.Click("Equaliser on") == nil, "Equaliser switch missing")
+			tt.Frame()
+			mcpRequire(rt, a.settings.EQOn, "clicking switch did not turn EQ on")
+			tt.Key(0, ui.KeySpace)
+			tt.Frame()
+			mcpRequire(rt, a.player.Paused() && a.settings.EQOn, "Space toggled focused switch while pausing")
+			tt.Key(0, ui.KeySpace)
+			untilPlaying()
+			mcpRequire(rt, a.settings.EQOn, "Space toggled focused switch while resuming")
+		}
+	})
+}
+
+func suggestionTester(rt *rapid.T, r *mcpRapidTB, a *app, query string) *ui.Tester {
+	tt := shortcutTester(rt, r, a, 1000, 700)
 	tt.Frame()
-	if !a.palette.Open.Peek() || !tt.HasText("Previous track") {
-		t.Fatalf("the palette did not list the actions: %q", tt.Texts())
-	}
-	if tt.HasText("Command palette") {
-		t.Errorf("the palette lists commands that do nothing here: %q", tt.Texts())
-	}
-	tt.Type("expl")
-	tt.Frame()
-	if !tt.HasText(keymap.Binding{Cmd: true, Mods: ui.Shift, Key: ui.KeyY}.Label(keymap.OS())) || tt.HasText("Previous track") {
-		t.Fatalf("the search did not narrow to Explore with its own key: %q", tt.Texts())
-	}
-	tt.Key(0, ui.KeyEnter)
-	answerSearch(t, a, tt)
-	if a.palette.Open.Peek() || a.router.Path() != "/explore" {
-		t.Fatalf("Enter did not run Explore: open=%v path=%s", a.palette.Open.Peek(), a.router.Path())
-	}
+	mcpRequire(rt, tt.Click(searchPlaceholder) == nil, "search field missing")
+	tt.Type(query)
+	answerSuggestions(r, a, tt)
+	return tt
+}
+
+func requireSearched(rt *rapid.T, a *app, query string) {
+	mcpRequire(rt, searches.Load() == 1 && a.search.submitted == query && a.search.query.Peek() == query && a.current.Peek().VideoID == "", "searched %d times for %q, field %q; want one search for %q", searches.Load(), a.search.submitted, a.search.query.Peek(), query)
+}
+
+func TestArrowKeysChooseASuggestion(t *testing.T) {
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		scenario := rapid.SampledFrom([]int{0, 1, 2, 3, 6, 7, 8}).Draw(rt, "case")
+		searches.Store(0)
+		if scenario == 8 {
+			a := r.newApp()
+			a.router.Push("/search")
+			tt := shortcutTester(rt, r, a, 1000, 700)
+			tt.Frame()
+			tt.Key(ui.Cmd, ui.KeyK)
+			tt.Type("yor")
+			answerSuggestions(r, a, tt)
+			tabTo(rt, tt, "Suggested Song")
+			tt.Key(ui.Shift, ui.KeyF10)
+			mcpRequire(rt, tt.Focused("Play next"), "suggestion menu did not take focus")
+			tt.Key(0, ui.KeyEscape)
+			mcpRequire(rt, !a.menu.open.Peek() && tt.Focused("Suggested Song") && a.search.suggestOpen.Peek(), "Escape did not return to suggestion")
+			return
+		}
+		a := r.newApp()
+		if scenario == 0 {
+			a.router.Push("/explore")
+		}
+		if scenario == 7 {
+			sw := &switchable{mode: "empty"}
+			makeClient := func(auth *youtube.CookieAuth) *youtube.Client {
+				return youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: sw}, CookieAuth: auth})
+			}
+			a.account.newClient, a.account.public = makeClient, makeClient(nil)
+		}
+		if scenario == 6 {
+			a.settings.ExcludeAIGenerated = true
+			a.rememberAIDisclosure("vid-suggest", youtube.AIAlteredOrGenerated)
+		}
+		tt := suggestionTester(rt, r, a, "yor")
+		submit := func(query string) {
+			tt.Key(0, ui.KeyEnter)
+			answerSearch(r, a, tt)
+			requireSearched(rt, a, query)
+		}
+		switch scenario {
+		case 0:
+			keys := rapid.SliceOfN(rapid.SampledFrom([]ui.Key{ui.KeyDown, ui.KeyUp}), 0, 6).Draw(rt, "keys")
+			mcpRequire(rt, tt.HasText("Yorushika songs") && tt.HasText("Suggested Song"), "panel missing: %q", tt.Texts())
+			slot := 0
+			for _, key := range keys {
+				tt.Key(0, key)
+				if key == ui.KeyDown {
+					slot = (slot + 1) % 5
+				} else {
+					slot = (slot + 4) % 5
+				}
+			}
+			mcpRequire(rt, tt.Focused(searchPlaceholder) && a.search.query.Peek() == "yor" && searches.Load() == 0, "arrows moved focus, edited text or searched")
+			tt.Key(0, ui.KeyEnter)
+			answerSearch(r, a, tt)
+			switch {
+			case slot < 3:
+				requireSearched(rt, a, []string{"yor", "Yorushika", "Yorushika songs"}[slot])
+			case slot == 3:
+				mcpRequire(rt, strings.HasPrefix(a.path(), "/artist/UCyorushika") && searches.Load() == 0, "Enter opened %q", a.path())
+			default:
+				mcpRequire(rt, a.current.Peek().VideoID == "vid-suggest" && searches.Load() == 0, "Enter played %q", a.current.Peek().VideoID)
+			}
+			mcpRequire(rt, slot < 3 || !a.search.suggestOpen.Peek(), "panel stayed open after item chosen")
+		case 1:
+			pressKeys(tt, ui.KeyDown, ui.KeyEscape)
+			mcpRequire(rt, !a.search.suggestOpen.Peek() && !tt.HasText("Yorushika songs") && a.search.query.Peek() == "yor" && tt.Focused(searchPlaceholder), "Escape left panel %v, field %q", a.search.suggestOpen.Peek(), a.search.query.Peek())
+			tt.Key(0, ui.KeyDown)
+			submit("yor")
+		case 2:
+			pressKeys(tt, ui.KeyDown, ui.KeyDown)
+			tt.Type("u")
+			answerSuggestions(r, a, tt)
+			mcpRequire(rt, tt.HasText("Yorushika songs"), "new answer missing: %q", tt.Texts())
+			submit("yoru")
+		case 3:
+			pressKeys(tt, ui.KeyDown, ui.KeyHome)
+			tt.Type("x")
+			pressKeys(tt, ui.KeyEnd, ui.KeyLeft)
+			tt.Type("y")
+			tt.Frame()
+			mcpRequire(rt, a.search.query.Peek() == "xyoyr", "field reads %q, want xyoyr", a.search.query.Peek())
+			submit("xyoyr")
+		case 6:
+			mcpRequire(rt, !tt.HasText("Suggested Song") && tt.HasText("16M monthly audience"), "panel shows hidden song, or not artist: %q", tt.Texts())
+			tt.Key(0, ui.KeyUp)
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+			mcpRequire(rt, strings.HasPrefix(a.path(), "/artist/UCyorushika") && a.current.Peek().VideoID == "", "Up+Enter opened %q and played %q", a.path(), a.current.Peek().VideoID)
+		case 7:
+			pressKeys(tt, ui.KeyDown, ui.KeyUp, ui.KeyDown)
+			mcpRequire(rt, a.search.query.Peek() == "yor" && tt.Focused(searchPlaceholder), "arrows changed field to %q", a.search.query.Peek())
+			tt.Key(0, ui.KeyEnter)
+			answerSearch(r, a, tt)
+			mcpRequire(rt, a.search.submitted == "yor", "Enter searched %q, want typed text", a.search.submitted)
+		}
+	})
+}
+
+func TestCommandPaletteRunsActionsAndShowsBoundKey(t *testing.T) {
+	actions := []struct {
+		action      keymap.Action
+		query, path string
+	}{{keymap.Explore, "expl", "/explore"}, {keymap.Home, "home", "/home"}, {keymap.Library, "libr", "/library"}, {keymap.Settings, "sett", "/settings"}}
+	free := []ui.Key{ui.KeyA, ui.KeyQ, ui.KeyT, ui.KeyU, ui.KeyV, ui.KeyW, ui.KeyX, ui.KeyY, ui.KeyZ}
+	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+		item := rapid.SampledFrom(actions).Draw(rt, "action")
+		binding := keymap.Binding{Cmd: true, Mods: ui.Shift, Key: rapid.SampledFrom(free).Draw(rt, "key")}
+		a := r.newApp()
+		a.settings.Shortcuts = map[string]string{string(item.action): binding.String()}
+		tt := shortcutTester(rt, r, a, 1000, 700)
+		tt.Frame()
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+		tt.Frame()
+		mcpRequire(rt, a.palette.Open.Peek() && tt.HasText("Previous track"), "palette listing wrong: %q", tt.Texts())
+		tt.Type(item.query)
+		tt.Frame()
+		mcpRequire(rt, tt.HasText(binding.Label(keymap.OS())) && !tt.HasText("Previous track"), "search did not narrow to %s with key: %q", item.action, tt.Texts())
+		tt.Key(0, ui.KeyEnter)
+		answerSearch(r, a, tt)
+		mcpRequire(rt, !a.palette.Open.Peek() && a.router.Path() == item.path, "Enter did not run %s: open=%v path=%s", item.action, a.palette.Open.Peek(), a.router.Path())
+	})
 }

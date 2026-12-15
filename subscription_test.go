@@ -5,114 +5,75 @@ import (
 	"strings"
 	"testing"
 
+	"pgregory.net/rapid"
+
 	"github.com/elianiva/meiro/youtube"
 )
 
-func subscriptionWrite() (endpoint string, channels []any) {
-	write := written()
-	channels, _ = write.body["channelIds"].([]any)
-	return write.endpoint[strings.LastIndex(write.endpoint, "/subscription/"):], channels
+func TestSubscribeThenUnsubscribeReturnsToStart(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		resetFakes()
+		channel := rapid.SampledFrom([]string{fakeArtist, "UCguest"}).Draw(t, "channel")
+		name := map[string]string{fakeArtist: "Aurora Vale", "UCguest": "Guest Artist"}[channel]
+		a := r.signedIn()
+		a.router.Push("/artist/" + channel)
+		tt := newTester(r, a.view, 1000, 700)
+		check := func(verb, toast, button string, writes int32, subscribed bool) {
+			w := written()
+			channels, _ := w.body["channelIds"].([]any)
+			endpoint := w.endpoint[strings.LastIndex(w.endpoint, "/subscription/"):]
+			r.must(endpoint == "/subscription/"+verb && slices.Equal(channels, []any{channel}) && subscribeWrites.Load() == writes && fakeSaved(fakeArtist) == subscribed && tt.HasText(toast) && slices.Contains(tt.Texts(), button), "%s %s: wrote %s %v (%d), saved %v, texts %q", channel, verb, endpoint, channels, subscribeWrites.Load(), fakeSaved(fakeArtist), tt.Texts())
+		}
+		r.must(tt.Click("Subscribe") == nil, "%s: no Subscribe button: %q", channel, tt.Texts())
+		check("subscribe", "Subscribed to "+name, "Subscribed", 1, true)
+		libraryLoads.Store(0)
+		a.router.Push("/library")
+		tt.Frame()
+		r.must(libraryLoads.Load() == 1 && tt.HasText("Aurora Vale Trio"), "library read %d, shows %q", libraryLoads.Load(), tt.Texts())
+		a.router.Push("/artist/" + channel)
+		tt.Frame()
+		r.must(a.page.Peek().subscription == (youtube.Subscription{ChannelID: channel, Subscribed: true}), "%s read back %+v", channel, a.page.Peek().subscription)
+		r.must(tt.Click("Subscribed") == nil, "%s: no Subscribed button: %q", channel, tt.Texts())
+		check("unsubscribe", "Unsubscribed from "+name, "Subscribe", 2, false)
+	})
 }
 
-func TestSubscribingToAnArtistAndUnsubscribing(t *testing.T) {
-	resetFakes()
-	a := signedInApp(t)
-	a.router.Push("/artist/UCartist")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-
-	if !slices.Contains(tt.Texts(), "Subscribe") || slices.Contains(tt.Texts(), "Subscribed") {
-		t.Fatalf("an artist not followed should offer Subscribe: %q", tt.Texts())
-	}
-	if err := tt.Click("Subscribe"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if endpoint, channels := subscriptionWrite(); endpoint != "/subscription/subscribe" || !slices.Equal(channels, []any{"UCartist"}) || subscribeWrites.Load() != 1 {
-		t.Fatalf("subscribing wrote %s for %v (%d writes)", endpoint, channels, subscribeWrites.Load())
-	}
-	if !slices.Contains(tt.Texts(), "Subscribed") || !tt.HasText("Subscribed to Aurora Vale") {
-		t.Fatalf("the page did not show the artist followed: %q", tt.Texts())
-	}
-
-	libraryLoads.Store(0)
-	a.router.Push("/library")
-	tt.Frame()
-	if libraryLoads.Load() != 1 || !tt.HasText("Aurora Vale Trio") {
-		t.Fatalf("the library was read %d times, and shows: %q", libraryLoads.Load(), tt.Texts())
-	}
-
-	a.router.Push("/artist/UCartist")
-	tt.Frame()
-	if a.page.Peek().subscription != (youtube.Subscription{ChannelID: "UCartist", Subscribed: true}) || !slices.Contains(tt.Texts(), "Subscribed") {
-		t.Fatalf("the artist page did not read its state back: %+v %q", a.page.Peek().subscription, tt.Texts())
-	}
-	if err := tt.Click("Subscribed"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if endpoint, channels := subscriptionWrite(); endpoint != "/subscription/unsubscribe" || !slices.Equal(channels, []any{"UCartist"}) || subscribeWrites.Load() != 2 {
-		t.Fatalf("unsubscribing wrote %s for %v (%d writes)", endpoint, channels, subscribeWrites.Load())
-	}
-	if !slices.Contains(tt.Texts(), "Subscribe") || fakeSaved(fakeArtist) || !tt.HasText("Unsubscribed from Aurora Vale") {
-		t.Fatalf("the artist was not unfollowed: %q", tt.Texts())
-	}
-}
-
-func TestARejectedSubscriptionIsTakenBack(t *testing.T) {
-	resetFakes()
-	refuseWrites.Store(true)
-	t.Cleanup(resetFakes)
-	a := signedInApp(t)
-	a.router.Push("/artist/UCartist")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-
-	var held []func()
-	run := a.run
-	a.run = func(work func()) { held = append(held, work) }
-	if err := tt.Click("Subscribe"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !slices.Contains(tt.Texts(), "Subscribed") {
-		t.Fatalf("the button did not flip before YouTube answered: %q", tt.Texts())
-	}
-	if err := tt.Click("Subscribed"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(held) != 1 {
-		t.Fatalf("a press while the write was out wrote again: %d held", len(held))
-	}
-	a.run = run
-	for _, work := range held {
-		work()
-	}
-	tt.Frame()
-	if !slices.Contains(tt.Texts(), "Subscribe") || a.page.Peek().subscription.Subscribed {
-		t.Fatalf("the button stayed flipped after a rejection: %q", tt.Texts())
-	}
-	if !tt.HasText("Could not subscribe to Aurora Vale") {
-		t.Fatalf("the failure was not announced: %q", tt.Texts())
-	}
-	if fakeSaved(fakeArtist) {
-		t.Error("a refused write changed the subscriptions")
-	}
-}
-
-func TestSignedOutHasNoSubscribeButton(t *testing.T) {
-	resetFakes()
-	a := newTestApp(t)
-	a.router.Push("/artist/UCartist")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	if slices.Contains(tt.Texts(), "Subscribe") || slices.Contains(tt.Texts(), "Subscribed") || !tt.HasText("Artist Track") {
-		t.Fatalf("a signed-out artist page offers to subscribe, or did not load: %q", tt.Texts())
-	}
-	a.page.Peek().subscription = youtube.Subscription{ChannelID: "UCartist"}
-	a.toggleSubscription()
-	if subscribeWrites.Load() != 0 {
-		t.Fatalf("a signed-out subscribe wrote %d times", subscribeWrites.Load())
-	}
+func TestFailedSubscriptionsLeaveNoTrace(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		resetFakes()
+		defer resetFakes()
+		channel, initial, signedIn := rapid.SampledFrom([]string{fakeArtist, "UCguest"}).Draw(t, "channel"), rapid.Bool().Draw(t, "subscribed"), rapid.Bool().Draw(t, "signedIn")
+		fakeLibrary.Store(fakeArtist, initial)
+		name := map[string]string{fakeArtist: "Aurora Vale", "UCguest": "Guest Artist"}[channel]
+		a := r.signedIn()
+		if !signedIn {
+			a.account.session.Set(nil)
+		}
+		a.router.Push("/artist/" + channel)
+		tt := newTester(r, a.view, 1000, 700)
+		if !signedIn {
+			r.must(!slices.Contains(tt.Texts(), "Subscribe") && !slices.Contains(tt.Texts(), "Subscribed") && tt.HasText("Artist Track"), "%s signed-out offers to subscribe: %q", channel, tt.Texts())
+			subscribed := rapid.Bool().Draw(t, "subscription")
+			a.page.Peek().subscription = youtube.Subscription{ChannelID: channel, Subscribed: subscribed}
+			a.toggleSubscription()
+			r.must(subscribeWrites.Load() == 0 && a.page.Peek().subscription.Subscribed == subscribed, "%s signed-out toggled: writes %d", channel, subscribeWrites.Load())
+			return
+		}
+		refuseWrites.Store(true)
+		shown, other, prep := "Subscribe", "Subscribed", "Could not subscribe to "
+		if initial {
+			shown, other, prep = "Subscribed", "Subscribe", "Could not unsubscribe from "
+		}
+		var held []func()
+		run := a.run
+		a.run = func(work func()) { held = append(held, work) }
+		r.must(tt.Click(shown) == nil && tt.Click(other) == nil, "%s could not click the subscribe button: %q", channel, tt.Texts())
+		r.must(len(held) == 1, "%s: pending press queued %d writes", channel, len(held))
+		a.run = run
+		for _, work := range held {
+			work()
+		}
+		tt.Frame()
+		r.must(subscribeWrites.Load() == 1 && a.page.Peek().subscription.Subscribed == initial && !slices.Contains(tt.Texts(), other) && tt.HasText(prep+name) && fakeSaved(fakeArtist) == initial, "%s rejected: writes %d, page %+v, saved %v, texts %q", channel, subscribeWrites.Load(), a.page.Peek().subscription, fakeSaved(fakeArtist), tt.Texts())
+	})
 }

@@ -5,39 +5,32 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
 )
 
-func handleWidth(it *image.RGBA) int {
-	bounds := it.Bounds()
-	background := it.At(bounds.Min.X, bounds.Min.Y)
-	y := bounds.Min.Y + bounds.Dy()/2 - 8
-	n := 0
-	for x := bounds.Min.X + 2; x < bounds.Max.X-2; x++ {
-		if it.At(x, y) != background {
-			n++
-		}
-	}
-	return n
-}
-
 func TestTheSliderHandleKeepsItsWidthAsItMoves(t *testing.T) {
-	value := ui.NewSignal(40.0)
-	tt := ui.NewTester(func() {
-		Provide(New(Config{}, false))
-		Slider(value, 0, 200, SliderSpec{Label: "seek", Key: "seek"})
-	}, 400, 80)
-	tt.SetScale(1.2)
-	tt.Frame()
-	want := handleWidth(tt.Image())
-	if want == 0 {
-		t.Fatal("the slider painted no handle")
-	}
-	for step := range 40 {
-		value.Set(40 + float64(step)*0.07)
-		tt.Frame()
-		if got := handleWidth(tt.Image()); got != want {
-			t.Fatalf("at %v the handle is %d pixels wide, want %d, as it was at the start", value.Peek(), got, want)
+	rapid.Check(t, func(t *rapid.T) {
+		handleWidth := func(img *image.RGBA) int {
+			bg, y, n := img.RGBAAt(0, 0), img.Rect.Dy()/2-8, 0
+			for x := 2; x < img.Rect.Dx()-2; x++ {
+				if img.RGBAAt(x, y) != bg {
+					n++
+				}
+			}
+			return n
 		}
-	}
-	noUntracked(t, tt)
+		pos, scale := rapid.SliceOfN(rapid.Float64Range(0, 200), 1, 8).Draw(t, "positions"), rapid.Float32Range(0.75, 2).Draw(t, "scale")
+		value := ui.NewSignal(pos[0])
+		tt := ui.NewTester(func() { Provide(New(Config{}, false)); Slider(value, 0, 200, SliderSpec{Label: "seek", Key: "seek"}) }, 400, 80)
+		tt.SetScale(scale)
+		want := handleWidth(tt.Image())
+		for _, p := range pos {
+			value.Set(p)
+			tt.Frame()
+			if got := handleWidth(tt.Image()); want == 0 || got != want {
+				t.Fatalf("at %v the handle is %d pixels wide, want %d", p, got, want)
+			}
+		}
+		noUntracked(t, tt)
+	})
 }

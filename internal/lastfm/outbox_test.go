@@ -3,55 +3,38 @@ package lastfm
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-func play(title string, started time.Time) Scrobble {
-	return Scrobble{Track: Track{Artist: "A", Title: title, Album: "Al", Duration: 200 * time.Second}, Started: started, Chosen: title == "keep"}
-}
-
-func TestOutboxDropsPlaysLastFmWouldIgnore(t *testing.T) {
+func TestOutboxKeepsNewestPlaysWithinTheCapAndWindow(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	o := &Outbox{}
-	o.Add(play("old", now.Add(-14*24*time.Hour)))
-	o.Add(play("new", now.Add(-time.Hour)))
-	batch := o.Batch(now)
-	if len(batch) != 1 || batch[0].Title != "new" || o.Len() != 1 {
-		t.Errorf("batch = %+v, len %d", batch, o.Len())
-	}
-}
-
-func TestOutboxBatchesAtLastFmsLimitAndCapsItself(t *testing.T) {
-	now := time.Unix(1_700_000_000, 0)
-	o := &Outbox{}
-	for i := range MaxPending + 5 {
-		o.Add(play("t", now.Add(time.Duration(i-MaxPending-10)*time.Second)))
-	}
-	if o.Len() != MaxPending {
-		t.Fatalf("Len = %d, want the cap %d", o.Len(), MaxPending)
-	}
-	batch := o.Batch(now)
-	if len(batch) != MaxBatch {
-		t.Fatalf("batch = %d, want %d", len(batch), MaxBatch)
-	}
-	if want := now.Add(time.Duration(5-MaxPending-10) * time.Second); !batch[0].Started.Equal(want) {
-		t.Errorf("oldest kept = %v, want %v: the oldest plays go first", batch[0].Started, want)
-	}
+	rapid.Check(t, func(t *rapid.T) {
+		o, model := &Outbox{}, []Scrobble(nil)
+		for range rapid.SampledFrom([]int{0, 2, MaxPending - 1, MaxPending, MaxPending + 3}).Draw(t, "plays") {
+			s := Scrobble{Track: Track{Artist: "A", Title: "t"}, Started: now.Add(-time.Duration(rapid.IntRange(-3600, 15*24*3600).Draw(t, "age")) * time.Second)}
+			o.Add(s)
+			model = append(model, s)
+			model = model[max(0, len(model)-MaxPending):]
+		}
+		if kept, batch := slices.DeleteFunc(model, func(s Scrobble) bool { return s.Started.Unix() < now.Add(-MaxAge).Unix() }), o.Batch(now); o.Len() != len(kept) || !slices.EqualFunc(batch, kept[:min(len(kept), MaxBatch)], func(a, b Scrobble) bool { return a.Started.Equal(b.Started) }) {
+			t.Fatalf("batch = %d, len = %d; kept = %d", len(batch), o.Len(), len(kept))
+		}
+	})
 }
 
 func TestOutboxToleratesBadFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pending.json")
-	if err := os.WriteFile(path, []byte("{nope"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	o := OpenOutbox(path)
-	if o.Len() != 0 {
-		t.Error("an unreadable file is an empty outbox")
-	}
-	o.Add(play("x", time.Now()))
-	o.Wait()
-	if OpenOutbox(path).Len() != 1 {
-		t.Error("the outbox did not replace the bad file")
-	}
+	rapid.Check(t, func(t *rapid.T) {
+		_ = os.WriteFile(path, []byte("{nope"+rapid.String().Draw(t, "garbage")), 0o600)
+		o := OpenOutbox(path)
+		o.Add(Scrobble{Track: Track{Artist: "A", Title: "x"}, Started: time.Unix(1_700_000_000, 0)})
+		o.Wait()
+		if o.Len() != 1 || OpenOutbox(path).Len() != 1 || OpenOutbox(path).Batch(time.Unix(1_700_000_100, 0))[0].Title != "x" {
+			t.Fatalf("bad file left %d plays in the outbox", o.Len())
+		}
+	})
 }

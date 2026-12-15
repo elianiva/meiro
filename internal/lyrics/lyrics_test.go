@@ -1,37 +1,30 @@
 package lyrics
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-func TestIndexAt(t *testing.T) {
-	lines := []Line{{At: 5 * time.Second, Text: "a"}, {At: 10 * time.Second, Text: "b"}}
-	for _, c := range []struct {
-		at   time.Duration
-		want int
-	}{{0, -1}, {4999 * time.Millisecond, -1}, {5 * time.Second, 0}, {9999 * time.Millisecond, 0}, {10 * time.Second, 1}, {time.Hour, 1}} {
-		if got := IndexAt(lines, c.at); got != c.want {
-			t.Errorf("IndexAt(%v) = %d, want %d", c.at, got, c.want)
+func TestIndexAndTextMatchALinearScan(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		texts := rapid.SliceOfN(rapid.String(), 0, 6).Draw(t, "texts")
+		times := rapid.SliceOfN(rapid.Int64Range(0, 1000), len(texts), len(texts)).Draw(t, "times")
+		slices.Sort(times)
+		lines, words := make([]Line, len(times)), make([]Word, len(times))
+		for i, at := range times {
+			lines[i], words[i] = Line{At: time.Duration(at), Text: texts[i]}, Word{At: time.Duration(at)}
 		}
-	}
-}
-
-func TestIndexWordAt(t *testing.T) {
-	words := []Word{{At: time.Second, Text: "one "}, {At: 2 * time.Second, Text: "two "}, {At: 2500 * time.Millisecond, Text: "three"}}
-	for _, c := range []struct {
-		at   time.Duration
-		want int
-	}{{0, -1}, {999 * time.Millisecond, -1}, {time.Second, 0}, {1999 * time.Millisecond, 0}, {2 * time.Second, 1}, {2500 * time.Millisecond, 2}, {time.Minute, 2}} {
-		if got := IndexWordAt(words, c.at); got != c.want {
-			t.Errorf("IndexWordAt(%v) = %d, want %d", c.at, got, c.want)
+		pos := time.Duration(rapid.Int64Range(-1, 1001).Draw(t, "position"))
+		want := len(times) - 1
+		if first := slices.IndexFunc(times, func(at int64) bool { return at > int64(pos) }); first >= 0 {
+			want = first - 1
 		}
-	}
-}
-
-func TestTextJoinsLines(t *testing.T) {
-	got := Text([]Line{{Text: " one "}, {Text: ""}, {Text: "two"}})
-	if want := "one \n\ntwo"; got != want {
-		t.Fatalf("Text() = %q, want %q", got, want)
-	}
+		if li, wi, text := IndexAt(lines, pos), IndexWordAt(words, pos), Text(lines); li != want || wi != want || text != strings.TrimSpace(strings.Join(texts, "\n")) {
+			t.Fatalf("IndexAt = %d, IndexWordAt = %d, want %d; Text = %q, want %q", li, wi, want, text, strings.TrimSpace(strings.Join(texts, "\n")))
+		}
+	})
 }

@@ -15,5 +15,5 @@ go_test(
     name = "playstate_test",
     srcs = ["playstate_test.go"],
     embed = [":playstate"],
-    deps = ["//youtube"],
+    deps = ["//youtube", "@net_pgregory_rapid//:rapid"],
 )

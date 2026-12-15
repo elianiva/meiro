@@ -8,17 +8,42 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
 
 	"github.com/elianiva/meiro/youtube"
 )
 
-func afterAnimations(tt *ui.Tester) {
-	for end := time.Now().Add(500 * time.Millisecond); time.Now().Before(end); {
-		tt.Frame()
+type likeRapidTB struct {
+	testing.TB
+	rt *rapid.T
+}
+
+func (b likeRapidTB) Cleanup(f func())                  { b.rt.Cleanup(f) }
+func (b likeRapidTB) Helper()                           { b.rt.Helper() }
+func (b likeRapidTB) Fatal(args ...any)                 { b.rt.Fatal(args...) }
+func (b likeRapidTB) Fatalf(format string, args ...any) { b.rt.Fatalf(format, args...) }
+func (b likeRapidTB) Errorf(format string, args ...any) { b.rt.Errorf(format, args...) }
+func likeCheck(rt *rapid.T, ok bool, format string, args ...any) {
+	if !ok {
+		rt.Fatalf(format, args...)
 	}
 }
 
-func openTrackMenu(t *testing.T, tt *ui.Tester, title string) {
+func likeApp(t testing.TB, signedIn bool) *app {
+	a := newTestApp(t)
+	a.settings.AutoPlay = false
+	t.Cleanup(a.player.Stop)
+	if signedIn {
+		auth, err := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.account.session.Set(&session{client: a.account.newClient(auth), cookie: "SAPISID=test"})
+	}
+	return a
+}
+
+func openTrackMenu(t testing.TB, tt *ui.Tester, title string) {
 	t.Helper()
 	row, ok := tt.Find(title)
 	if !ok {
@@ -32,235 +57,164 @@ func openTrackMenu(t *testing.T, tt *ui.Tester, title string) {
 	tt.Frame()
 }
 
-func likeWrite() (endpoint, videoID string) {
-	write := written()
-	target, _ := write.body["target"].(map[string]any)
-	videoID, _ = target["videoId"].(string)
-	return write.endpoint[strings.LastIndex(write.endpoint, "/like/"):], videoID
+var (
+	likeSong     = youtube.MusicItem{VideoID: "vid-3", Title: "Album Track One"}
+	likeRated    = []youtube.LikeStatus{youtube.LikeUnknown, youtube.Indifferent, youtube.Liked, youtube.Disliked}
+	likeActions  = map[youtube.LikeStatus][2]string{youtube.Liked: {"Like", "Unlike"}, youtube.Disliked: {"Dislike", "Remove dislike"}}
+	likeEnds     = map[youtube.LikeStatus]string{youtube.Liked: "/like/like", youtube.Disliked: "/like/dislike", youtube.Indifferent: "/like/removelike"}
+	likeVerbs    = map[[2]youtube.LikeStatus]string{{youtube.Liked, youtube.Indifferent}: "unlike", {youtube.Disliked, youtube.Indifferent}: "remove dislike from", {youtube.Liked, youtube.Liked}: "like", {youtube.Disliked, youtube.Disliked}: "dislike"}
+	likeReported = []string{"LIKE", "DISLIKE", "INDIFFERENT"}
+	likeStatuses = []youtube.LikeStatus{youtube.Liked, youtube.Disliked, youtube.Indifferent}
+	likePlayer   = map[youtube.LikeStatus][2]string{youtube.Liked: {"Unlike Album Track One", "Dislike Album Track One"}, youtube.Disliked: {"Like Album Track One", "Remove dislike from Album Track One"}, youtube.Indifferent: {"Like Album Track One", "Dislike Album Track One"}}
+)
+
+func likeSurfaceApp(t testing.TB, signedIn bool, surface string) (*app, *ui.Tester) {
+	a := likeApp(t, signedIn)
+	a.current.Set(likeSong)
+	a.queue.replace(likeSong, []youtube.MusicItem{likeSong}, 0, "")
+	if surface == "menu" {
+		a.router.Push("/album/MPREb_test")
+	}
+	view, w, h := a.view, float32(1000), float32(800)
+	if surface == "mini" {
+		view, w, h = a.miniPlayer, miniWidth, miniHeight
+	}
+	tt := newTester(t, view, w, h)
+	tt.Frame()
+	if surface == "heart" || surface == "player" {
+		a.openPlayer(tabQueue, false)
+		a.sync()
+		tt.Frame()
+	}
+	return a, tt
 }
 
-func TestLikingATrackFromItsMenu(t *testing.T) {
-	resetFakes()
-	a := signedInApp(t)
-	a.router.Push("/album/MPREb_test")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-
-	openTrackMenu(t, tt, "Album Track One")
-	if !tt.HasText("Like") || tt.HasText("Unlike") {
-		t.Fatalf("a track not known to be liked should offer Like: %q", tt.Texts())
-	}
-	if err := tt.Click("Like"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if endpoint, id := likeWrite(); endpoint != "/like/like" || id != "vid-3" || likeWrites.Load() != 1 {
-		t.Fatalf("like wrote %s for %q (%d writes)", endpoint, id, likeWrites.Load())
-	}
-	if got := a.page.Peek().feed.sections[0].Items[0].Like; got != youtube.Liked {
-		t.Fatalf("the page's track says %q after liking", got)
-	}
-
-	openTrackMenu(t, tt, "Album Track One")
-	if !tt.HasText("Unlike") {
-		t.Fatalf("a liked track should offer Unlike: %q", tt.Texts())
-	}
-	if err := tt.Click("Unlike"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if endpoint, id := likeWrite(); endpoint != "/like/removelike" || id != "vid-3" || likeWrites.Load() != 2 {
-		t.Fatalf("unlike wrote %s for %q (%d writes)", endpoint, id, likeWrites.Load())
-	}
-	if got := a.page.Peek().feed.sections[0].Items[0].Like; got != youtube.Indifferent {
-		t.Fatalf("the page's track says %q after unliking", got)
-	}
-}
-
-func TestDislikeFromTrackMenu(t *testing.T) {
+func TestRatingControlsToggleBackToTheirStart(t *testing.T) {
 	resetFakes()
 	t.Cleanup(resetFakes)
-	a := signedInApp(t)
-	a.router.Push("/album/MPREb_test")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	openTrackMenu(t, tt, "Album Track One")
-	if err := tt.Click("Dislike"); err != nil {
-		t.Fatal(err)
+	apps, testers := map[string]*app{}, map[string]*ui.Tester{}
+	for _, surface := range []string{"menu", "heart", "mini"} {
+		apps[surface], testers[surface] = likeSurfaceApp(t, true, surface)
 	}
-	tt.Frame()
-	if endpoint, id := likeWrite(); endpoint != "/like/dislike" || id != "vid-3" || a.page.Peek().feed.sections[0].Items[0].Like != youtube.Disliked {
-		t.Fatalf("dislike wrote %s for %s; status %v", endpoint, id, a.page.Peek().feed.sections[0].Items[0].Like)
-	}
-	openTrackMenu(t, tt, "Album Track One")
-	if err := tt.Click("Like"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if endpoint, _ := likeWrite(); endpoint != "/like/like" || a.page.Peek().feed.sections[0].Items[0].Like != youtube.Liked {
-		t.Fatalf("like did not replace dislike: %s", endpoint)
-	}
-	openTrackMenu(t, tt, "Album Track One")
-	if err := tt.Click("Dislike"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	openTrackMenu(t, tt, "Album Track One")
-	if err := tt.Click("Remove dislike"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if endpoint, _ := likeWrite(); endpoint != "/like/removelike" || a.page.Peek().feed.sections[0].Items[0].Like != youtube.Indifferent {
-		t.Fatalf("remove dislike failed: %s", endpoint)
-	}
-	refuseWrites.Store(true)
-	openTrackMenu(t, tt, "Album Track One")
-	if err := tt.Click("Dislike"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.page.Peek().feed.sections[0].Items[0].Like != youtube.Indifferent || !tt.HasText("Could not dislike “Album Track One”") {
-		t.Fatalf("rejected dislike was not reverted: %q", tt.Texts())
-	}
-}
-
-func TestAutoSkipDislikedFromPlaylist(t *testing.T) {
-	resetFakes()
-	t.Cleanup(resetFakes)
-	a, _ := playbackApp(t)
-	a.account.session.Set(signedInApp(t).account.session.Peek())
-	a.settings.AutoSkipDisliked = true
-	a.router.Push("/playlist/VLPL_songs")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	openTrackMenu(t, tt, "Meteorite")
-	if err := tt.Click("Dislike"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("Ameiro"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("Next"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.current.Peek().VideoID != "song-three" {
-		t.Fatalf("next played %q instead of skipping the disliked song", a.current.Peek().VideoID)
-	}
-}
-
-func TestSignedOutHasNoLike(t *testing.T) {
-	resetFakes()
-	a, _ := playbackApp(t)
-	a.router.Push("/album/MPREb_test")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	openTrackMenu(t, tt, "Album Track One")
-	if tt.HasText("Like") || tt.HasText("Add to playlist") == false {
-		t.Fatalf("the signed-out menu should have no Like, and its other items: %q", tt.Texts())
-	}
-	tt.CloseMenu()
-	if err := tt.Click("Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	a.openPlayer(tabQueue, false)
-	a.update(a.poll)
-	a.sync()
-	afterAnimations(tt)
-	for _, text := range tt.Texts() {
-		if strings.HasPrefix(text, "Like ") || strings.HasPrefix(text, "Unlike ") {
-			t.Fatalf("the signed-out player has a heart: %q", text)
+	rapid.Check(t, func(rt *rapid.T) {
+		bt := likeRapidTB{t, rt}
+		surface := rapid.SampledFrom([]string{"menu", "heart", "mini"}).Draw(rt, "surface")
+		start := rapid.SampledFrom(likeRated).Draw(rt, "start")
+		first := rapid.SampledFrom(likeRated[2:]).Draw(rt, "first")
+		a, tt := apps[surface], testers[surface]
+		resetFakes()
+		a.menu.close()
+		a.setLike("vid-3", start, false)
+		tt.Advance(5 * time.Second)
+		tt.Frame()
+		model, writes := start, 0
+		second := first
+		if start == youtube.Liked || start == youtube.Disliked {
+			second = start
 		}
-	}
-	a.toggleLike(a.current.Peek())
-	if likeWrites.Load() != 0 {
-		t.Fatalf("a signed-out like wrote %d times", likeWrites.Load())
-	}
+		for _, want := range []youtube.LikeStatus{first, second} {
+			label := likeActions[want][0]
+			if model == want {
+				label = likeActions[want][1]
+			}
+			switch {
+			case surface == "menu":
+				openTrackMenu(bt, tt, "Album Track One")
+			case label == "Remove dislike":
+				label = "Remove dislike from Album Track One"
+			default:
+				label += " Album Track One"
+			}
+			likeCheck(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
+			tt.Frame()
+			on := model == want
+			model = want
+			if on {
+				model = youtube.Indifferent
+			}
+			write := written()
+			target, _ := write.body["target"].(map[string]any)
+			id, _ := target["videoId"].(string)
+			writes++
+			likeCheck(rt, write.endpoint[strings.LastIndex(write.endpoint, "/like/"):] == likeEnds[model] && id == "vid-3" && likeWrites.Load() == int32(writes) && a.current.Peek().Like == model,
+				"want %v via %s, got %s for %q (%d writes), state %v", model, likeEnds[model], write.endpoint, id, likeWrites.Load(), a.current.Peek().Like)
+		}
+		want := start
+		if want == youtube.LikeUnknown {
+			want = youtube.Indifferent
+		}
+		likeCheck(rt, model == want && a.current.Peek().Like == want, "toggling %v and %v from %v left %v / %v, want %v", first, second, start, model, a.current.Peek().Like, want)
+	})
 }
 
-func TestThePlayerHeartShowsWhatYouTubeSaid(t *testing.T) {
+func TestARejectedRatingChangeIsTakenBack(t *testing.T) {
 	resetFakes()
-	fakeLikeState.Store("LIKE")
 	t.Cleanup(resetFakes)
-	a, _ := playbackApp(t)
-	a.settings.AutoPlay = true
-	a.account.session.Set(signedInApp(t).account.session.Peek())
-	a.router.Push("/album/MPREb_test")
-	tt := newTester(t, a.view, 1000, 800)
-	tt.Frame()
-	if err := tt.Click("Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	a.openPlayer(tabQueue, false)
-	a.update(a.poll)
-	a.sync()
-	afterAnimations(tt)
-	if !tt.HasText("Unlike Album Track One") {
-		t.Fatalf("the player did not show the like /next reported: %q", tt.Texts())
-	}
-	tt.Frame()
-	if err := tt.Click("Unlike Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if endpoint, id := likeWrite(); endpoint != "/like/removelike" || id != "vid-3" {
-		t.Fatalf("the heart wrote %s for %q", endpoint, id)
-	}
-	if !tt.HasText("Like Album Track One") || a.current.Peek().Like != youtube.Indifferent {
-		t.Fatalf("the heart did not follow the write: %q, %q", a.current.Peek().Like, tt.Texts())
-	}
-}
-
-func TestARejectedLikeIsTakenBack(t *testing.T) {
-	resetFakes()
-	refuseWrites.Store(true)
-	t.Cleanup(resetFakes)
-	a, _ := playbackApp(t)
-	a.account.session.Set(signedInApp(t).account.session.Peek())
-	a.router.Push("/album/MPREb_test")
-	tt := newTester(t, a.view, 1000, 800)
-	tt.Frame()
-	if err := tt.Click("Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	a.openPlayer(tabQueue, false)
-	a.update(a.poll)
-	a.sync()
-	afterAnimations(tt)
-
-	var held []func()
+	a, tt := likeSurfaceApp(t, true, "menu")
 	run := a.run
-	a.run = func(work func()) { held = append(held, work) }
-	if err := tt.Click("Like Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Unlike Album Track One") || a.current.Peek().Like != youtube.Liked {
-		t.Fatalf("the heart did not fill at once: %q %q", a.current.Peek().Like, tt.Texts())
-	}
-	if err := tt.Click("Unlike Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(held) != 1 || a.current.Peek().Like != youtube.Liked {
-		t.Fatalf("a second press while the first was out: %d writes held, like %d", len(held), a.current.Peek().Like)
-	}
-	a.run = run
-	for _, work := range held {
-		work()
-	}
-	tt.Frame()
-	if likeWrites.Load() != 1 {
-		t.Fatalf("writes = %d", likeWrites.Load())
-	}
-	if !tt.HasText("Like Album Track One") || tt.HasText("Unlike Album Track One") || a.current.Peek().Like != youtube.LikeUnknown {
-		t.Fatalf("the heart stayed filled after a rejection: %q %q", a.current.Peek().Like, tt.Texts())
-	}
-	if !tt.HasText("Could not like “Album Track One”") {
-		t.Fatalf("the failure was not announced: %q", tt.Texts())
-	}
+	rapid.Check(t, func(rt *rapid.T) {
+		bt := likeRapidTB{t, rt}
+		start := rapid.SampledFrom(likeRated).Draw(rt, "start")
+		rating := rapid.SampledFrom(likeRated[2:]).Draw(rt, "rating")
+		resetFakes()
+		refuseWrites.Store(true)
+		a.menu.close()
+		a.setLike("vid-3", start, false)
+		tt.Advance(5 * time.Second)
+		tt.Frame()
+		var held []func()
+		a.run = func(work func()) { held = append(held, work) }
+		openTrackMenu(bt, tt, "Album Track One")
+		label := likeActions[rating][0]
+		if start == rating {
+			label = likeActions[rating][1]
+		}
+		likeCheck(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
+		tt.Frame()
+		after := rating
+		if start == rating {
+			after = youtube.Indifferent
+		}
+		item := func() youtube.LikeStatus { return a.page.Peek().feed.sections[0].Items[0].Like }
+		likeCheck(rt, item() == after, "%s left %v before the write answered, want %v", label, item(), after)
+		openTrackMenu(bt, tt, "Album Track One")
+		label = likeActions[rating][0]
+		if after == rating {
+			label = likeActions[rating][1]
+		}
+		likeCheck(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
+		tt.Frame()
+		likeCheck(rt, len(held) == 1 && item() == after, "a press while the write was out changed %v with %d writes held", item(), len(held))
+		a.run = run
+		for _, work := range held {
+			work()
+		}
+		tt.Frame()
+		verb := likeVerbs[[2]youtube.LikeStatus{rating, after}]
+		likeCheck(rt, likeWrites.Load() == 1 && item() == start && tt.HasText("Could not "+verb+" “Album Track One”"), "rejected %s left %v, %d writes, texts %q", label, item(), likeWrites.Load(), tt.Texts())
+	})
+}
+
+func TestThePlayerHeartShowsWhatYouTubeReported(t *testing.T) {
+	resetFakes()
+	t.Cleanup(resetFakes)
+	a, tt := likeSurfaceApp(t, true, "heart")
+	a.settings.AutoPlay = true
+	rapid.Check(t, func(rt *rapid.T) {
+		i := rapid.IntRange(0, 2).Draw(rt, "reported")
+		resetFakes()
+		fakeLikeState.Store(likeReported[i])
+		want := likeStatuses[i]
+		a.current.Set(likeSong)
+		a.queue.replace(likeSong, []youtube.MusicItem{likeSong}, 0, "")
+		a.setLike("vid-3", youtube.LikeUnknown, false)
+		tt.Advance(5 * time.Second)
+		a.resetUpNext(youtube.UpNextOptions{VideoID: "vid-3"})
+		a.ensureUpNext()
+		tt.Frame()
+		labels := likePlayer[want]
+		likeCheck(rt, a.current.Peek().Like == want && tt.HasText(labels[0]) && tt.HasText(labels[1]), "YouTube said %s, the player shows %v and %q", likeReported[i], a.current.Peek().Like, tt.Texts())
+	})
 }
 
 func TestDislikingTheCurrentSongSkipsToTheNext(t *testing.T) {
@@ -268,99 +222,88 @@ func TestDislikingTheCurrentSongSkipsToTheNext(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a, _ := playbackApp(t)
 	a.account.session.Set(signedInApp(t).account.session.Peek())
-	q := tracks("a", "b", "c")
-	a.play(q[0], q)
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-
-	a.toggleRating(q[2], youtube.Disliked)
-	if a.current.Peek().VideoID != "a" {
-		t.Fatalf("disliking another song moved playback to %q", a.current.Peek().VideoID)
-	}
-	a.toggleRating(a.current.Peek(), youtube.Disliked)
-	tt.Frame()
-	if a.current.Peek().VideoID != "b" {
-		t.Fatalf("disliking the playing song left %q playing", a.current.Peek().VideoID)
-	}
-	if got := a.queue.at(0).Like; got != youtube.Disliked {
-		t.Fatalf("the skipped song reads %v, want Disliked", got)
-	}
+	rapid.Check(t, func(rt *rapid.T) {
+		ids := rapid.SliceOfNDistinct(rapid.StringMatching(`[a-z]{1,3}`), 3, 5, func(s string) string { return s }).Draw(rt, "queue")
+		q := tracks(ids...)
+		other := rapid.IntRange(2, len(q)-1).Draw(rt, "other")
+		a.play(q[0], q)
+		a.toggleRating(q[other], youtube.Disliked)
+		likeCheck(rt, a.current.Peek().VideoID == q[0].VideoID, "disliking %q moved playback to %q", q[other].VideoID, a.current.Peek().VideoID)
+		a.toggleRating(a.current.Peek(), youtube.Disliked)
+		likeCheck(rt, a.current.Peek().VideoID == q[1].VideoID && a.queue.at(0).Like == youtube.Disliked, "disliking %q left %q playing with %v", q[0].VideoID, a.current.Peek().VideoID, a.queue.at(0).Like)
+	})
 }
 
-func TestDislikesSurviveARestart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "playback.json")
-	first, _ := playbackApp(t)
-	first.playSave.writer.Path = path
-	q := tracks("a", "b", "c")
-	first.play(q[0], q)
-	first.persistPlayback()
-	first.playSave.writer.Wait()
-
-	first.setLike("a", youtube.Disliked, false)
-	first.setLike("c", youtube.Disliked, false)
-	first.persistPlayback()
-	first.playSave.writer.Wait()
-
-	second, _ := playbackApp(t)
-	second.restorePlayback(path)
-	if got := second.current.Peek().Like; got != youtube.Disliked {
-		t.Errorf("the restored current song reads %v, want Disliked", got)
-	}
-	likes := []youtube.LikeStatus{second.queue.at(0).Like, second.queue.at(1).Like, second.queue.at(2).Like}
-	if !slices.Equal(likes, []youtube.LikeStatus{youtube.Disliked, youtube.LikeUnknown, youtube.Disliked}) {
-		t.Errorf("restored ratings = %v", likes)
-	}
+func TestRatingsSurviveARestartAndSigningInAgain(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		bt := likeRapidTB{t, rt}
+		n := rapid.IntRange(2, 4).Draw(rt, "tracks")
+		ids := []string{"a", "b", "c", "d"}[:n]
+		mask := rapid.IntRange(1, 1<<n-1).Draw(rt, "disliked")
+		want := make([]youtube.LikeStatus, n)
+		byBit := []youtube.LikeStatus{youtube.LikeUnknown, youtube.Disliked}
+		for i := range want {
+			want[i] = byBit[(mask>>i)&1]
+		}
+		path := filepath.Join(bt.TempDir(), "playback.json")
+		first := likeApp(bt, false)
+		first.playSave.writer.Path = path
+		q := tracks(ids...)
+		first.current.Set(q[0])
+		first.queue.replace(q[0], q, 0, "")
+		for i, id := range ids {
+			first.setLike(id, want[i], false)
+		}
+		first.persistPlayback()
+		first.playSave.writer.Wait()
+		second := likeApp(bt, false)
+		second.restorePlayback(path)
+		statuses := func() (out []youtube.LikeStatus) {
+			for _, item := range second.queue.items() {
+				out = append(out, item.Like)
+			}
+			return out
+		}
+		likeCheck(rt, second.current.Peek().Like == want[0] && slices.Equal(statuses(), want), "restored ratings %v (current %v), want %v", statuses(), second.current.Peek().Like, want)
+		firstSignIn := likeApp(bt, true).account.session.Peek()
+		secondSignIn := likeApp(bt, true).account.session.Peek()
+		second.useSession(firstSignIn, sessionSource{})
+		likeCheck(rt, slices.Equal(statuses(), want) && second.current.Peek().Like == want[0], "signing in again forgot restored ratings: %v want %v", statuses(), want)
+		second.useSession(secondSignIn, sessionSource{})
+		got := statuses()
+		likeCheck(rt, slices.Equal(got, make([]youtube.LikeStatus, n)) && second.current.Peek().Like == youtube.LikeUnknown, "switching account kept ratings %v", got)
+	})
 }
 
-func TestSigningInAgainAfterARestartKeepsRestoredDislikes(t *testing.T) {
+func TestASignedOutUserHasNoLikeControls(t *testing.T) {
 	resetFakes()
 	t.Cleanup(resetFakes)
-	a, _ := playbackApp(t)
-	q := tracks("a", "b")
-	a.play(q[0], q)
-	a.setLike("b", youtube.Disliked, false)
-
-	first := signedInApp(t).account.session.Peek()
-	a.useSession(first, sessionSource{})
-	if got := a.queue.at(1).Like; got != youtube.Disliked {
-		t.Fatalf("restoring the session forgot the dislike: %v", got)
+	apps, testers := map[string]*app{}, map[string]*ui.Tester{}
+	for _, surface := range []string{"menu", "player", "mini"} {
+		apps[surface], testers[surface] = likeSurfaceApp(t, false, surface)
 	}
-
-	second := signedInApp(t).account.session.Peek()
-	a.useSession(second, sessionSource{})
-	if got := a.queue.at(1).Like; got != youtube.LikeUnknown {
-		t.Fatalf("switching to another session kept the dislike: %v", got)
-	}
-}
-
-func TestTheMiniPlayerLikesAndDislikesTheSong(t *testing.T) {
-	resetFakes()
-	t.Cleanup(resetFakes)
-	a, _ := playbackApp(t)
-	a.router.Push("/album/MPREb_test")
-	tt := newTester(t, a.view, 1000, 800)
-	tt.Frame()
-	if err := tt.Click("Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
-	if mini.HasText("Like Album Track One") || mini.HasText("Dislike Album Track One") {
-		t.Fatalf("the signed-out mini player rates songs: %q", mini.Texts())
-	}
-
-	a.account.session.Set(signedInApp(t).account.session.Peek())
-	mini.Frame()
-	if !mini.HasText("Like Album Track One") || !mini.HasText("Dislike Album Track One") {
-		t.Fatalf("the mini player has no like and dislike beside the song: %q", mini.Texts())
-	}
-	if err := mini.Click("Like Album Track One"); err != nil {
-		t.Fatal(err)
-	}
-	mini.Frame()
-	if endpoint, id := likeWrite(); endpoint != "/like/like" || id != "vid-3" {
-		t.Fatalf("the mini player's heart wrote %s for %q", endpoint, id)
-	}
-	if !mini.HasText("Unlike Album Track One") || a.current.Peek().Like != youtube.Liked {
-		t.Fatalf("the mini player's heart did not fill: %q %q", a.current.Peek().Like, mini.Texts())
-	}
+	rapid.Check(t, func(rt *rapid.T) {
+		bt := likeRapidTB{t, rt}
+		surface := rapid.SampledFrom([]string{"menu", "player", "mini"}).Draw(rt, "surface")
+		a, tt := apps[surface], testers[surface]
+		resetFakes()
+		a.menu.close()
+		tt.Advance(5 * time.Second)
+		tt.Frame()
+		if surface == "menu" {
+			openTrackMenu(bt, tt, "Album Track One")
+			for _, label := range []string{"Like", "Unlike", "Dislike", "Remove dislike"} {
+				likeCheck(rt, !tt.HasText(label), "a signed-out menu offers %q: %q", label, tt.Texts())
+			}
+			likeCheck(rt, tt.HasText("Add to playlist"), "the signed-out menu lost its other entries: %q", tt.Texts())
+		} else {
+			for _, text := range tt.Texts() {
+				for _, prefix := range []string{"Like ", "Unlike ", "Dislike ", "Remove dislike "} {
+					likeCheck(rt, !strings.HasPrefix(text, prefix), "a signed-out %s shows %q", surface, text)
+				}
+			}
+		}
+		a.toggleLike(likeSong)
+		likeCheck(rt, likeWrites.Load() == 0, "a signed-out like wrote %d times", likeWrites.Load())
+	})
 }

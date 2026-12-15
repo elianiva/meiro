@@ -3,87 +3,66 @@ package youtube
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
-	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"pgregory.net/rapid"
 )
 
-func TestAIDisclosureReadsThePrimaryVideoBadge(t *testing.T) {
-	var request struct {
-		VideoID string `json:"videoId"`
-		Context struct {
-			Client struct {
-				ClientName string `json:"clientName"`
-			} `json:"client"`
-		} `json:"context"`
-		AudioOnly bool `json:"isAudioOnly"`
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/youtubei/v1/next" {
-			t.Errorf("path = %q, want /youtubei/v1/next", r.URL.Path)
+func TestAIDisclosureTrustsOnlyThePrimaryBadge(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		marked := false
+		badges := []string{`{"metadataBadgeRenderer":{"label":"AI"}}`}
+		for range rapid.IntRange(0, 3).Draw(t, "badges") {
+			icon := rapid.SampledFrom([]string{"INFO", "OTHER", ""}).Draw(t, "icon")
+			label := rapid.SampledFrom([]string{"AI", " ai ", "AI generated", ""}).Draw(t, "label")
+			access := rapid.SampledFrom([]string{"AI: made with AI", "ai: made with AI", "Other", ""}).Draw(t, "access")
+			hit := icon == "INFO" && (strings.EqualFold(strings.TrimSpace(label), "AI") || strings.HasPrefix(strings.ToUpper(access), "AI:"))
+			marked = marked || hit
+			badges = append(badges, fmt.Sprintf(`{"metadataBadgeRenderer":{"icon":{"iconType":%q},"label":%q,"accessibilityData":{"label":%q}}}`, icon, label, access))
 		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Errorf("decode request: %v", err)
+		related := `"videoRenderer":{"badges":[{"metadataBadgeRenderer":{"icon":{"iconType":"INFO"},"label":"AI"}}]}`
+		hasPrimary := rapid.Bool().Draw(t, "primary")
+		body := `{` + related + `}`
+		if hasPrimary {
+			body = `{"contents":[{"videoPrimaryInfoRenderer":{"title":{"runs":[{"text":"AI Generated"}]},"badges":[` + strings.Join(badges, ",") + `]}}],` + related + `}`
 		}
-		_, _ = w.Write([]byte(`{
-			"contents":{"twoColumnWatchNextResults":{"results":{"results":{"contents":[
-				{"videoPrimaryInfoRenderer":{"title":{"runs":[{"text":"Song"}]},"badges":[
-					{"metadataBadgeRenderer":{"icon":{"iconType":"INFO"},"label":"AI",
-						"accessibilityData":{"label":"AI: Content was made with AI"}}}
-				]}}
-			]}}}},
-			"related":{"videoRenderer":{"title":{"runs":[{"text":"AI in a title"}]}}}
-		}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(Options{BaseURL: server.URL})
-	status, err := client.AIDisclosure(context.Background(), "video-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status != AIAlteredOrGenerated {
-		t.Fatalf("status = %d, want AIAlteredOrGenerated", status)
-	}
-	if request.VideoID != "video-1" || request.Context.Client.ClientName != "WEB" {
-		t.Errorf("request = %+v, want video-1 asked as WEB", request)
-	}
-	if request.AudioOnly {
-		t.Error("watch-page lookup asked as audio-only")
-	}
-}
-
-func TestAIDisclosureOnlyTrustsThePrimaryBadge(t *testing.T) {
-	const badge = `{"metadataBadgeRenderer":{"icon":{"iconType":"INFO"},"label":"AI","accessibilityData":{"label":"AI: Content was made with AI"}}}`
-	for _, test := range []struct {
-		name string
-		body string
-		want AIDisclosure
-	}{
-		{"marked", `{"videoPrimaryInfoRenderer":{"badges":[` + badge + `]}}`, AIAlteredOrGenerated},
-		{"not marked", `{"videoPrimaryInfoRenderer":{"title":{"runs":[{"text":"AI Generated Flow"}]},"badges":[]}}`, AINone},
-		{"related only", `{"videoPrimaryInfoRenderer":{"badges":[]},"videoRenderer":{"badges":[` + badge + `]}}`, AINone},
-		{"no primary", `{"videoRenderer":{"badges":[` + badge + `]}}`, AIUnknown},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := aiDisclosure(decodeResponse(json.RawMessage(test.body))); got != test.want {
-				t.Errorf("aiDisclosure() = %d, want %d", got, test.want)
+		want := AIUnknown
+		if hasPrimary {
+			want = AINone
+			if marked {
+				want = AIAlteredOrGenerated
 			}
-		})
-	}
+		}
+		if got := aiDisclosure(decodeResponse([]byte(body))); got != want {
+			t.Fatalf("primary=%t marked=%t related card: got %d, want %d (%s)", hasPrimary, marked, got, want, body)
+		}
+	})
 }
 
-func TestAIDisclosureRequiresAVideo(t *testing.T) {
-	called := false
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		called = true
-	}))
-	defer server.Close()
-
-	if _, err := NewClient(Options{BaseURL: server.URL}).AIDisclosure(context.Background(), "  "); err == nil {
-		t.Fatal("AIDisclosure accepted an empty video ID")
-	}
-	if called {
-		t.Error("an empty video ID was sent to YouTube")
-	}
+func TestAIDisclosureAsksTheWebWatchPage(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		video := rapid.StringMatching(`[A-Za-z0-9_-]{1,8}`).Draw(t, "video")
+		blank := rapid.Bool().Draw(t, "blank")
+		input := video
+		if blank {
+			input = "  "
+		}
+		called, path := 0, ""
+		asked := map[string]any{}
+		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			called++
+			path = r.URL.Path
+			_ = json.NewDecoder(r.Body).Decode(&asked)
+			body := `{"videoPrimaryInfoRenderer":{"badges":[{"metadataBadgeRenderer":{"icon":{"iconType":"INFO"},"label":"AI"}}]}}`
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		status, err := client.AIDisclosure(context.Background(), input)
+		if (blank && (err == nil || called != 0)) || (!blank && (err != nil || called != 1 || path != "/youtubei/v1/next" || status != AIAlteredOrGenerated || asked["videoId"] != video || asked["isAudioOnly"] != nil || !strings.Contains(fmt.Sprint(asked["context"]), "clientName:WEB "))) {
+			t.Fatalf("blank=%t input=%q called=%d path=%q status=%d asked=%+v err=%v", blank, input, called, path, status, asked, err)
+		}
+	})
 }

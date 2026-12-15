@@ -4,110 +4,106 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-func TestSummarizeCountsTheRangeOnly(t *testing.T) {
-	now := time.Date(2026, 3, 10, 15, 0, 0, 0, time.UTC)
-	entries := []Entry{
-		{VideoID: "a", Title: "A", Artist: "X", PlayedAt: now.AddDate(0, 0, -30)},
-		{VideoID: "a", Title: "A", Artist: "X", PlayedAt: now.AddDate(0, 0, -1)},
-		{VideoID: "a", Title: "A", Artist: "X", PlayedAt: now},
-		{VideoID: "b", Title: "B", Artist: "Y", PlayedAt: now},
-	}
-	s := Summarize(entries, now, 7)
-	if s.Plays != 3 || s.Artists != 2 || len(s.ByDay) != 7 {
-		t.Fatalf("summary = %+v", s)
-	}
-	if s.ByDay[6].Plays != 2 || s.ByDay[5].Plays != 1 {
-		t.Errorf("by day = %+v", s.ByDay)
-	}
-	if s.TopTracks[0].Title != "A" || s.TopTracks[0].Plays != 2 {
-		t.Errorf("top tracks = %+v", s.TopTracks)
+func expect(t rapid.TB, ok bool, format string, args ...any) {
+	if !ok {
+		t.Fatalf(format, args...)
 	}
 }
 
-func TestGroupByDayUsesTheLocationAndKeepsTheNewestFirst(t *testing.T) {
-	jakarta := time.FixedZone("UTC+7", 7*60*60)
-	entries := []Entry{
-		{VideoID: "old", PlayedAt: time.Date(2026, 3, 8, 23, 30, 0, 0, jakarta)},
-		{VideoID: "first", PlayedAt: time.Date(2026, 3, 9, 0, 30, 0, 0, jakarta)},
-		{VideoID: "second", PlayedAt: time.Date(2026, 3, 9, 23, 0, 0, 0, jakarta)},
-	}
-	groups := GroupByDay(entries, jakarta)
-	if len(groups) != 2 {
-		t.Fatalf("groups = %+v, want two days", groups)
-	}
-	if want := time.Date(2026, 3, 9, 0, 0, 0, 0, jakarta); !groups[0].Day.Equal(want) {
-		t.Errorf("newest day = %v, want %v", groups[0].Day, want)
-	}
-	if got := ids(groups[0].Entries); !slices.Equal(got, []string{"second", "first"}) {
-		t.Errorf("newest day holds %v, want second then first", got)
-	}
-	if got := ids(groups[1].Entries); !slices.Equal(got, []string{"old"}) {
-		t.Errorf("older day holds %v, want old", got)
-	}
-
-	// In UTC the first play still belongs to 8 March, so it joins the older day.
-	utc := GroupByDay(entries, time.UTC)
-	if len(utc) != 2 || !utc[0].Day.Equal(time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("UTC groups = %+v", utc)
-	}
-	if got := ids(utc[1].Entries); !slices.Equal(got, []string{"first", "old"}) {
-		t.Errorf("UTC older day holds %v, want first then old", got)
-	}
+func TestSummarizeCountsOnlyTheRequestedRange(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		days := rapid.IntRange(1, 10).Draw(t, "days")
+		cutoff := time.Date(2026, 3, 10-days+1, 0, 0, 0, 0, time.UTC)
+		entries := rapid.SliceOfN(rapid.Custom(func(t *rapid.T) Entry {
+			id := rapid.SampledFrom([]string{"a", "b", "c"}).Draw(t, "id")
+			return Entry{VideoID: id, Title: id, Artist: rapid.SampledFrom([]string{"X", "Y"}).Draw(t, "artist"), PlayedAt: cutoff.Add(time.Duration(rapid.IntRange(-2, days-1).Draw(t, "day"))*24*time.Hour + time.Duration(rapid.IntRange(0, 23).Draw(t, "hour"))*time.Hour)}
+		}), 0, 15).Draw(t, "entries")
+		plays, artists, byDay, played := map[string]int{}, map[string]int{}, make([]int, days), 0
+		for _, e := range entries {
+			if e.PlayedAt.Before(cutoff) {
+				continue
+			}
+			played++
+			plays[e.VideoID]++
+			artists[e.Artist]++
+			byDay[int(e.PlayedAt.Sub(cutoff)/(24*time.Hour))]++
+		}
+		s := Summarize(entries, time.Date(2026, 3, 10, 15, 0, 0, 0, time.UTC), days)
+		expect(t, s.Plays == played && s.Artists == len(artists) && len(s.ByDay) == days, "summary %+v", s)
+		for d, day := range s.ByDay {
+			expect(t, day.Day.Equal(cutoff.AddDate(0, 0, d)) && day.Plays == byDay[d], "day %d = %+v, want %d plays", d, day, byDay[d])
+		}
+		var top int
+		for i, c := range s.TopTracks {
+			top += c.Plays
+			expect(t, plays[c.Title] == c.Plays && (i == 0 || s.TopTracks[i-1].Plays >= c.Plays), "top tracks %+v", s.TopTracks)
+		}
+		expect(t, len(s.TopTracks) == len(plays) && len(s.TopArtists) == len(artists) && top == played, "top %+v, want %d plays", s.TopTracks, played)
+	})
 }
 
-func ids(entries []Entry) []string {
-	out := make([]string, len(entries))
-	for i, entry := range entries {
-		out[i] = entry.VideoID
-	}
-	return out
+func TestGroupByDayFollowsTheLocationAndKeepsNewestFirst(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		loc := time.FixedZone("zone", rapid.IntRange(-12, 14).Draw(t, "offset")*3600)
+		offsets := rapid.SliceOfN(rapid.IntRange(0, 4000), 0, 10).Draw(t, "offsets")
+		slices.Sort(offsets)
+		var entries []Entry
+		for i, m := range offsets {
+			entries = append(entries, Entry{VideoID: fmt.Sprint(i), PlayedAt: time.Date(2026, 3, 9, 0, 0, 0, 0, loc).Add(time.Duration(m) * time.Minute)})
+		}
+		got := GroupByDay(entries, loc)
+		var want []DayGroup
+		for i := len(entries) - 1; i >= 0; i-- {
+			at := entries[i].PlayedAt.In(loc)
+			day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, loc)
+			if len(want) == 0 || !want[len(want)-1].Day.Equal(day) {
+				want = append(want, DayGroup{Day: day})
+			}
+			want[len(want)-1].Entries = append(want[len(want)-1].Entries, entries[i])
+		}
+		expect(t, reflect.DeepEqual(got, want), "groups %+v, want %+v", got, want)
+	})
 }
 
-func TestAppendCapsAndWriteReadsBack(t *testing.T) {
-	var h []Entry
-	for i := range MaxEntries + 3 {
-		h = Append(h, Entry{VideoID: string(rune('a' + i%26))})
-	}
-	if len(h) != MaxEntries {
-		t.Fatalf("len = %d", len(h))
-	}
+func TestAppendCapsAndRoundTripsThroughTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
-	if err := Write(path, h[:2]); err != nil {
-		t.Fatal(err)
-	}
-	if got := Read(path); len(got) != 2 || got[0] != h[0] {
-		t.Errorf("read back %+v", got)
-	}
+	rapid.Check(t, func(t *rapid.T) {
+		base := rapid.IntRange(MaxEntries-2, MaxEntries+2).Draw(t, "base")
+		old := make([]Entry, base)
+		for i := range old {
+			old[i] = Entry{VideoID: fmt.Sprintf("old%d", i)}
+		}
+		add := rapid.SliceOfN(rapid.Map(rapid.SampledFrom([]string{"a", "b", "c", ""}), func(id string) Entry { return Entry{VideoID: id} }), 0, 4).Draw(t, "add")
+		want := append(slices.Clone(old), add...)
+		want = want[max(0, len(want)-MaxEntries):]
+		got := Append(old, add...)
+		expect(t, slices.Equal(got, want), "append left %d entries, want %d", len(got), len(want))
+		expect(t, Write(path, got[:2]) == nil, "write history")
+		expect(t, slices.Equal(Read(path), got[:2]), "read back differs")
+	})
 }
 
-func TestWriterKeepsTheLatestSaveAndWaitsForIt(t *testing.T) {
+func TestWriterKeepsTheLatestSaveOfACopy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
-	var w Writer
-	for i := range 50 {
-		w.Save(path, []Entry{{VideoID: string(rune('a' + i%26)), Title: "t"}, {VideoID: "last", Title: string(rune('0' + i%10))}})
-	}
-	w.Wait()
-	got := Read(path)
-	if len(got) != 2 || got[1].Title != "9" {
-		t.Errorf("the file holds %+v, want the 50th save", got)
-	}
-}
-
-func TestWriterCopiesWhatItIsGiven(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "history.json")
-	entries := []Entry{{VideoID: "a"}}
-	var w Writer
-	w.Save(path, entries)
-	entries[0].VideoID = "changed"
-	w.Wait()
-	if got := Read(path); len(got) != 1 || got[0].VideoID != "a" {
-		t.Errorf("the file holds %+v after the caller changed its slice", got)
-	}
+	rapid.Check(t, func(t *rapid.T) {
+		w, want := Writer{}, []Entry(nil)
+		for range rapid.IntRange(1, 20).Draw(t, "saves") {
+			batch := rapid.SliceOfN(rapid.Map(rapid.SampledFrom([]string{"a", "b", "c"}), func(id string) Entry { return Entry{VideoID: id} }), 1, 3).Draw(t, "batch")
+			want = slices.Clone(batch)
+			w.Save(path, batch)
+			batch[0].VideoID = "changed"
+		}
+		w.Wait()
+		expect(t, slices.Equal(Read(path), want), "writer left %+v, want %+v", Read(path), want)
+	})
 }
 
 func fullHistory() []Entry {

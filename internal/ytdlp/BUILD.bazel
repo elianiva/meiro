@@ -16,4 +16,5 @@ go_test(
     name = "ytdlp_test",
     srcs = ["ytdlp_test.go"],
     embed = [":ytdlp"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

@@ -10,20 +10,18 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-func newTestPlayer(t *testing.T) (*Player, string) {
-	return newTestPlayerWithDuration(t, 3)
-}
-
 func newTestPlayerWithDuration(t *testing.T, seconds int) (*Player, string) {
-	t.Helper()
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg is not installed")
 	}
 	wav := filepath.Join(t.TempDir(), "tone.wav")
-	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration="+strconv.Itoa(seconds), wav).CombinedOutput(); err != nil {
+	source := "sine=frequency=440:duration=" + strconv.Itoa(seconds)
+	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", source, wav).CombinedOutput(); err != nil {
 		t.Fatalf("making a tone: %v: %s", err, out)
 	}
 	p := New(WithFFmpeg(ffmpeg), WithNullAudio())
@@ -31,216 +29,143 @@ func newTestPlayerWithDuration(t *testing.T, seconds int) (*Player, string) {
 	return p, wav
 }
 
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+func TestSeekPauseAndSpeedKeepPositionAndRestartDecode(t *testing.T) {
+	p0, wav := newTestPlayerWithDuration(t, 60)
+	ffmpeg := p0.ffmpegPath
+	rapid.Check(t, func(t *rapid.T) {
+		p := New(WithFFmpeg(ffmpeg), WithNullAudio())
+		p.lookDone = true
+		t.Cleanup(p.Stop)
+		if err := p.Play(wav); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		waitFor(t, "sound", func() bool { return p.Position() > 0 })
+		speed, last := 1.0, p.Position()
+		for _, op := range rapid.SliceOfN(rapid.IntRange(0, 99), 1, 2).Draw(t, "ops") {
+			session, cmd := p.session, p.session.cmd
+			before, wasPaused := p.Position(), p.Paused()
+			switch op % 3 {
+			case 0:
+				if wasPaused {
+					p.Resume()
+					waitFor(t, "resumed sound", func() bool { return p.Position() > before })
+				} else {
+					p.Pause()
+					if !p.Paused() || p.Playing() {
+						t.Fatal("pause did not hold the stream")
+					}
+				}
+			case 1:
+				at := time.Duration(op%80+1) * 100 * time.Millisecond
+				p.Seek(at)
+				if p.session == session || p.session.cmd == cmd || p.session.offset != at || p.Paused() != wasPaused {
+					t.Fatalf("seek to %v landed at %v", at, p.session.offset)
+				}
+				last = at
+			default:
+				next := rapid.SampledFrom([]float64{0.5, 1, 1.5, 2}).Draw(t, "speed")
+				_ = p.SetSpeed(context.Background(), next)
+				if next != speed && (p.session == session || p.session.cmd == cmd || p.session.offset < before) || p.Speed() != next || p.Paused() != wasPaused {
+					t.Fatalf("speed %v: offset %v, paused %v", next, p.session.offset, p.Paused())
+				}
+				speed = next
+			}
+			got := p.Position()
+			if got < last || p.Failure() != "" {
+				t.Fatalf("position %v after %v, failure %q", got, last, p.Failure())
+			}
+			last = got
+		}
+	})
 }
 
-func near(got, want time.Duration) bool {
-	d := got - want
-	return d > -300*time.Millisecond && d < 300*time.Millisecond
-}
-
-func TestCanceledPlayCanBeRetried(t *testing.T) {
-	p, wav := newTestPlayer(t)
+func TestPlayCanceledThenPauseResumeAndHTTPToEnd(t *testing.T) {
+	p, wav := newTestPlayerWithDuration(t, 3)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := p.PlayContext(ctx, wav); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Play with a canceled context = %v, want context.Canceled", err)
+		t.Fatalf("Play with a canceled context = %v", err)
 	}
-	if err := p.PlayContext(context.Background(), wav); err != nil {
-		t.Fatalf("Play after cancellation = %v", err)
-	}
-	if !p.Active() {
-		t.Fatal("the retry did not start the stream")
-	}
-}
-
-func TestPlaysAFileToItsEnd(t *testing.T) {
-	p, wav := newTestPlayer(t)
-	if err := p.Play(wav); err != nil {
-		t.Fatal(err)
-	}
-	if !p.Active() {
-		t.Fatal("a started stream is not active")
-	}
-	waitFor(t, "the track to end", p.Ended)
-	if !near(p.Position(), 3*time.Second) {
-		t.Errorf("position at the end = %v, want about 3s", p.Position())
-	}
-	if p.Playing() || p.Failure() != "" {
-		t.Errorf("an ended track: playing=%v failure=%q", p.Playing(), p.Failure())
-	}
-}
-
-func TestPauseHoldsAndResumeFinishes(t *testing.T) {
-	p, wav := newTestPlayer(t)
-	if err := p.Play(wav); err != nil {
-		t.Fatal(err)
+	if err := p.Play(wav); err != nil || !p.Active() {
+		t.Fatalf("retry: %v, active %v", err, p.Active())
 	}
 	waitFor(t, "sound", func() bool { return p.Position() > 0 })
 	p.Pause()
-	if !p.Paused() || p.Playing() {
-		t.Fatalf("pause left paused=%v playing=%v", p.Paused(), p.Playing())
-	}
 	time.Sleep(50 * time.Millisecond)
 	held := p.Position()
-	time.Sleep(150 * time.Millisecond)
-	if p.Position() != held || p.Ended() {
-		t.Errorf("a paused stream moved: %v -> %v, ended=%v", held, p.Position(), p.Ended())
+	time.Sleep(50 * time.Millisecond)
+	if p.Position() != held || p.Ended() || !p.Paused() || p.Playing() {
+		t.Fatalf("a paused stream moved: %v -> %v", held, p.Position())
 	}
 	p.Toggle()
 	waitFor(t, "the resumed track to end", p.Ended)
-}
-
-func TestSeekRestartsTheDecodeAtThatPoint(t *testing.T) {
-	p, wav := newTestPlayer(t)
-	if err := p.Play(wav); err != nil {
-		t.Fatal(err)
+	if pos := p.Position(); pos < 2700*time.Millisecond || pos > 3300*time.Millisecond || p.Playing() || p.Failure() != "" {
+		t.Fatalf("ended: position %v, playing %v, failure %q", pos, p.Playing(), p.Failure())
 	}
-	p.Pause()
-	p.Seek(2 * time.Second)
-	if !p.Paused() {
-		t.Error("seeking a paused stream resumed it")
-	}
-	waitFor(t, "the seek to land", func() bool { return p.Position() >= 2*time.Second })
-	p.Resume()
-	waitFor(t, "the track to end", p.Ended)
-	if !near(p.Position(), 3*time.Second) {
-		t.Errorf("position after seeking = %v, want about 3s", p.Position())
-	}
-}
-
-func TestSetSpeedGoesOnFromWhereTheStreamIs(t *testing.T) {
-	p, wav := newTestPlayerWithDuration(t, 10)
-	if err := p.Play(wav); err != nil {
-		t.Fatal(err)
-	}
-	p.Pause()
-	p.Seek(4 * time.Second)
-	if err := p.SetSpeed(context.Background(), 2); err != nil {
-		t.Fatal(err)
-	}
-	if !p.Paused() {
-		t.Error("changing the speed of a paused stream resumed it")
-	}
-	if !near(p.Position(), 4*time.Second) {
-		t.Errorf("position after changing the speed = %v, want about 4s", p.Position())
-	}
-	p.Resume()
-	waitFor(t, "the track to end", p.Ended)
-	if !near(p.Position(), 10*time.Second) {
-		t.Errorf("position at the end = %v, want about 10s", p.Position())
-	}
-}
-
-func TestPlaysOverHTTP(t *testing.T) {
-	p, wav := newTestPlayer(t)
 	server := httptest.NewServer(http.FileServer(http.Dir(filepath.Dir(wav))))
 	defer server.Close()
 	if err := p.Play(server.URL + "/tone.wav"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the streamed track to end", p.Ended)
-	if !near(p.Position(), 3*time.Second) {
-		t.Errorf("streamed position = %v, want about 3s", p.Position())
+	if pos := p.Position(); pos < 2700*time.Millisecond || pos > 3300*time.Millisecond {
+		t.Fatalf("streamed position = %v, want about 3s", pos)
 	}
 }
 
-func TestAnUnreachableStreamFails(t *testing.T) {
-	p, _ := newTestPlayer(t)
+func TestUnreachableAndFailedPreloadStreamsDoNotTakeOver(t *testing.T) {
+	p, wav := newTestPlayerWithDuration(t, 3)
 	if err := p.Play(filepath.Join(t.TempDir(), "missing.wav")); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the failure", func() bool { return p.Failure() != "" })
 	if !p.StreamFailed() {
-		t.Error("an unreadable stream was not reported as a stream failure")
+		t.Fatal("an unreadable stream was not reported as a stream failure")
+	}
+	if p.Play(wav) != nil || p.Preload("next", filepath.Join(t.TempDir(), "missing.wav")) != nil {
+		t.Fatal("could not start the track and preload the missing one")
+	}
+	waitFor(t, "the first track to end", p.Ended)
+	if _, ok := p.Advanced(); ok || p.Failure() != "" {
+		t.Fatalf("preload: advanced %v, failure %q", ok, p.Failure())
 	}
 }
 
 func TestAPreloadedStreamTakesOverWithoutEnding(t *testing.T) {
-	p, wav := newTestPlayer(t)
-	if err := p.Play(wav); err != nil {
-		t.Fatal(err)
+	p, wav := newTestPlayerWithDuration(t, 3)
+	if p.Play(wav) != nil || p.Preload("next", wav) != nil || p.Preloaded() != "next" {
+		t.Fatalf("start/preload failed: Preloaded = %q", p.Preloaded())
 	}
-	if err := p.Preload("next", wav); err != nil {
-		t.Fatal(err)
-	}
-	if got := p.Preloaded(); got != "next" {
-		t.Fatalf("Preloaded = %q, want next", got)
-	}
-	deadline := time.Now().Add(10 * time.Second)
 	var tag string
-	for time.Now().Before(deadline) {
-		if p.Ended() {
-			t.Fatal("the stream ended between the tracks")
-		}
-		if got, ok := p.Advanced(); ok {
-			tag = got
-			break
-		}
-		time.Sleep(time.Millisecond)
+	waitFor(t, "the hand over", func() bool { tag, _ = p.Advanced(); return tag != "" || p.Ended() })
+	if tag != "next" || p.Preloaded() != "" {
+		t.Fatalf("handed over %q with preload %q", tag, p.Preloaded())
 	}
-	if tag != "next" {
-		t.Fatalf("Advanced = %q, want next", tag)
-	}
-	if _, ok := p.Advanced(); ok {
-		t.Error("Advanced reported the same hand over twice")
-	}
-	if p.Preloaded() != "" {
-		t.Error("the stream that took over is still preloaded")
-	}
-	if p.Position() > time.Second {
-		t.Errorf("position right after the hand over = %v, want the new track's start", p.Position())
+	if again, ok := p.Advanced(); ok || p.Position() > time.Second {
+		t.Fatalf("hand over repeated %v at %v", again, p.Position())
 	}
 	waitFor(t, "the second track to end", p.Ended)
-	if !near(p.Position(), 3*time.Second) || p.Failure() != "" {
-		t.Errorf("second track: position %v, failure %q", p.Position(), p.Failure())
+	if pos := p.Position(); pos < 2700*time.Millisecond || pos > 3300*time.Millisecond || p.Failure() != "" {
+		t.Fatalf("second track: position %v, failure %q", pos, p.Failure())
 	}
 }
 
-func TestAPreloadThatFailsLeavesTheStreamToEnd(t *testing.T) {
-	p, wav := newTestPlayer(t)
-	if err := p.Play(wav); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Preload("next", filepath.Join(t.TempDir(), "missing.wav")); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the first track to end", p.Ended)
-	if _, ok := p.Advanced(); ok {
-		t.Error("a stream that failed to open took over")
-	}
-	if p.Failure() != "" {
-		t.Errorf("the first track reports %q", p.Failure())
-	}
-}
-
-func TestPlaySeekAndStopDropThePreload(t *testing.T) {
-	p, wav := newTestPlayer(t)
-	for name, drop := range map[string]func(){
-		"play":   func() { _ = p.Play(wav) },
-		"seek":   func() { p.Seek(time.Second) },
-		"stop":   p.Stop,
-		"cancel": p.CancelPreload,
+func TestPlaySeekStopAndCancelDropThePreload(t *testing.T) {
+	p, wav := newTestPlayerWithDuration(t, 3)
+	for _, drop := range []func(){
+		func() { _ = p.Play(wav) },
+		func() { p.Seek(time.Second) },
+		p.Stop,
+		p.CancelPreload,
 	} {
+		err := p.Play(wav)
 		p.Pause()
-		if err := p.Play(wav); err != nil {
-			t.Fatal(err)
-		}
-		p.Pause()
-		if err := p.Preload("next", wav); err != nil {
-			t.Fatal(err)
+		if err != nil || p.Preload("next", wav) != nil {
+			t.Fatal("could not start and preload the tracks")
 		}
 		drop()
-		if got := p.Preloaded(); got != "" {
-			t.Errorf("%s left %q preloaded", name, got)
+		if p.Preloaded() != "" {
+			t.Fatal("preload survived")
 		}
 	}
 }

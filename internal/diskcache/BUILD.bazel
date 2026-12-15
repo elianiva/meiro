@@ -12,4 +12,5 @@ go_test(
     name = "diskcache_test",
     srcs = ["diskcache_test.go"],
     embed = [":diskcache"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )

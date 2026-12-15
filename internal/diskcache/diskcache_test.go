@@ -1,54 +1,44 @@
 package diskcache
 
 import (
-	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
-func TestPutGetAndTrim(t *testing.T) {
-	c, err := Open(t.TempDir(), 25)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ten := bytes.Repeat([]byte("x"), 10)
-	c.Put("a", ten)
-	time.Sleep(2 * time.Millisecond)
-	c.Put("b", ten)
-	time.Sleep(2 * time.Millisecond)
-	if _, ok := c.Get("a"); !ok {
-		t.Fatal("a missing")
-	}
-	time.Sleep(2 * time.Millisecond)
-	c.Put("c", ten)
-	if c.Has("b") {
-		t.Error("b should have been trimmed")
-	}
-	if !c.Has("a") || !c.Has("c") {
-		t.Error("a and c should remain")
-	}
-	if got, _ := c.Get("c"); !bytes.Equal(got, ten) {
-		t.Error("c content wrong")
-	}
+func TestBlobsRoundTripAcrossReopen(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		dir, limit, key, blob := t.TempDir(), rapid.Int64Range(1, 32).Draw(rt, "limit"), rapid.StringN(1, 5, 8).Draw(rt, "key"), rapid.SliceOfN(rapid.Byte(), 0, 36).Draw(rt, "blob")
+		c, _ := Open(dir, limit)
+		c.Put(key, blob)
+		reopened, _ := Open(dir, limit)
+		for _, got := range []*Cache{c, reopened} {
+			data, ok := got.Get(key)
+			if want := int64(len(blob)) <= limit; ok != want || got.Has(key) != want || (want && string(data) != string(blob)) {
+				rt.Fatalf("Get(%q) = %q, %v; want %q, %v", key, data, ok, blob, want)
+			}
+		}
+	})
 }
 
-func TestReopenKeepsFiles(t *testing.T) {
-	dir := t.TempDir()
-	c, _ := Open(dir, 100)
-	c.Put("k", []byte("v"))
-	c2, err := Open(dir, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := c2.Get("k"); !ok || string(got) != "v" {
-		t.Errorf("got %q %v", got, ok)
-	}
-}
-
-func TestTooLargeNotKept(t *testing.T) {
-	c, _ := Open(t.TempDir(), 3)
-	c.Put("k", []byte("toolong"))
-	if c.Has("k") {
-		t.Error("oversize file kept")
-	}
+func TestTrimDropsTheOldestFilesFirst(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		dir, age, size, limit := t.TempDir(), rapid.Permutation([]string{"a", "b", "c"}).Draw(rt, "age"), rapid.Int64Range(1, 3).Draw(rt, "size"), rapid.Int64Range(1, 9).Draw(rt, "limit")
+		for i, k := range age {
+			path := filepath.Join(dir, name(k))
+			if err := errors.Join(os.WriteFile(path, make([]byte, size), 0o600), os.Chtimes(path, time.Unix(int64(i), 0), time.Unix(int64(i), 0))); err != nil {
+				rt.Fatal(err)
+			}
+		}
+		c, _ := Open(dir, limit)
+		for i, k := range age {
+			if _, ok := c.Get(k); ok != (int64(3-i)*size <= limit) {
+				rt.Fatalf("key %q present = %v, want kept = %v", k, ok, int64(3-i)*size <= limit)
+			}
+		}
+	})
 }

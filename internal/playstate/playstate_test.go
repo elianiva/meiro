@@ -4,85 +4,54 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"pgregory.net/rapid"
+
 	"github.com/elianiva/meiro/youtube"
 )
 
-func tracks(n int) []youtube.MusicItem {
-	items := make([]youtube.MusicItem, n)
-	for i := range items {
-		items[i] = youtube.MusicItem{VideoID: fmt.Sprintf("v%d", i), Title: fmt.Sprintf("Track %d", i)}
-	}
-	return items
-}
-
-func TestWindowKeepsTheCurrentTrackAndEveryUpcomingTrack(t *testing.T) {
-	s := State{Items: tracks(1000), Index: 500, RecStart: 700, PlayNext: "v501"}.Window()
-	if len(s.Items) != 1000-500+MaxHistoryItems {
-		t.Fatalf("%d tracks kept, want current, all upcoming and %d played", len(s.Items), MaxHistoryItems)
-	}
-	if got := s.Items[s.Index].VideoID; got != "v500" || s.Index != MaxHistoryItems {
-		t.Errorf("current track is %s at %d", got, s.Index)
-	}
-	if got := s.Items[s.RecStart].VideoID; s.RecStart != 220 || got != "v700" {
-		t.Errorf("recommendation boundary is %d at %s", s.RecStart, got)
-	}
-	if got := s.Items[len(s.Items)-1].VideoID; got != "v999" {
-		t.Errorf("last upcoming track is %s, want v999", got)
-	}
-
-	s = State{Items: tracks(1000), Index: 990, RecStart: 950}.Window()
-	if got := s.Items[s.Index].VideoID; got != "v990" || s.RecStart != 0 || s.Items[s.RecStart].VideoID != "v970" {
-		t.Errorf("at the end, current %s and boundary %d at %s", got, s.RecStart, s.Items[s.RecStart].VideoID)
+func expect(t rapid.TB, ok bool, format string, args ...any) {
+	if !ok {
+		t.Fatalf(format, args...)
 	}
 }
 
-func TestWriterAndLoadRoundTripAndRepair(t *testing.T) {
+func TestWriterAndLoadRoundTripWindowedQueuesWithUnknownDurationsAndPosition(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "playback.json")
-	var w Writer
-	w.Path = path
-	w.Save(State{Items: tracks(5), Index: 2, RecStart: 4, PlayNext: "v3", Source: "Mix", Position: 42 * time.Second})
-	w.Wait()
-
-	got := Load(path)
-	if len(got.Items) != 5 || got.Index != 2 || got.RecStart != 4 || got.PlayNext != "v3" || got.Source != "Mix" || got.Position != 42*time.Second {
-		t.Fatalf("loaded %+v", got)
-	}
-
-	if err := os.WriteFile(path, []byte(`{"items":[{"videoId":"a"}],"index":3,"recStart":-1}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := Load(path); !got.Empty() {
-		t.Errorf("loaded %+v from an out-of-range index", got)
-	}
-	if err := os.WriteFile(path, []byte(`{"items":[{"title":"x"},{"videoId":"a"},{"videoId":"b"}],"index":2,"recStart":2,"playNext":"gone"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got = Load(path)
-	if len(got.Items) != 2 || got.Index != 1 || got.RecStart != 1 || got.PlayNext != "" {
-		t.Errorf("repaired to %+v", got)
-	}
-	if err := os.WriteFile(path, []byte(`not json`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := Load(path); !got.Empty() {
-		t.Errorf("loaded %+v from garbage", got)
-	}
-	if got := Load(filepath.Join(t.TempDir(), "missing.json")); !got.Empty() {
-		t.Errorf("loaded %+v from a missing file", got)
-	}
+	empty := func(p string) bool { s := Load(p); return s.Empty() }
+	rapid.Check(t, func(t *rapid.T) {
+		items := rapid.SliceOfNDistinct(rapid.Custom(func(t *rapid.T) youtube.MusicItem {
+			return youtube.MusicItem{VideoID: fmt.Sprintf("v%d", rapid.IntRange(0, 999).Draw(t, "id")), Title: rapid.String().Draw(t, "title"), Duration: rapid.SampledFrom([]string{"", "live", "?"}).Draw(t, "duration"), Byline: rapid.Ptr(rapid.Just(youtube.TrackByline{Parts: []youtube.BylinePart{{Text: "Band", BrowseID: "UCband"}, {Text: " • "}, {Text: "Record", BrowseID: "MPREb_x"}}}), true).Draw(t, "byline")}
+		}), 1, 60, func(i youtube.MusicItem) string { return i.VideoID }).Draw(t, "items")
+		index := rapid.IntRange(0, len(items)-1).Draw(t, "index")
+		start := max(index-MaxHistoryItems, 0)
+		s := State{Items: items, Index: index, RecStart: rapid.IntRange(0, len(items)-1).Draw(t, "rec"), Source: rapid.String().Draw(t, "source"), Position: time.Duration(rapid.Int64Range(0, int64(time.Hour)).Draw(t, "position"))}
+		s.PlayNext = rapid.SampledFrom([]string{"", items[start].VideoID}).Draw(t, "next")
+		w := Writer{Path: path}
+		w.Save(s)
+		w.Wait()
+		got := Load(path)
+		expect(t, reflect.DeepEqual(got.Items, items[start:]) && got.Index == index-start && got.RecStart == max(s.RecStart-start, 0) && got.PlayNext == s.PlayNext && got.Source == s.Source && got.Position == s.Position, "loaded %+v, want %+v", got, s)
+		expect(t, os.WriteFile(path, []byte("not json "+rapid.String().Draw(t, "garbage")), 0o600) == nil && empty(path), "garbage state restored")
+		expect(t, empty(path+".missing"), "missing state restored")
+	})
 }
 
-func TestQueueRestoresPlayerMetadataLinks(t *testing.T) {
-	parts := []youtube.BylinePart{{Text: "Band", BrowseID: "UCband"}, {Text: " • "}, {Text: "Record", BrowseID: "MPREb_record"}}
-	w := Writer{Path: filepath.Join(t.TempDir(), "playback.json")}
-	w.Save(State{Items: []youtube.MusicItem{{VideoID: "song", Byline: &youtube.TrackByline{Parts: parts}}}, Index: 0, RecStart: -1})
-	w.Wait()
-	got := Load(w.Path)
-	if len(got.Items) != 1 || !slices.Equal(got.Items[0].PlayerByline(), parts) {
-		t.Fatal("restored queue lost artist or album links")
-	}
+func TestRestoreDropsGeneratedUpcomingVideosAndKeepsTheSavedIndex(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		items := rapid.SliceOfN(rapid.Map(rapid.SampledFrom([]string{"a", "b", "c", ""}), func(id string) youtube.MusicItem { return youtube.MusicItem{VideoID: id} }), 1, 5).Draw(t, "items")
+		index := rapid.IntRange(-1, len(items)+1).Draw(t, "index")
+		got := State{Items: items, Index: index, RecStart: -1}.sanitize()
+		if index < 0 || index >= len(items) || items[index].VideoID == "" {
+			expect(t, got.Empty(), "invalid current track restored %+v", got)
+			return
+		}
+		kept := slices.DeleteFunc(slices.Clone(items), func(item youtube.MusicItem) bool { return item.VideoID == "" })
+		before := len(slices.DeleteFunc(slices.Clone(items[:index]), func(item youtube.MusicItem) bool { return item.VideoID == "" }))
+		expect(t, slices.Equal(got.Items, kept) && got.Index == before && got.Items[got.Index].VideoID == items[index].VideoID, "restored %+v, want %d items at %d", got, len(kept), before)
+	})
 }

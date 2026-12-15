@@ -6,24 +6,20 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
 )
 
-func hoverRow(t *testing.T, tt *ui.Tester, title string) ui.Rect {
-	t.Helper()
+func hoverRow(rt *rapid.T, tt *ui.Tester, title string) ui.Rect {
 	row, ok := tt.Find(title)
-	if !ok {
-		t.Fatalf("no row %q: %q", title, tt.Texts())
-	}
+	likeCheck(rt, ok, "no row %q: %q", title, tt.Texts())
 	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	return row
 }
 
-func swipeRowGesture(t *testing.T, a *app, tt *ui.Tester, row ui.Rect, dx float32) {
-	t.Helper()
-	a.swipeMods = 0
+func swipeRowGesture(tt *ui.Tester, row ui.Rect, dx float32, mods ui.Modifiers) {
 	x, y := row.X+row.W/2, row.Y+row.H/2
-	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.Press(ui.Point{X: x, Y: y}, mods)
 	tt.Frame()
 	for _, step := range []float32{dx / 4, dx / 2, dx} {
 		tt.MoveTo(ui.Point{X: x + step, Y: y})
@@ -33,224 +29,193 @@ func swipeRowGesture(t *testing.T, a *app, tt *ui.Tester, row ui.Rect, dx float3
 	tt.Frame()
 }
 
-func dragRow(t *testing.T, tt *ui.Tester, row ui.Rect, dx float32) {
-	t.Helper()
-	x, y := row.X+row.W/2, row.Y+row.H/2
-	tt.Press(ui.Point{X: x, Y: y}, 0)
-	tt.Frame()
-	tt.MoveTo(ui.Point{X: x + dx, Y: y})
-	tt.Frame()
-	tt.Release(ui.Point{X: x + dx, Y: y})
-	tt.Frame()
-}
-
-func TestASongsRowAddsItsTrackToTheQueueFromItsButton(t *testing.T) {
-	a, _ := playbackApp(t)
+func swipeSongRow(t testing.TB, a *app) *ui.Tester {
 	playing := tracks("a")
-	a.play(playing[0], playing)
-	tt := open(t, a, "/playlist/VLPL_metadata")
-	hoverRow(t, tt, "Linked Track")
-	if err := tt.Click("Add Linked Track to queue"); err != nil {
-		t.Fatal(err)
-	}
+	a.current.Set(playing[0])
+	a.queue.replace(playing[0], playing, 0, "")
+	a.router.Push("/playlist/VLPL_metadata")
+	tt := newTester(t, a.view, 800, 600)
 	tt.Frame()
-	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "linked-track"}) {
-		t.Fatalf("the queue holds %v", got)
-	}
-	if a.current.Peek().VideoID != "a" {
-		t.Errorf("the button played %q", a.current.Peek().VideoID)
-	}
-	if !tt.HasText("Added Linked Track to the queue") {
-		t.Errorf("the add said %q", tt.Texts())
-	}
+	return tt
 }
 
-func TestAQueueRowRemovesItsTrackFromTheButton(t *testing.T) {
-	a, _ := playbackApp(t)
+func swipeQueueRow(t testing.TB, a *app) *ui.Tester {
 	queue := tracks("a", "b", "c")
-	a.play(queue[0], queue)
+	a.current.Set(queue[0])
+	a.queue.replace(queue[0], queue, 0, "")
 	tt := newTester(t, a.view, 1180, 850)
+	tt.Frame()
+	a.nowPlaying.playerShown = true
 	a.openPlayer(tabQueue, false)
 	a.sync()
-	afterAnimations(tt)
-
-	if _, ok := tt.Find("Remove Track a from queue"); ok {
-		t.Fatal("the row of the track playing offers to remove it")
-	}
-	hoverRow(t, tt, "Track b")
-	if err := tt.Click("Remove Track b from queue"); err != nil {
-		t.Fatal(err)
-	}
 	tt.Frame()
-	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "c"}) {
-		t.Fatalf("the queue holds %v", got)
-	}
-	if !tt.HasText("Removed Track b from the queue") {
-		t.Errorf("the remove said %q", tt.Texts())
-	}
+	return tt
 }
 
-func TestSwipingASongRowAddsItToTheQueue(t *testing.T) {
-	a, _ := playbackApp(t)
-	playing := tracks("a")
-	a.play(playing[0], playing)
-	tt := open(t, a, "/playlist/VLPL_metadata")
-	row := hoverRow(t, tt, "Linked Track")
-	swipeRowGesture(t, a, tt, row, 140)
-	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "linked-track"}) {
-		t.Fatalf("the swipe left the queue holding %v", got)
-	}
-	if a.current.Peek().VideoID != "a" {
-		t.Errorf("the swipe played %q", a.current.Peek().VideoID)
-	}
+func TestASongRowAddsItsTrackToTheQueue(t *testing.T) {
+	a := likeApp(t, false)
+	tt := swipeSongRow(t, a)
+	rapid.Check(t, func(rt *rapid.T) {
+		swipe := rapid.Bool().Draw(rt, "swipe")
+		dx := float32(rapid.IntRange(swipeCommit, swipeReach).Draw(rt, "distance")) * rapid.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
+		playing := tracks("a")
+		a.current.Set(playing[0])
+		a.queue.replace(playing[0], playing, 0, "")
+		a.swipeMods = 0
+		tt.HoldModifiers(0)
+		tt.Advance(5 * time.Second)
+		row := hoverRow(rt, tt, "Linked Track")
+		if swipe {
+			swipeRowGesture(tt, row, dx, 0)
+		} else {
+			likeCheck(rt, tt.Click("Add Linked Track to queue") == nil, "no add button: %q", tt.Texts())
+			tt.Frame()
+		}
+		likeCheck(rt, slices.Equal(ids(a.queue.items()), []string{"a", "linked-track"}) && a.current.Peek().VideoID == "a" && tt.HasText("Added Linked Track to the queue"),
+			"queue %v, current %q, texts %q", ids(a.queue.items()), a.current.Peek().VideoID, tt.Texts())
+	})
 }
 
-func TestSwipingAQueueRowRemovesItFromTheQueue(t *testing.T) {
-	for _, dx := range []float32{140, -140} {
-		a, _ := playbackApp(t)
+func TestAFullSwipeOnAQueueRowRemovesIt(t *testing.T) {
+	a := likeApp(t, false)
+	tt := swipeQueueRow(t, a)
+	rapid.Check(t, func(rt *rapid.T) {
+		button := rapid.Bool().Draw(rt, "button")
+		dx := float32(rapid.IntRange(swipeCommit, swipeReach).Draw(rt, "distance")) * rapid.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
+		mods := rapid.SampledFrom([]ui.Modifiers{0, ui.Shift}).Draw(rt, "mods")
 		queue := tracks("a", "b", "c")
-		a.play(queue[0], queue)
-		tt := newTester(t, a.view, 1180, 850)
-		a.openPlayer(tabQueue, false)
-		a.sync()
-		afterAnimations(tt)
-		row := hoverRow(t, tt, "Track b")
-		swipeRowGesture(t, a, tt, row, dx)
-		if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "c"}) {
-			t.Fatalf("a swipe of %v left the queue holding %v", dx, got)
+		a.current.Set(queue[0])
+		a.queue.replace(queue[0], queue, 0, "")
+		tt.HoldModifiers(0)
+		tt.Advance(5 * time.Second)
+		row := hoverRow(rt, tt, "Track b")
+		if button {
+			likeCheck(rt, tt.Click("Remove Track b from queue") == nil, "no remove button: %q", tt.Texts())
+			tt.Frame()
+		} else {
+			a.swipeMods = mods
+			if mods != 0 {
+				tt.HoldModifiers(mods)
+			}
+			swipeRowGesture(tt, row, dx, mods)
+			tt.HoldModifiers(0)
 		}
-		if !tt.HasText("Removed Track b from the queue") {
-			t.Errorf("a swipe of %v said %q", dx, tt.Texts())
-		}
-	}
+		likeCheck(rt, slices.Equal(ids(a.queue.items()), []string{"a", "c"}) && tt.HasText("Removed Track b from the queue"), "queue %v, texts %q", ids(a.queue.items()), tt.Texts())
+	})
 }
 
 func TestAShortSwipeLeavesTheQueueAlone(t *testing.T) {
-	a, _ := playbackApp(t)
-	playing := tracks("a")
-	a.play(playing[0], playing)
-	tt := open(t, a, "/playlist/VLPL_metadata")
-	row := hoverRow(t, tt, "Linked Track")
-	swipeRowGesture(t, a, tt, row, swipeCommit/2)
-	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a"}) {
-		t.Fatalf("a short swipe left the queue holding %v", got)
-	}
+	a := likeApp(t, false)
+	tt := swipeSongRow(t, a)
+	rapid.Check(t, func(rt *rapid.T) {
+		dx := float32(rapid.IntRange(4, swipeCommit-1).Draw(rt, "distance")) * rapid.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
+		playing := tracks("a")
+		a.current.Set(playing[0])
+		a.queue.replace(playing[0], playing, 0, "")
+		a.swipeMods = 0
+		tt.HoldModifiers(0)
+		tt.Advance(5 * time.Second)
+		row := hoverRow(rt, tt, "Linked Track")
+		swipeRowGesture(tt, row, dx, 0)
+		likeCheck(rt, slices.Equal(ids(a.queue.items()), []string{"a"}), "a short swipe of %v left the queue holding %v", dx, ids(a.queue.items()))
+	})
 }
 
 func TestADragWithoutTheModifierLeavesTheQueueAlone(t *testing.T) {
-	a, _ := playbackApp(t)
-	queue := tracks("a", "b", "c")
-	a.play(queue[0], queue)
-	tt := newTester(t, a.view, 1180, 850)
-	a.openPlayer(tabQueue, false)
-	a.sync()
-	afterAnimations(tt)
-	row := hoverRow(t, tt, "Track b")
-	dragRow(t, tt, row, 140)
-	if got := ids(a.queue.items()); !slices.Equal(got, []string{"a", "b", "c"}) {
-		t.Fatalf("a plain drag left the queue holding %v", got)
-	}
+	a := likeApp(t, false)
+	tt := swipeQueueRow(t, a)
+	rapid.Check(t, func(rt *rapid.T) {
+		dx := float32(rapid.IntRange(swipeCommit, swipeReach+40).Draw(rt, "distance")) * rapid.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
+		modifier := rapid.SampledFrom([]ui.Modifiers{0, ui.Ctrl, ui.Alt}).Draw(rt, "modifier")
+		queue := tracks("a", "b", "c")
+		a.current.Set(queue[0])
+		a.queue.replace(queue[0], queue, 0, "")
+		tt.HoldModifiers(0)
+		tt.Advance(5 * time.Second)
+		row := hoverRow(rt, tt, "Track b")
+		if modifier != 0 {
+			tt.HoldModifiers(modifier)
+		}
+		x, y := row.X+row.W/2, row.Y+row.H/2
+		tt.Press(ui.Point{X: x, Y: y}, modifier)
+		tt.Frame()
+		tt.MoveTo(ui.Point{X: x + dx, Y: y})
+		tt.Frame()
+		tt.Release(ui.Point{X: x + dx, Y: y})
+		tt.Frame()
+		tt.HoldModifiers(0)
+		likeCheck(rt, slices.Equal(ids(a.queue.items()), []string{"a", "b", "c"}), "a plain drag of %v left the queue holding %v", dx, ids(a.queue.items()))
+	})
 }
 
 func TestARowStaysHoveredWhileItsMenuIsOpen(t *testing.T) {
-	a, _ := playbackApp(t)
+	a := likeApp(t, false)
 	tt := open(t, a, "/playlist/VLPL_metadata")
-	hoverRow(t, tt, "Linked Track")
-	if err := tt.Click("More options for Linked Track"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Play next") {
-		t.Fatalf("the menu is not open: %q", tt.Texts())
-	}
-	if _, ok := tt.Find("Add Linked Track to queue"); !ok {
-		t.Errorf("the row lost its buttons while its menu is open: %q", tt.Texts())
-	}
+	rapid.Check(t, func(rt *rapid.T) {
+		title := rapid.SampledFrom([]string{"Linked Track", "Unlinked Track"}).Draw(rt, "row")
+		a.menu.close()
+		tt.Advance(5 * time.Second)
+		hoverRow(rt, tt, title)
+		likeCheck(rt, tt.Click("More options for "+title) == nil, "no menu button: %q", tt.Texts())
+		tt.Frame()
+		_, button := tt.Find("Add " + title + " to queue")
+		likeCheck(rt, tt.HasText("Play next") && button, "the row lost its buttons while its menu is open: %q", tt.Texts())
+	})
 }
 
-func TestAMenuNearTheEdgeEndsWhereItsButtonEnds(t *testing.T) {
-	a, _ := playbackApp(t)
+func TestAMenuNearTheEdgeEndsInsideTheWindow(t *testing.T) {
+	a := likeApp(t, false)
 	tt := open(t, a, "/playlist/VLPL_metadata")
-	hoverRow(t, tt, "Linked Track")
-	button, ok := tt.Find("More options for Linked Track")
-	if !ok {
-		t.Fatalf("no menu button: %q", tt.Texts())
-	}
-	if err := tt.Click("More options for Linked Track"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	item, ok := tt.Find("Play next")
-	if !ok {
-		t.Fatalf("the menu is not open: %q", tt.Texts())
-	}
-	// The items are 8 inside the panel, 232 wide.
-	if got, want := item.X+item.W+8, button.X+button.W; got != want {
-		t.Errorf("the menu ends at %v, its button at %v", got, want)
-	}
+	rapid.Check(t, func(rt *rapid.T) {
+		title := rapid.SampledFrom([]string{"Linked Track", "Unlinked Track"}).Draw(rt, "row")
+		width := rapid.IntRange(900, 1200).Draw(rt, "width")
+		a.menu.close()
+		tt.Advance(5 * time.Second)
+		tt.Resize(float32(width), 700)
+		hoverRow(rt, tt, title)
+		button, ok := tt.Find("More options for " + title)
+		likeCheck(rt, ok, "no menu button: %q", tt.Texts())
+		likeCheck(rt, tt.Click("More options for "+title) == nil, "the menu did not open: %q", tt.Texts())
+		tt.Frame()
+		item, ok := tt.Find("Play next")
+		likeCheck(rt, ok, "the menu is not open: %q", tt.Texts())
+		got := item.X + item.W + 8
+		likeCheck(rt, got == button.X+button.W && item.X >= 0 && got <= float32(width), "the menu ends at %v, its button at %v in a %d wide window", got, button.X+button.W, width)
+	})
 }
 
 func TestALetGoSwipeCarriesThePointersSpeedIntoTheSpringBack(t *testing.T) {
-	for _, fast := range []bool{true, false} {
-		letGoSwipe(t, fast)
-	}
-}
-
-// letGoSwipe lets go of a short swipe, fast (the pointer still moving) or
-// after it has rested a while, and checks the spring back.
-func letGoSwipe(t *testing.T, fast bool) {
-	t.Helper()
-	a, _ := playbackApp(t)
-	playing := tracks("a")
-	a.play(playing[0], playing)
-	tt := open(t, a, "/playlist/VLPL_metadata")
-	row := hoverRow(t, tt, "Linked Track")
+	a := likeApp(t, false)
 	a.swipeMods = 0
-	// How far the row has slid: the width of the strip it uncovers.
-	fill := a.scheme().SecondaryContainer
-	slid := func() float32 {
-		img := tt.Image()
-		y := int(row.Y+row.H/2) - 12 // above the glyph
-		first, last := -1, -1
-		for px := int(row.X); px < int(row.X+row.W)/2; px++ {
-			c := img.RGBAAt(px, y)
-			if max(int(c.R)-int(fill.R), int(fill.R)-int(c.R)) <= 2 && max(int(c.B)-int(fill.B), int(fill.B)-int(c.B)) <= 2 {
-				if first < 0 {
-					first = px
-				}
-				last = px
-			}
+	var sw *swiper
+	var swipe func(ui.PointerEvent)
+	tt := newTester(t, func() {
+		a.openTheme(ui.Current(), true)
+		sw = newSwiper()
+		swipe = a.swipeRow(ui.Box(), ui.ButtonBase(), sw, swipeRowOptions{key: "row", padding: 8}, func() {})
+	}, 220, 60)
+	tt.Frame()
+	rapid.Check(t, func(rt *rapid.T) {
+		dx := float32(rapid.IntRange(20, swipeCommit-1).Draw(rt, "distance"))
+		fast := rapid.Bool().Draw(rt, "fast")
+		x := float32(100)
+		swipe(ui.PointerEvent{Kind: ui.PointerPress, Window: ui.Point{X: x}})
+		for _, step := range []float32{dx / 4, dx / 2, dx} {
+			swipe(ui.PointerEvent{Kind: ui.PointerMove, Window: ui.Point{X: x + step}})
+			tt.Frame()
 		}
-		if first < 0 {
-			return 0
+		if !fast {
+			tt.Advance(300 * time.Millisecond)
 		}
-		return float32(last - first + 1)
-	}
-	x, y := row.X+row.W/2, row.Y+row.H/2
-	tt.Press(ui.Point{X: x, Y: y}, 0)
-	for _, step := range []float32{20, 40, 60, 80} {
-		tt.MoveTo(ui.Point{X: x + step, Y: y})
-	}
-	if !fast {
-		tt.Advance(300 * time.Millisecond)
-	}
-	tt.Release(ui.Point{X: x + 80, Y: y})
-	released, furthest := slid(), float32(0)
-	for range 30 {
-		furthest = max(furthest, slid())
-		tt.Frame()
-	}
-	tt.Advance(2 * time.Second)
-	if released < 80 {
-		t.Fatalf("the row had slid %v at release, want a swipe of about 80 and its strip's padding", released)
-	}
-	if fast && furthest <= released+1 {
-		t.Errorf("the row only went back from %v (furthest %v): a fast release keeps going the way the pointer went", released, furthest)
-	}
-	if !fast && furthest > released+1 {
-		t.Errorf("a release at rest still moved on, from %v to %v", released, furthest)
-	}
-	if got := slid(); got > 0 {
-		t.Errorf("the row rests %v from its place", got)
-	}
+		swipe(ui.PointerEvent{Kind: ui.PointerRelease, Window: ui.Point{X: x + dx}})
+		released, furthest := sw.x.Peek(), sw.x.Peek()
+		for range 30 {
+			tt.Frame()
+			furthest = max(furthest, sw.x.Peek())
+		}
+		tt.Advance(2 * time.Second)
+		likeCheck(rt, released == dx, "the row had slid %v at release, want %v", released, dx)
+		likeCheck(rt, fast == (furthest > released+1), "fast=%v went back from %v to %v", fast, released, furthest)
+		likeCheck(rt, sw.x.Peek() == 0, "the row rests %v from its place", sw.x.Peek())
+	})
 }
