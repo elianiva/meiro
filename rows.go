@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -247,6 +248,7 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 	searching := r.id == routePlaylist && key.filter != ""
 	needle := strings.ToLower(strings.TrimSpace(key.filter))
 	placed := false
+	firstRow := len(rows)
 	firstShelf := true
 	for index, section := range sections {
 		if len(section.Items) == 0 {
@@ -398,6 +400,11 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 			title, body = "No songs match “"+key.filter+"”", ""
 		}
 		rows = append(rows, row{kind: rowEmpty, title: title, body: body, track: noTrack})
+	}
+	if r.id == routeLibrary && !placed {
+		shelf := key.path + "#new-playlist"
+		card := row{kind: rowGrid, shelf: shelf, items: []youtube.MusicItem{newPlaylistItem}, cards: []cardView{newCardView(newPlaylistItem, shelf, 0)}, track: noTrack}
+		rows = slices.Insert(rows, firstRow, card)
 	}
 	return rows, playable
 }
