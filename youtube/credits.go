@@ -54,9 +54,14 @@ func rendererCredits(renderer *jsonObject) (artists []string, album string) {
 	for _, source := range sources {
 		found, sourceAlbum := bylineCredits(source)
 		if len(found) > 0 {
+			if sourceAlbum == "" {
+				return found, album
+			}
 			return found, sourceAlbum
 		}
-		album = sourceAlbum
+		if sourceAlbum != "" {
+			album = sourceAlbum
+		}
 	}
 	return nil, album
 }

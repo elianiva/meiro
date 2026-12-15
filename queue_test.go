@@ -38,15 +38,26 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 			return item
 		}
 		isGenerated := func(id string) bool { _, ok := m.generated[id]; return ok }
-		firstGenerated := func(from int) int {
-			for i := max(from, 0); i < len(m.items); i++ {
-				if isGenerated(m.items[i]) {
-					return i
-				}
+		trailingGenerated := func() int {
+			start := len(m.items)
+			for start > 0 && isGenerated(m.items[start-1]) {
+				start--
 			}
-			return -1
+			return start
 		}
-		hasDivider := func() bool { r := firstGenerated(m.index + 1); return r > 0 && r < len(m.items) }
+		recStartAt := func(index int) int {
+			start := trailingGenerated()
+			switch {
+			case start == len(m.items):
+				return noRecommendations
+			case start > index:
+				return start
+			case index+1 < len(m.items):
+				return index + 1
+			}
+			return noRecommendations
+		}
+		hasDivider := func() bool { r := recStartAt(m.index); return r > 0 && r < len(m.items) }
 		removeModel := func(index int) bool {
 			if index < 0 || index >= len(m.items) || index == m.index {
 				return false
@@ -60,7 +71,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 			return true
 		}
 		moveRow := func(from, to int) bool {
-			divider, recStart := hasDivider(), firstGenerated(m.index+1)
+			divider, recStart := hasDivider(), recStartAt(m.index)
 			if divider && from == recStart {
 				return false
 			}
@@ -76,6 +87,15 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				toIndex--
 			}
 			moving := m.items[index]
+			if divider {
+				_, gen := m.generated[moving]
+				if gen && toIndex < recStart {
+					toIndex = recStart
+				}
+				if !gen && toIndex > recStart {
+					toIndex = recStart
+				}
+			}
 			rest := slices.Delete(slices.Clone(m.items), index, index+1)
 			insert := toIndex
 			if index < toIndex {
@@ -100,11 +120,16 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 		check := func(t *rapid.T) {
 			got := ids(q.items())
 			queueFail(t, !slices.Equal(got, m.items) || q.index() != m.index || q.current().VideoID != m.items[m.index], "queue %v at %d (%q); model %v at %d", got, q.index(), q.current().VideoID, m.items, m.index)
-			queueFail(t, q.recStart() != firstGenerated(m.index+1) || !maps.Equal(q.generated(), m.generated) || len(q.generated()) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(q.generated()), firstGenerated(m.index+1), len(m.generated))
+			queueFail(t, q.recStart() != recStartAt(m.index) || !maps.Equal(q.generated(), m.generated) || len(q.generated()) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(q.generated()), recStartAt(m.index), len(m.generated))
 			queueFail(t, len(slices.Compact(slices.Sorted(slices.Values(m.items)))) != len(m.items), "duplicate id in %v", m.items)
 			if q.hasDivider() {
 				item := q.at(q.recStart()).VideoID
 				queueFail(t, !isGenerated(item), "divider at %d sits on %q, not generated", q.recStart(), item)
+			}
+			if rec := q.recStart(); rec >= 0 {
+				for i := rec; i < len(m.items); i++ {
+					queueFail(t, !isGenerated(m.items[i]), "chosen track %q sits under the divider at %d (recStart %d)", m.items[i], i, rec)
+				}
 			}
 		}
 		t.Repeat(map[string]func(*rapid.T){
@@ -132,7 +157,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 					prefix = "ai"
 				}
 				item := makeItem(nextID(prefix))
-				position, recStart := len(m.items), firstGenerated(m.index+1)
+				position, recStart := len(m.items), recStartAt(m.index)
 				if recStart != -1 {
 					if m.index < recStart {
 						position = recStart
@@ -159,7 +184,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				got, ok := q.next(autoPlay, repeat)
 				want, wantOK := 0, false
 				limit := len(m.items)
-				if recStart := firstGenerated(m.index + 1); !autoPlay && recStart != -1 {
+				if recStart := recStartAt(m.index); !autoPlay && recStart != -1 {
 					limit = recStart
 				}
 				if limit != 0 && m.index < limit {
@@ -200,12 +225,9 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 					rows++
 				}
 				from, to := rapid.IntRange(0, rows-1).Draw(t, "from"), rapid.IntRange(0, rows-1).Draw(t, "to")
-				recStart := firstGenerated(m.index + 1)
+				recStart := recStartAt(m.index)
 				if hasDivider() && rapid.Bool().Draw(t, "divider") {
 					from = recStart
-				}
-				if hasDivider() && from != recStart && to != recStart && (from < recStart) != (to < recStart) {
-					t.Skip("drag crosses the divider")
 				}
 				got, want := q.moveRows([]int{from}, to), moveRow(from, to)
 				queueFail(t, got != want, "moveRows(%d, %d) = %v, want %v", from, to, got, want)
@@ -216,7 +238,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				queueFail(t, got != want, "remove(%d) = %v, want %v", index, got, want)
 			},
 			"shuffle": func(t *rapid.T) {
-				before, beforeIndex, beforeRec := slices.Clone(m.items), m.index, firstGenerated(m.index+1)
+				before, beforeIndex, beforeRec := slices.Clone(m.items), m.index, recStartAt(m.index)
 				limit := len(m.items)
 				if beforeRec != -1 && beforeRec < limit {
 					limit = beforeRec

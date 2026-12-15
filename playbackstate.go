@@ -80,7 +80,7 @@ func (q *queueData) restore(s playstate.State) {
 			q.remove(i)
 		}
 	}
-	q.recStart = q.firstGeneratedFrom(q.index + 1)
+	q.recStart = q.upcomingRecommendations(q.index)
 }
 
 func (a *app) restorePlayback(path string) {

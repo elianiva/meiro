@@ -34,6 +34,35 @@ func TestAThemeChangeUpdatesTheElementsInPlace(t *testing.T) {
 	})
 }
 
+func TestTheThemeOfAWindowGoesWithItsContent(t *testing.T) {
+	shown, th := ui.NewSignal(true), New(Config{}, false)
+	var c *ui.Context
+	recorded := func() bool {
+		activeMu.RLock()
+		defer activeMu.RUnlock()
+		_, ok := active[c]
+		return ok
+	}
+	tt := ui.NewTester(func() {
+		c = ui.Current()
+		ui.DynamicOn(shown.Get, func(on bool) {
+			if on {
+				ProvideLive(func() *Theme { return th })
+			}
+		})
+	}, 200, 200)
+	tt.Frame()
+	if !recorded() {
+		t.Fatal("the window's theme is not recorded while its content shows it")
+	}
+	shown.Set(false)
+	tt.Frame()
+	if recorded() {
+		t.Fatal("the window's theme stayed recorded after its content went")
+	}
+	noUntracked(t, tt)
+}
+
 func TestFocusHoverAndRadiusSpringsFollowGeneratedTheme(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		mode, w := rapid.SampledFrom([]Mode{Light, Dark}).Draw(t, "mode"), rapid.Float32Range(180, 320).Draw(t, "width")

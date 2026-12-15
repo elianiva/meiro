@@ -241,20 +241,36 @@ func (q *queueData) nextEligible(autoPlay bool, repeat repeatMode, skipDisliked 
 
 func (q *queueData) moveTo(index int) youtube.MusicItem {
 	q.index = index
-	q.recStart = q.firstGeneratedFrom(q.index + 1)
+	q.recStart = q.upcomingRecommendations(q.index)
 	if q.items[index].VideoID == q.playNext {
 		q.playNext = ""
 	}
 	return q.items[index]
 }
 
-func (q *queueData) firstGeneratedFrom(from int) int {
-	for index := max(from, 0); index < len(q.items); index++ {
-		if _, generated := q.generated[q.items[index].VideoID]; generated {
-			return index
+// upcomingRecommendations is where the still-upcoming recommendations start
+// after index: the trailing run of generated tracks, when it reaches past the
+// current track. It is noRecommendations when no recommendation is left
+// ahead, including after a recommendation was played and a chosen track was
+// added behind it, since that chosen track sits at the end of the queue and
+// not under the divider.
+func (q *queueData) upcomingRecommendations(index int) int {
+	start := len(q.items)
+	for start > 0 {
+		if _, generated := q.generated[q.items[start-1].VideoID]; !generated {
+			break
 		}
+		start--
 	}
-	return -1
+	switch {
+	case start == len(q.items):
+		return noRecommendations
+	case start > index:
+		return start
+	case index+1 < len(q.items):
+		return index + 1
+	}
+	return noRecommendations
 }
 
 func (q *queueData) find(videoID string) int {
@@ -586,8 +602,27 @@ func (q *queueData) moveRows(rows []int, to int) bool {
 	if q.index < 0 || q.index >= len(q.items) {
 		return false
 	}
+	if q.hasDivider() {
+		// The recommendations stay the rows under the divider: a drag of
+		// chosen rows stops at the divider and a drag of recommendations
+		// starts there, so neither side is left holding the other's rows.
+		generated := 0
+		for _, index := range indices {
+			if _, ok := q.generated[q.items[index].VideoID]; ok {
+				generated++
+			}
+		}
+		switch {
+		case generated == 0 && toIndex > q.recStart:
+			toIndex = q.recStart
+		case generated == len(indices) && toIndex < q.recStart:
+			toIndex = q.recStart
+		case generated != 0 && generated != len(indices):
+			return false
+		}
+	}
 	q.items, q.index = reorder(q.items, indices, toIndex, q.index)
-	q.recStart = q.firstGeneratedFrom(q.index + 1)
+	q.recStart = q.upcomingRecommendations(q.index)
 	return true
 }
 

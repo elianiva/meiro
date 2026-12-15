@@ -75,10 +75,7 @@ func TestPanelBylineKeepsLinkedPartsAndPrimaryArtist(t *testing.T) {
 		video := "vid" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "video")
 		page := fmt.Sprintf(`{"videoId":%q,"title":{"runs":[{"text":"Title"}]},"longBylineText":{"runs":[%s]}}`, video, strings.Join(runs, ","))
 		item, _, _ := parseMusicRenderer("playlistPanelVideoRenderer", decodeResponse([]byte(page)).(*jsonObject))
-		wantAlbum := ""
-		if len(artists) > 0 {
-			wantAlbum = album
-		}
+		wantAlbum := album
 		wantArtists := strings.Join(artists, ", ")
 		wantArtist := strings.Split(wantArtists, ", ")[0]
 		firstOpen := slices.IndexFunc(wantParts, func(p BylinePart) bool { return p.Target().Opens() })
