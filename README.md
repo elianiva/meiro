@@ -630,6 +630,9 @@ half of the title.
   Node.js on your `PATH`.
   See
   [`resources/THIRD-PARTY-NOTICES.md`](resources/THIRD-PARTY-NOTICES.md).
+- [yt-dlp-ejs](https://github.com/yt-dlp/ejs) prepares each YouTube player
+  once, and [goja](https://github.com/dop251/goja) then solves its challenges
+  inside Meiro.
 - [Google Sans](https://github.com/googlefonts/googlesans) sets the text,
   under the SIL Open Font License (`fonts/OFL.txt`).
 

@@ -233,6 +233,25 @@ func (a *app) setup() {
 	a.applyCrossfade()
 	a.openAudioCache()
 	a.openArtworkCache()
+	a.preparePlayerJS()
+}
+
+// preparePlayerJS rewrites a new YouTube player in the background, so the
+// first track that needs its challenges solved does not wait for Node.js.
+func (a *app) preparePlayerJS() {
+	root, err := mygo.App.Path(mygo.PathCache)
+	if err != nil {
+		return
+	}
+	a.playerJS.UseDir(filepath.Join(root, "Meiro Player JS"))
+	solver := a.playerJS
+	a.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), audio.ResolveTimeout)
+		defer cancel()
+		if err := solver.Prepare(ctx); err != nil {
+			log.Printf("playerjs: could not prepare the player: %v", err)
+		}
+	})
 }
 
 const artworkCacheLimit = 256 << 20

@@ -63,6 +63,27 @@ func (c *Client) Loudness(ctx context.Context, videoID string) (Loudness, error)
 }
 
 func (c *Client) AudioStream(ctx context.Context, videoID string) (string, time.Duration, error) {
+	return c.audioStream(ctx, visionOSClient, videoID, map[string]any{}, nil)
+}
+
+// Challenges solves the JavaScript challenges of one YouTube player version.
+type Challenges interface {
+	SignatureTimestamp() int
+	Signature(s string) (string, error)
+	N(n string) (string, error)
+}
+
+// TVAudioStream asks as the TV client, whose URLs carry challenges that js solves.
+func (c *Client) TVAudioStream(ctx context.Context, videoID string, js Challenges) (string, time.Duration, error) {
+	return c.audioStream(ctx, tvClient, videoID, map[string]any{
+		"playbackContext": map[string]any{"contentPlaybackContext": map[string]any{
+			"html5Preference":    "HTML5_PREF_WANTS",
+			"signatureTimestamp": js.SignatureTimestamp(),
+		}},
+	}, js)
+}
+
+func (c *Client) audioStream(ctx context.Context, client innerTubeClient, videoID string, payload map[string]any, js Challenges) (string, time.Duration, error) {
 	if c.cookieAuth != nil {
 		return "", 0, errors.New("youtube: audio streams are resolved anonymously")
 	}
@@ -74,13 +95,12 @@ func (c *Client) AudioStream(ctx context.Context, videoID string) (string, time.
 			return "", 0, err
 		}
 	}
-	raw, err := c.executeAs(ctx, visionOSClient, false, "player", map[string]any{
-		"videoId": videoID, "contentCheckOk": true, "racyCheckOk": true,
-	})
+	payload["videoId"], payload["contentCheckOk"], payload["racyCheckOk"] = videoID, true, true
+	raw, err := c.executeAs(ctx, client, false, "player", payload)
 	if err != nil {
 		return "", 0, err
 	}
-	stream, length, err := parseAudioStream(raw)
+	stream, length, err := parseAudioStream(raw, js)
 	if err != nil {
 		return "", 0, err
 	}
@@ -110,23 +130,28 @@ func (c *Client) probe(ctx context.Context, media string) error {
 	return nil
 }
 
-func parseAudioStream(raw json.RawMessage) (string, time.Duration, error) {
+type audioFormat struct {
+	MimeType         string `json:"mimeType"`
+	Bitrate          int    `json:"bitrate"`
+	URL              string `json:"url"`
+	SignatureCipher  string `json:"signatureCipher"`
+	ApproxDurationMs string `json:"approxDurationMs"`
+	IsDrc            bool   `json:"isDrc"`
+	AudioTrack       *struct {
+		AudioIsDefault bool `json:"audioIsDefault"`
+	} `json:"audioTrack"`
+}
+
+// parseAudioStream picks the best audio format. Without js it takes only
+// formats with a ready URL; with js it also deciphers signed ones.
+func parseAudioStream(raw json.RawMessage, js Challenges) (string, time.Duration, error) {
 	var response struct {
 		PlayabilityStatus struct {
 			Status string `json:"status"`
 			Reason string `json:"reason"`
 		} `json:"playabilityStatus"`
 		StreamingData struct {
-			AdaptiveFormats []struct {
-				MimeType         string `json:"mimeType"`
-				Bitrate          int    `json:"bitrate"`
-				URL              string `json:"url"`
-				ApproxDurationMs string `json:"approxDurationMs"`
-				IsDrc            bool   `json:"isDrc"`
-				AudioTrack       *struct {
-					AudioIsDefault bool `json:"audioIsDefault"`
-				} `json:"audioTrack"`
-			} `json:"adaptiveFormats"`
+			AdaptiveFormats []audioFormat `json:"adaptiveFormats"`
 		} `json:"streamingData"`
 	}
 	if err := json.Unmarshal(raw, &response); err != nil {
@@ -135,21 +160,66 @@ func parseAudioStream(raw json.RawMessage) (string, time.Duration, error) {
 	if status := response.PlayabilityStatus; status.Status != "OK" {
 		return "", 0, fmt.Errorf("youtube: player says %s: %s", status.Status, status.Reason)
 	}
-	best, bitrate, length := "", -1, time.Duration(0)
-	for _, format := range response.StreamingData.AdaptiveFormats {
+	var best *audioFormat
+	for i, format := range response.StreamingData.AdaptiveFormats {
 		isAudioOnly := strings.HasPrefix(format.MimeType, "audio/")
 		isOtherLanguage := format.AudioTrack != nil && !format.AudioTrack.AudioIsDefault
-		if !isAudioOnly || format.URL == "" || format.Bitrate <= bitrate || format.IsDrc || isOtherLanguage {
+		usable := format.URL != "" || js != nil && format.SignatureCipher != ""
+		if !isAudioOnly || !usable || best != nil && format.Bitrate <= best.Bitrate || format.IsDrc || isOtherLanguage {
 			continue
 		}
-		best, bitrate = format.URL, format.Bitrate
-		ms, _ := strconv.ParseInt(format.ApproxDurationMs, 10, 64)
-		length = time.Duration(ms) * time.Millisecond
+		best = &response.StreamingData.AdaptiveFormats[i]
 	}
-	if best == "" {
+	if best == nil {
 		return "", 0, errors.New("youtube: player lists no audio with a direct URL")
 	}
-	return best, length, nil
+	stream, err := streamURL(*best, js)
+	if err != nil {
+		return "", 0, err
+	}
+	ms, _ := strconv.ParseInt(best.ApproxDurationMs, 10, 64)
+	return stream, time.Duration(ms) * time.Millisecond, nil
+}
+
+// streamURL puts the solved signature and n challenge into the format's URL.
+func streamURL(format audioFormat, js Challenges) (string, error) {
+	if js == nil {
+		return format.URL, nil
+	}
+	raw, query := format.URL, url.Values{}
+	if raw == "" {
+		cipher, err := url.ParseQuery(format.SignatureCipher)
+		if err != nil || cipher.Get("url") == "" || cipher.Get("s") == "" {
+			return "", errors.New("youtube: format has an unreadable signatureCipher")
+		}
+		signature, err := js.Signature(cipher.Get("s"))
+		if err != nil {
+			return "", fmt.Errorf("youtube: solve the signature: %w", err)
+		}
+		param := cipher.Get("sp")
+		if param == "" {
+			param = "signature"
+		}
+		raw = cipher.Get("url")
+		query.Set(param, signature)
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("youtube: read the stream URL: %w", err)
+	}
+	values := parsed.Query()
+	if n := values.Get("n"); n != "" {
+		solved, err := js.N(n)
+		if err != nil {
+			return "", fmt.Errorf("youtube: solve the n challenge: %w", err)
+		}
+		query.Set("n", solved)
+	}
+	for key := range query {
+		values.Set(key, query.Get(key))
+	}
+	parsed.RawQuery = values.Encode()
+	return parsed.String(), nil
 }
 
 func (c *Client) ReportPlayback(ctx context.Context, videoID string) error {

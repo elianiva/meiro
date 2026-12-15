@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,7 +60,7 @@ func TestParseAudioStreamPicksHighestAllowedDirectAudio(t *testing.T) {
 				bestBitrate, wantURL, wantMS = bitrate, url, durationMS
 			}
 		}
-		gotURL, length, err := parseAudioStream([]byte(fmt.Sprintf(`{"playabilityStatus":{"status":%q},"streamingData":{"adaptiveFormats":[%s]}}`, status, strings.Join(formats, ","))))
+		gotURL, length, err := parseAudioStream([]byte(fmt.Sprintf(`{"playabilityStatus":{"status":%q},"streamingData":{"adaptiveFormats":[%s]}}`, status, strings.Join(formats, ","))), nil)
 		wantErr := status != "OK" || wantURL == ""
 		if wantErr {
 			wantURL, wantMS = "", 0
@@ -99,6 +101,67 @@ func TestAudioStreamAsksVisionOSAndProbesMedia(t *testing.T) {
 		gotURL, length, err := client.AudioStream(context.Background(), video)
 		if (err != nil) != refuse || (!refuse && (gotURL != media || length.Milliseconds() != 2000)) || len(calls) != 3 || calls[0] != "/youtubei/v1/visitor_id" || calls[1] != "/youtubei/v1/player" || calls[2] != "/m"+suffix || playerVisitor != visitor || probeRange != "bytes=0-0" || !strings.Contains(playerBody, `"clientName":"VISIONOS"`) || !strings.Contains(playerBody, fmt.Sprintf(`"videoId":%q`, video)) || !strings.Contains(playerBody, fmt.Sprintf(`"visitorData":%q`, visitor)) {
 			t.Fatalf("refuse=%t got %q %dms %v calls=%v visitor=%q range=%q body=%s", refuse, gotURL, length.Milliseconds(), err, calls, playerVisitor, probeRange, playerBody)
+		}
+	})
+}
+
+// shoutBack solves a challenge by upper-casing the signature and reversing n.
+type shoutBack struct{ sts int }
+
+func (s shoutBack) SignatureTimestamp() int          { return s.sts }
+func (shoutBack) Signature(v string) (string, error) { return strings.ToUpper(v), nil }
+func (shoutBack) N(v string) (string, error) {
+	r := []rune(v)
+	slices.Reverse(r)
+	return string(r), nil
+}
+
+func TestTVAudioStreamSolvesTheSignatureAndN(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		sig, n := rapid.StringMatching(`[a-z0-9]{1,20}`).Draw(t, "sig"), rapid.StringMatching(`[A-Za-z0-9_-]{1,20}`).Draw(t, "n")
+		param, sts := rapid.SampledFrom([]string{"", "sig", "lsig"}).Draw(t, "sp"), rapid.IntRange(10000, 99999).Draw(t, "sts")
+		ciphered := rapid.Bool().Draw(t, "ciphered")
+		media := "https://media.test/m?id=1&n=" + url.QueryEscape(n)
+		format := fmt.Sprintf(`"url":%q`, media)
+		if ciphered {
+			cipher := url.Values{"s": {sig}, "url": {media}}
+			if param != "" {
+				cipher.Set("sp", param)
+			}
+			format = fmt.Sprintf(`"signatureCipher":%q`, cipher.Encode())
+		}
+		reversed := []rune(n)
+		slices.Reverse(reversed)
+		playerBody, probed := "", url.Values(nil)
+		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			data := []byte{}
+			if r.Body != nil {
+				data, _ = io.ReadAll(r.Body)
+			}
+			body, status := `{"responseContext":{"visitorData":"V"}}`, http.StatusOK
+			switch r.URL.Path {
+			case "/youtubei/v1/player":
+				playerBody = string(data)
+				body = `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","bitrate":1,"approxDurationMs":"2000",` + format + `}]}}`
+			case "/m":
+				probed, status = r.URL.Query(), http.StatusPartialContent
+			}
+			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		got, length, err := client.TVAudioStream(context.Background(), "vid", shoutBack{sts})
+		if err != nil || length.Milliseconds() != 2000 {
+			t.Fatalf("got %q %v %v", got, length, err)
+		}
+		if !strings.Contains(playerBody, `"clientName":"TVHTML5"`) || !strings.Contains(playerBody, fmt.Sprintf(`"signatureTimestamp":%d`, sts)) {
+			t.Fatalf("player request %s lacks the TV client or signature timestamp %d", playerBody, sts)
+		}
+		wantSig := map[bool]string{true: strings.ToUpper(sig)}[ciphered]
+		key := param
+		if key == "" {
+			key = "signature"
+		}
+		if probed.Get("n") != string(reversed) || probed.Get("id") != "1" || probed.Get(key) != wantSig {
+			t.Fatalf("ciphered=%t sp=%q: probed %v; want n=%q %s=%q", ciphered, param, probed, string(reversed), key, wantSig)
 		}
 	})
 }

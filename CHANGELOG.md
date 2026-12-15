@@ -6,10 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Tracks start faster when YouTube holds back the audio link.** Meiro now solves YouTube's challenges itself, in a few milliseconds, instead of running yt-dlp, which took 2 to 6 seconds a track. It prepares each new YouTube player once, with Node.js or the bundled QuickJS, and keeps it, so only the first track after YouTube changes its player waits a few seconds more. yt-dlp is still there when this fails.
+
 ### Fixed
 
 - The Library always shows the New playlist card, so you can make a playlist when your library is empty or only holds songs.
 - Removing a song you added between recommendations moves the divider back above all of them. Before, one recommendation stayed above the divider until the next song started, and a song you added next went in after it.
+- **A track that YouTube stops serving comes back sooner.** When YouTube refuses the audio of a track partway through, Meiro now gets a new link from another source instead of asking for the same kind of link again.
 
 ## [0.9.3] - 2026-12-12
 

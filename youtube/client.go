@@ -167,9 +167,16 @@ const (
 
 const visionOSClient innerTubeClient = "VISIONOS"
 
+const tvClient innerTubeClient = "TVHTML5"
+
 const (
 	visionOSVersion   = "1.02"
 	visionOSUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+)
+
+const (
+	tvVersion   = "5.20260707"
+	tvUserAgent = "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1"
 )
 
 const (
@@ -196,6 +203,8 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 		clientName, clientID, clientVersion = "ANDROID_MUSIC", "21", androidMusicVersion
 	case visionOSClient:
 		clientName, clientID, clientVersion = "VISIONOS", "101", visionOSVersion
+	case tvClient:
+		clientName, clientID, clientVersion = "TVHTML5", "7", tvVersion
 	}
 	requestContext := c.context()
 	requestContext.Client.ClientName = clientName
@@ -204,6 +213,11 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 		device := &requestContext.Client
 		device.DeviceMake, device.DeviceModel, device.UserAgent = "Apple", "RealityDevice17,1", visionOSUserAgent
 		device.OSName, device.OSVersion = "visionOS", "26.5.23O471"
+	}
+	if client == tvClient {
+		device := &requestContext.Client
+		device.DeviceMake, device.DeviceModel, device.UserAgent = "Samsung", "UKS9800", tvUserAgent
+		device.OSName, device.OSVersion = "Tizen", "2.4.0"
 	}
 	if c.cookieAuth != nil {
 		requestContext.User = &clientUserContext{OnBehalfOfUser: c.cookieAuth.onBehalfOfUser}
@@ -241,6 +255,9 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	}
 	if client == visionOSClient {
 		req.Header.Set("User-Agent", visionOSUserAgent)
+	}
+	if client == tvClient {
+		req.Header.Set("User-Agent", tvUserAgent)
 	}
 	origin := parsedURL.Scheme + "://" + parsedURL.Host
 	req.Header.Set("Origin", origin)

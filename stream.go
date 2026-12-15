@@ -4,15 +4,22 @@ import (
 	"context"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/elianiva/meiro/internal/audio"
+	"github.com/elianiva/meiro/internal/playerjs"
 	"github.com/elianiva/meiro/internal/ytdlp"
 	"github.com/elianiva/meiro/youtube"
 )
 
-func resolveAudio(client *youtube.Client, auth *audioAuth, traces *resolveTraces) audio.Resolver {
+const (
+	directSource = "YouTube player request"
+	solvedSource = "YouTube TV player request, solved by Meiro"
+)
+
+func resolveAudio(client *youtube.Client, js *playerjs.Solver, auth *audioAuth, traces *resolveTraces, bans *visionOSBans) audio.Resolver {
 	return func(ctx context.Context, videoID string) (string, time.Duration, error) {
 		trace := resolveTrace{VideoID: videoID, Signed: false}
 		started := time.Now()
@@ -23,22 +30,77 @@ func resolveAudio(client *youtube.Client, auth *audioAuth, traces *resolveTraces
 			trace.Run, trace.URL = run, url
 			return url, total, err
 		}
-		url, total, err := client.AudioStream(ctx, videoID)
-		if err == nil {
-			trace.Source, trace.URL = "YouTube player request", url
-			return url, total, nil
+		if bans.banned(videoID) {
+			trace.DirectError = "skipped: googlevideo refused a VisionOS URL for this track"
+		} else {
+			url, total, err := client.AudioStream(ctx, videoID)
+			if err == nil {
+				trace.Source, trace.URL = directSource, url
+				return url, total, nil
+			}
+			trace.DirectError = err.Error()
+			if ctx.Err() != nil {
+				return "", 0, err
+			}
+			log.Printf("playback: direct resolve failed video_id=%s, solving the TV player: %v", videoID, err)
 		}
-		trace.DirectError = err.Error()
+		player, err := js.Player(ctx)
+		if err == nil {
+			trace.Player = player.Hash()
+			var url string
+			var total time.Duration
+			if url, total, err = client.TVAudioStream(ctx, videoID, player); err == nil {
+				trace.Source, trace.URL = solvedSource, url
+				return url, total, nil
+			}
+		}
+		trace.SolvedError = err.Error()
 		if ctx.Err() != nil {
 			return "", 0, err
 		}
-		log.Printf("playback: direct resolve failed video_id=%s, trying yt-dlp: %v", videoID, err)
+		log.Printf("playback: solved resolve failed video_id=%s, trying yt-dlp: %v", videoID, err)
 		trace.Source = "yt-dlp"
-		var run ytdlp.Run
-		url, total, run, err = ytdlp.Resolve(ctx, videoID, "")
+		url, total, run, err := ytdlp.Resolve(ctx, videoID, "")
 		trace.Run, trace.URL = run, url
 		return url, total, err
 	}
+}
+
+const visionOSBanFor = 2 * time.Minute
+
+// visionOSBans keeps a track off the VisionOS client for a while after
+// googlevideo refused a URL from it. The client would hand out the same kind
+// of URL again, so recovery solves the TV player instead.
+type visionOSBans struct {
+	mu    sync.Mutex
+	until map[string]time.Time
+}
+
+func (b *visionOSBans) ban(videoID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := time.Now()
+	for id, until := range b.until {
+		if now.After(until) {
+			delete(b.until, id)
+		}
+	}
+	if b.until == nil {
+		b.until = make(map[string]time.Time)
+	}
+	b.until[videoID] = now.Add(visionOSBanFor)
+}
+
+func (b *visionOSBans) banned(videoID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	until, ok := b.until[videoID]
+	return ok && time.Now().Before(until)
+}
+
+func refused(failure string) bool {
+	failure = strings.ToLower(failure)
+	return strings.Contains(failure, "server returned 403") || strings.Contains(failure, "403 forbidden")
 }
 
 type audioAuth struct {
@@ -288,6 +350,10 @@ func (a *app) recoverStream(failure string) bool {
 	}
 	a.recoveries++
 	attempt := a.recoveries
+	if trace, ok := a.traces.get(item.VideoID); ok && trace.viaVisionOS() && refused(failure) {
+		log.Printf("playback: googlevideo refused the VisionOS URL video_id=%s, solving the TV player for %s", item.VideoID, visionOSBanFor)
+		a.visionOSBans.ban(item.VideoID)
+	}
 	at := a.player.Position()
 	if attempt == 1 {
 		a.recoveredFrom = at

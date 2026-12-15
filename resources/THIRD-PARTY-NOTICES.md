@@ -23,6 +23,22 @@ repository lists it.
 
 ## QuickJS
 
-Runs the JavaScript that yt-dlp needs to solve YouTube's challenges. This is
+Runs the JavaScript that yt-dlp and Meiro need to solve YouTube's challenges. This is
 the QuickJS engine from <https://github.com/quickjs-ng/quickjs>, licensed under
 the MIT License (the text is in `licenses/quickjs-MIT.txt`).
+
+## Software built into Meiro
+
+### yt-dlp challenge solver
+
+Meiro embeds the challenge solver scripts of
+[yt-dlp-ejs](https://github.com/yt-dlp/ejs) 0.8.0, released into the public
+domain under the Unlicense. They bundle
+[meriyah](https://github.com/meriyah/meriyah) under the ISC License and
+[astring](https://github.com/davidbonnet/astring) under the MIT License; the
+header of `internal/playerjs/ejs/lib.min.js` carries both notices.
+
+### goja
+
+Meiro runs the solver's output in [goja](https://github.com/dop251/goja), a
+JavaScript engine written in Go, licensed under the MIT License.

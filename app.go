@@ -21,6 +21,7 @@ import (
 	"github.com/elianiva/meiro/internal/lru"
 	"github.com/elianiva/meiro/internal/lyrics"
 	"github.com/elianiva/meiro/internal/mcpcontrol"
+	"github.com/elianiva/meiro/internal/playerjs"
 	"github.com/elianiva/meiro/internal/posthog"
 	"github.com/elianiva/meiro/internal/proc"
 	"github.com/elianiva/meiro/internal/report"
@@ -171,6 +172,8 @@ type app struct {
 	audioCache         *audio.Cache
 	audioAuth          audioAuth
 	traces             resolveTraces
+	playerJS           *playerjs.Solver
+	visionOSBans       visionOSBans
 	nerd               *ui.Signal[bool]
 	playing            playingAudio
 	retiredAudioCaches []*audio.Cache
@@ -240,7 +243,8 @@ func newApp() *app {
 	a.palette = command.NewState()
 	a.notifications = mygo.NotificationsSupported
 	a.scrobble = newScrobbler()
-	a.playback = newPlayback(audio.NewURLs(resolveAudio(youtube.NewClient(youtube.Options{}), &a.audioAuth, &a.traces)), a.settings.Volume)
+	a.playerJS = playerjs.New(playerjs.Origin)
+	a.playback = newPlayback(audio.NewURLs(resolveAudio(youtube.NewClient(youtube.Options{}), a.playerJS, &a.audioAuth, &a.traces, &a.visionOSBans)), a.settings.Volume)
 	a.aiFilter = newAIFilter()
 	a.cacheSongsText = strconv.Itoa(a.settings.CacheSongs)
 	a.run = func(work func()) {

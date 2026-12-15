@@ -36,36 +36,15 @@ type Run struct {
 	JSRuntime string
 }
 
+// Resolve runs yt-dlp with a JavaScript runtime. Meiro asks the VisionOS
+// client itself first, so yt-dlp's solver-less mode would only ask it again.
 func Resolve(ctx context.Context, videoID, cookie string) (string, time.Duration, Run, error) {
-	if cookie != "" {
-		return resolve(ctx, videoID, false, cookie)
-	}
-	const withoutSolver = true
-	streamURL, total, run, err := resolve(ctx, videoID, withoutSolver, "")
-	if err == nil {
-		return streamURL, total, run, nil
-	}
-	if ctx.Err() != nil {
-		return "", 0, run, err
-	}
-	log.Printf("playback: js-less resolve failed video_id=%s, retrying with the solver: %v", videoID, err)
-	return resolve(ctx, videoID, false, "")
-}
-
-func resolve(ctx context.Context, videoID string, jsless bool, cookie string) (string, time.Duration, Run, error) {
 	path, err := proc.Tool("yt-dlp")
 	if err != nil {
 		return "", 0, Run{}, ErrMissing
 	}
-	jsRuntime := "none"
-	var runtimeArgs []string
-	extractorArgs := skipManifestsArg
-	if jsless {
-		extractorArgs += ";" + visionosClientArg
-	} else {
-		jsRuntime, runtimeArgs = jsRuntimeArgs()
-	}
-	args := []string{"-f", "bestaudio", "-g", "--no-playlist", "--extractor-args", extractorArgs}
+	jsRuntime, runtimeArgs := jsRuntimeArgs()
+	args := []string{"-f", "bestaudio", "-g", "--no-playlist", "--extractor-args", skipManifestsArg}
 	args = append(args, runtimeArgs...)
 	run := Run{JSRuntime: jsRuntime}
 	if cookie != "" {

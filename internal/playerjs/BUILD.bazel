@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "playerjs",
+    srcs = ["playerjs.go"],
+    embedsrcs = [
+        "ejs/core.min.js",
+        "ejs/lib.min.js",
+    ],
+    importpath = "github.com/elianiva/meiro/internal/playerjs",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/proc",
+        "@com_github_dop251_goja//:goja",
+    ],
+)
+
+go_test(
+    name = "playerjs_test",
+    srcs = ["playerjs_test.go"],
+    embed = [":playerjs"],
+    deps = ["@net_pgregory_rapid//:rapid"],
+)
