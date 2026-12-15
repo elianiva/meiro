@@ -25,15 +25,21 @@ func resolveAudio(client *youtube.Client, js *playerjs.Solver, auth *audioAuth, 
 		started := time.Now()
 		defer func() { trace.Elapsed = time.Since(started); traces.put(trace) }()
 		cookie, signed := auth.get()
+		playback := client
+		if cookie != "" {
+			trace.Signed = true
+			if signed != nil {
+				playback = signed
+			}
+		}
 		switch {
 		case cookie != "":
 			// The VisionOS client cannot ask as an account, so a signed-in
 			// track starts with the TV player as its account.
-			trace.Signed, client = true, signed
 		case bans.banned(videoID):
 			trace.DirectError = "skipped: googlevideo refused a VisionOS URL for this track"
 		default:
-			url, total, err := client.AudioStream(ctx, videoID)
+			url, total, err := playback.AudioStream(ctx, videoID)
 			if err == nil {
 				trace.Source, trace.URL = directSource, url
 				return url, total, nil
@@ -49,7 +55,7 @@ func resolveAudio(client *youtube.Client, js *playerjs.Solver, auth *audioAuth, 
 			trace.Player = player.Hash()
 			var url string
 			var total time.Duration
-			if url, total, err = client.TVAudioStream(ctx, videoID, player); err == nil {
+			if url, total, err = playback.TVAudioStream(ctx, videoID, player); err == nil {
 				trace.Source, trace.URL = solvedSource, url
 				return url, total, nil
 			}
