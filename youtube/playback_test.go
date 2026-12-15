@@ -2,6 +2,7 @@ package youtube
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,37 +37,82 @@ func TestParseLoudnessReadsMetadataOrRejects(t *testing.T) {
 	})
 }
 
-func TestParseAudioStreamPicksHighestAllowedDirectAudio(t *testing.T) {
+// xtags encodes an audio content tag the way YouTube sends it: a protobuf
+// entry {1: "acont", 2: value} inside the outer list, in unpadded base64url.
+func xtags(value string) string {
+	entry := "\n\x05acont\x12" + string(rune(len(value))) + value
+	return base64.RawURLEncoding.EncodeToString([]byte("\n" + string(rune(len(entry))) + entry))
+}
+
+func TestParseAudioStreamPrefersTheOriginalOpusTrack(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		status := rapid.SampledFrom([]string{"OK", "LOGIN_REQUIRED", ""}).Draw(t, "status")
+		status := rapid.SampledFrom([]string{"OK", "OK", "OK", "LOGIN_REQUIRED"}).Draw(t, "status")
+		type drawn struct {
+			url, mime, acont   string
+			bitrate, ms, track int
+		}
 		var formats []string
-		bestBitrate, wantMS, wantURL := -1, 0, ""
-		for i := range rapid.IntRange(0, 5).Draw(t, "formats") {
-			mime, bitrate := rapid.SampledFrom([]string{"audio/webm", "audio/mp4", "video/mp4", "text/plain", ""}).Draw(t, "mime"), rapid.IntRange(0, 300000).Draw(t, "bitrate")
-			urlPresent, drc, trackMode, ms, durPresent := rapid.Bool().Draw(t, "url"), rapid.Bool().Draw(t, "drc"), rapid.IntRange(0, 2).Draw(t, "track"), rapid.IntRange(0, 600000).Draw(t, "ms"), rapid.Bool().Draw(t, "duration")
-			url := fmt.Sprintf("https://v/%d", i)
-			trackField := map[int]string{0: "", 1: `,"audioTrack":{"audioIsDefault":true}`, 2: `,"audioTrack":{"audioIsDefault":false}`}[trackMode]
-			urlField, durField, durationMS := "", "", 0
+		var playable []drawn
+		for i := range rapid.IntRange(0, 6).Draw(t, "formats") {
+			f := drawn{
+				url:     fmt.Sprintf("https://v/%d", i),
+				mime:    rapid.SampledFrom([]string{"audio/webm; codecs=\"opus\"", "audio/mp4; codecs=\"mp4a.40.2\"", "video/mp4"}).Draw(t, "mime"),
+				acont:   rapid.SampledFrom([]string{"", "original", "dubbed-auto"}).Draw(t, "acont"),
+				bitrate: rapid.IntRange(0, 300000).Draw(t, "bitrate"),
+				ms:      rapid.IntRange(1, 600000).Draw(t, "ms"),
+				track:   rapid.IntRange(0, 2).Draw(t, "track"),
+			}
+			urlPresent, drc := rapid.IntRange(0, 3).Draw(t, "url") > 0, rapid.IntRange(0, 3).Draw(t, "drc") == 0
+			fields := fmt.Sprintf(`"mimeType":%q,"bitrate":%d,"isDrc":%t,"approxDurationMs":"%d"`, f.mime, f.bitrate, drc, f.ms)
 			if urlPresent {
-				urlField = fmt.Sprintf(`,"url":%q`, url)
+				fields += fmt.Sprintf(`,"url":%q`, f.url)
 			}
-			if durPresent {
-				durField = fmt.Sprintf(`,"approxDurationMs":"%d"`, ms)
-				durationMS = ms
+			if f.acont != "" {
+				fields += fmt.Sprintf(`,"xtags":%q`, xtags(f.acont))
 			}
-			formats = append(formats, fmt.Sprintf(`{"mimeType":%q,"bitrate":%d%s,"isDrc":%t%s%s}`, mime, bitrate, urlField, drc, trackField, durField))
-			eligible := strings.HasPrefix(mime, "audio/") && urlPresent && bitrate > bestBitrate && !drc && trackMode != 2
-			if eligible {
-				bestBitrate, wantURL, wantMS = bitrate, url, durationMS
+			fields += map[int]string{0: "", 1: `,"audioTrack":{"audioIsDefault":true}`, 2: `,"audioTrack":{"audioIsDefault":false}`}[f.track]
+			formats = append(formats, "{"+fields+"}")
+			if strings.HasPrefix(f.mime, "audio/") && urlPresent && !drc {
+				playable = append(playable, f)
 			}
+		}
+		// The original recording wins, then YouTube's default track, then any.
+		candidates := playable
+		for _, keep := range []func(drawn) bool{
+			func(f drawn) bool { return f.acont == "original" },
+			func(f drawn) bool { return f.track == 1 },
+		} {
+			var kept []drawn
+			for _, f := range playable {
+				if keep(f) {
+					kept = append(kept, f)
+				}
+			}
+			if len(kept) > 0 {
+				candidates = kept
+				break
+			}
+		}
+		// Within them, Opus beats AAC at any bitrate; the first of equals wins.
+		var want *drawn
+		for i, f := range candidates {
+			opus := strings.HasPrefix(f.mime, "audio/webm")
+			if want == nil {
+				want = &candidates[i]
+				continue
+			}
+			wantOpus := strings.HasPrefix(want.mime, "audio/webm")
+			if opus && !wantOpus || opus == wantOpus && f.bitrate > want.bitrate {
+				want = &candidates[i]
+			}
+		}
+		wantURL, wantMS := "", 0
+		if status == "OK" && want != nil {
+			wantURL, wantMS = want.url, want.ms
 		}
 		gotURL, length, err := parseAudioStream([]byte(fmt.Sprintf(`{"playabilityStatus":{"status":%q},"streamingData":{"adaptiveFormats":[%s]}}`, status, strings.Join(formats, ","))), nil)
-		wantErr := status != "OK" || wantURL == ""
-		if wantErr {
-			wantURL, wantMS = "", 0
-		}
-		if (err != nil) != wantErr || gotURL != wantURL || length.Milliseconds() != int64(wantMS) {
-			t.Fatalf("status=%q formats=%s: got %q %dms %v; want %q %dms err=%t", status, strings.Join(formats, ","), gotURL, length.Milliseconds(), err, wantURL, wantMS, wantErr)
+		if (err != nil) != (wantURL == "") || gotURL != wantURL || length.Milliseconds() != int64(wantMS) {
+			t.Fatalf("status=%q formats=%s: got %q %dms %v; want %q %dms", status, strings.Join(formats, ","), gotURL, length.Milliseconds(), err, wantURL, wantMS)
 		}
 	})
 }

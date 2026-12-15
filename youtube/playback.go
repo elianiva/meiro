@@ -1,8 +1,10 @@
 package youtube
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -137,6 +139,7 @@ type audioFormat struct {
 	SignatureCipher  string `json:"signatureCipher"`
 	ApproxDurationMs string `json:"approxDurationMs"`
 	IsDrc            bool   `json:"isDrc"`
+	Xtags            string `json:"xtags"`
 	AudioTrack       *struct {
 		AudioIsDefault bool `json:"audioIsDefault"`
 	} `json:"audioTrack"`
@@ -160,18 +163,22 @@ func parseAudioStream(raw json.RawMessage, js Challenges) (string, time.Duration
 	if status := response.PlayabilityStatus; status.Status != "OK" {
 		return "", 0, fmt.Errorf("youtube: player says %s: %s", status.Status, status.Reason)
 	}
-	var best *audioFormat
-	for i, format := range response.StreamingData.AdaptiveFormats {
-		isAudioOnly := strings.HasPrefix(format.MimeType, "audio/")
-		isOtherLanguage := format.AudioTrack != nil && !format.AudioTrack.AudioIsDefault
+	var playable []audioFormat
+	for _, format := range response.StreamingData.AdaptiveFormats {
 		usable := format.URL != "" || js != nil && format.SignatureCipher != ""
-		if !isAudioOnly || !usable || best != nil && format.Bitrate <= best.Bitrate || format.IsDrc || isOtherLanguage {
-			continue
+		if strings.HasPrefix(format.MimeType, "audio/") && usable && !format.IsDrc {
+			playable = append(playable, format)
 		}
-		best = &response.StreamingData.AdaptiveFormats[i]
 	}
-	if best == nil {
+	if len(playable) == 0 {
 		return "", 0, errors.New("youtube: player lists no audio with a direct URL")
+	}
+	candidates := originalTrack(playable)
+	best := &candidates[0]
+	for i := range candidates[1:] {
+		if betterAudio(candidates[i+1], *best) {
+			best = &candidates[i+1]
+		}
 	}
 	stream, err := streamURL(*best, js)
 	if err != nil {
@@ -179,6 +186,47 @@ func parseAudioStream(raw json.RawMessage, js Challenges) (string, time.Duration
 	}
 	ms, _ := strconv.ParseInt(best.ApproxDurationMs, 10, 64)
 	return stream, time.Duration(ms) * time.Millisecond, nil
+}
+
+// originalTrack keeps the formats of the original recording. A dubbed track can
+// outrank the original by bitrate, so the language decides before the quality.
+func originalTrack(formats []audioFormat) []audioFormat {
+	var original, byDefault []audioFormat
+	for _, format := range formats {
+		if isOriginalAudio(format.Xtags) {
+			original = append(original, format)
+		}
+		if format.AudioTrack != nil && format.AudioTrack.AudioIsDefault {
+			byDefault = append(byDefault, format)
+		}
+	}
+	switch {
+	case len(original) > 0:
+		return original
+	case len(byDefault) > 0:
+		return byDefault
+	}
+	return formats
+}
+
+// originalAudioTag is the xtags entry {1: "acont", 2: "original"}, encoded as protobuf.
+var originalAudioTag = []byte("\n\x05acont\x12\x08original")
+
+func isOriginalAudio(xtags string) bool {
+	if xtags == "" {
+		return false
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(xtags, "="))
+	return err == nil && bytes.Contains(decoded, originalAudioTag)
+}
+
+// betterAudio prefers Opus in WebM over AAC in MP4, then the higher bitrate.
+func betterAudio(a, b audioFormat) bool {
+	aOpus, bOpus := strings.HasPrefix(a.MimeType, "audio/webm"), strings.HasPrefix(b.MimeType, "audio/webm")
+	if aOpus != bOpus {
+		return aOpus
+	}
+	return a.Bitrate > b.Bitrate
 }
 
 // streamURL puts the solved signature and n challenge into the format's URL.

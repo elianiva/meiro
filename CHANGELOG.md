@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Tracks start faster when YouTube holds back the audio link.** Meiro now solves YouTube's challenges itself, in a few milliseconds, instead of running yt-dlp, which took 2 to 6 seconds a track. It prepares each new YouTube player once, with Node.js or the bundled QuickJS, and keeps it, so only the first track after YouTube changes its player waits a few seconds more. yt-dlp is still there when this fails.
+- **Opus audio in the original language.** When YouTube offers a track in several formats, Meiro plays the Opus stream before AAC, and plays the original recording before a dubbed track, even when YouTube's default for your region is the dub.
 
 ### Fixed
 
