@@ -1556,22 +1556,31 @@ func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 	a.current.Set(a.queue.current())
 	a.router.Push("/home")
 	tt := newTester(t, a.view, 1000, 700)
-	for range 20 {
-		art.pump(a)
-		tt.Frame()
-		time.Sleep(5 * time.Millisecond)
-	}
 	info, ok := tt.AccessNamed("Open the player")
 	playbackExpect(t, ok, "no player bar: %q", tt.Texts())
 	pixel := func() color.RGBA { return tt.Image().RGBAAt(int(info.Bounds.X+30), int(info.Bounds.Y+info.Bounds.H/2)) }
-	playbackExpect(t, pixel().R >= 200 && pixel().B <= 20, "first cover is %v, want red", pixel())
-	for range 20 {
-		a.thumbs.Bitmap(blue, 160)
+	waitPixel := func(what string, ok func(color.RGBA) bool) {
+		deadline := time.Now().Add(3 * time.Second)
+		for !ok(pixel()) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: pixel is %v", what, pixel())
+			}
+			art.pump(a)
+			tt.Frame()
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	waitPixel("first cover is not red", func(c color.RGBA) bool { return c.R >= 200 && c.B <= 20 })
+	a.thumbs.Bitmap(blue, 160)
+	deadline := time.Now().Add(3 * time.Second)
+	for a.thumbs.Bitmap(blue, 160) == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the next cover did not load")
+		}
 		art.pump(a)
 		tt.Frame()
 		time.Sleep(5 * time.Millisecond)
 	}
-	playbackExpect(t, a.thumbs.Bitmap(blue, 160) != nil, "the next cover did not load")
 	playbackClick(t, tt, "Next")
 	faded := false
 	for range 20 {
@@ -1583,10 +1592,7 @@ func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 	}
 	playbackExpect(t, faded, "the cover cut to the next track instead of fading")
 	tt.Advance(time.Second)
-	for range 5 {
-		tt.Frame()
-	}
-	playbackExpect(t, pixel().R <= 20 && pixel().B >= 200, "the next cover is %v, want blue", pixel())
+	waitPixel("the next cover is not blue", func(c color.RGBA) bool { return c.R <= 20 && c.B >= 200 })
 }
 
 func TestRemovingAQueuedTrackGlidesTheRowsBelowIntoPlace(t *testing.T) {

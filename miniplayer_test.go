@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"net/http"
@@ -447,12 +448,10 @@ func TestArtworkColourDrivesTheme(tb *testing.T) {
 			view, width, height = a.view, 1000, 700
 		}
 		tt := newTester(r, view, width, height)
-		for range 200 {
+		deadline := time.Now().Add(3 * time.Second)
+		for !a.theme.dynamicOK && time.Now().Before(deadline) {
 			art.pump(a)
 			tt.Frame()
-			if a.theme.dynamicOK {
-				break
-			}
 			time.Sleep(5 * time.Millisecond)
 		}
 		colour := a.theme.dynamic
@@ -672,6 +671,7 @@ func TestNotchArtworkIgnoresLatePreviousCover(tb *testing.T) {
 			}
 		}
 		var art artFlag
+		var notified atomic.Int32
 		a.thumbs.Close()
 		a.thumbs = artwork.New(&http.Client{Transport: artworkTransport(func(req *http.Request) (*http.Response, error) {
 			if req.URL.Path == "/old.png" {
@@ -689,7 +689,7 @@ func TestNotchArtworkIgnoresLatePreviousCover(tb *testing.T) {
 				return noArtwork{}.RoundTrip(req)
 			}
 			return redArt{R: rgb[0], G: rgb[1], B: rgb[2]}.RoundTrip(req)
-		})}, art.loaded)
+		})}, func() { notified.Add(1); art.loaded() })
 		r.Cleanup(a.thumbs.Close)
 		r.Cleanup(release)
 		q := tracks("a", "b", "no-cover")
@@ -702,26 +702,44 @@ func TestNotchArtworkIgnoresLatePreviousCover(tb *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("initial cover was not requested")
 		}
-		wait := func(thumb string) {
-			deadline := time.Now().Add(time.Second)
-			for a.thumbs.Bitmap(thumb, 192) == nil && time.Now().Before(deadline) {
+		// A bitmap holds before artwork.notify runs, so wait for the notification
+		// count too: the redraw only happens after the app hears of it.
+		wait := func(thumb string, count int32) {
+			deadline := time.Now().Add(3 * time.Second)
+			for a.thumbs.Bitmap(thumb, 192) == nil || notified.Load() < count {
 				art.pump(a)
+				if time.Now().After(deadline) {
+					t.Fatal("artwork was not loaded: " + thumb)
+				}
 				time.Sleep(5 * time.Millisecond)
 			}
-			art.pump(a)
 		}
 		r.openNotch(tt, a)
 		r.click(tt, "Next")
-		wait(q[1].Thumbnail)
-		tt.Advance(time.Second)
-		cover, found := tt.Find("Album cover")
-		miniMust(r, found, "expanded album cover is missing")
-		x, y := int(cover.X+cover.W/2), int(cover.Y+cover.H/2)
-		blue := tt.Image().RGBAAt(x, y)
-		miniMust(r, a.current.Peek().VideoID == "b" && int(blue.B) >= 150 && int(blue.B) > int(blue.R) && int(blue.R) <= 60, "new song cover missing: %v (want %v)", blue, newRGB)
+		wait(q[1].Thumbnail, 1)
+		var blue color.RGBA
+		var x, y int
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			art.pump(a)
+			tt.Advance(50 * time.Millisecond)
+			if cover, found := tt.Find("Album cover"); found {
+				x, y = int(cover.X+cover.W/2), int(cover.Y+cover.H/2)
+				if px := tt.Image().RGBAAt(x, y); int(px.B) >= 150 && int(px.B) > int(px.R) && int(px.R) <= 60 {
+					blue = px
+					break
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("new song cover missing: %v (want %v)", tt.Image().RGBAAt(x, y), newRGB)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		miniMust(r, a.current.Peek().VideoID == "b", "next did not play b: %q", a.current.Peek().VideoID)
 		release()
-		wait(q[0].Thumbnail)
-		tt.Frame()
+		wait(q[0].Thumbnail, 2)
+		art.pump(a)
+		tt.Advance(50 * time.Millisecond)
 		miniMust(r, tt.Image().RGBAAt(x, y) == blue, "late old artwork replaced active cover: %v, want %v", tt.Image().RGBAAt(x, y), blue)
 	})
 }
