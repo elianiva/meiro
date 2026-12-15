@@ -24,9 +24,9 @@ func TestRetryAfterIsNeverNegative(t *testing.T) {
 		case "seconds":
 			value, want = strconv.Itoa(seconds), time.Duration(seconds)*time.Second
 		case "date":
-			value, want = now.Add(time.Duration(seconds)*time.Second).Format(http.TimeFormat), time.Duration(seconds)*time.Second
+			value, want = now.Add(time.Duration(seconds)*time.Second).UTC().Format(http.TimeFormat), time.Duration(seconds)*time.Second
 		default:
-			value = rapid.SampledFrom([]string{"0", "-1", "", "x", "1.5", "999999999999999999999999999999", now.Add(-time.Second).Format(http.TimeFormat)}).Draw(t, "fallback")
+			value = rapid.SampledFrom([]string{"0", "-1", "", "x", "1.5", "999999999999999999999999999999", now.Add(-time.Second).UTC().Format(http.TimeFormat)}).Draw(t, "fallback")
 		}
 		got := retryAfter(value, now)
 		if got != want || got < 0 {
