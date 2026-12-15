@@ -268,6 +268,35 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 	})
 }
 
+func TestRemovingAChosenTrackJoinsTheRecommendationsAroundIt(t *testing.T) {
+	q, base := newQueue(), tracks("a", "b")
+	q.replace(base[0], base, 0, "Album")
+	q.appendGenerated([]youtube.MusicItem{
+		{VideoID: "g1", Title: "Generated g1", Artist: "Artist g1", Duration: "3:00"},
+		{VideoID: "g2", Title: "Generated g2", Artist: "Artist g2", Duration: "3:00"},
+	})
+	q.moveTo(2)
+	if got := q.insert(youtube.MusicItem{VideoID: "i1", Title: "Track i1", Duration: "2:00"}, false, false); got != 3 {
+		t.Fatalf("insert at %d, want 3", got)
+	}
+	q.moveTo(0)
+	if got := q.recStart(); got != 4 {
+		t.Fatalf("recStart = %d before the remove, want 4", got)
+	}
+	if !q.remove(3) {
+		t.Fatal("remove(3) = false")
+	}
+	if got, want := ids(q.items()), []string{"a", "b", "g1", "g2"}; !slices.Equal(got, want) {
+		t.Fatalf("queue %v, want %v", got, want)
+	}
+	if got := q.recStart(); got != 2 {
+		t.Fatalf("recStart = %d, want 2: g1 sits above the divider", got)
+	}
+	if got := q.insert(youtube.MusicItem{VideoID: "i2", Title: "Track i2", Duration: "2:00"}, false, false); got != 2 {
+		t.Fatalf("insert at %d, want 2, before the recommendations", got)
+	}
+}
+
 func TestAppendGeneratedSkipsVersionsVideosAndDuplicates(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		titles, artists := []string{"Nostalgia", "NOSTALGIA!", "Other", "Alpha"}, []string{"Kenshi", "kenshi", "Another"}

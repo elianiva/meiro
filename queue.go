@@ -345,14 +345,9 @@ func (q *queueData) remove(index int) bool {
 		q.playNext = ""
 	}
 	delete(q.generated, id)
-	if q.hasRecommendations() {
-		if index < q.recStart {
-			q.recStart--
-		}
-		if q.recStart >= len(q.items) {
-			q.recStart = noRecommendations
-		}
-	}
+	// Removing a chosen track can join the recommendations around it into
+	// one trailing run, so find where they start again.
+	q.recStart = q.upcomingRecommendations(q.index)
 	return true
 }
 
