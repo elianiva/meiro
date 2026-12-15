@@ -2,12 +2,15 @@ package audio
 
 import (
 	"context"
+	"net/url"
+	"strconv"
 	"sync"
 	"time"
 )
 
 const (
 	urlTTL         = 30 * time.Minute
+	expiryMargin   = 10 * time.Minute
 	urlLimit       = 8
 	ResolveTimeout = 90 * time.Second
 )
@@ -27,6 +30,7 @@ type urlEntry struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	url     string
+	expires time.Time
 	total   time.Duration
 	err     error
 }
@@ -94,6 +98,7 @@ func (c *URLs) Reset() {
 func (c *URLs) run(ctx context.Context, videoID string, e *urlEntry) {
 	defer e.cancel()
 	e.url, e.total, e.err = c.resolve(ctx, videoID)
+	e.expires = expiry(e.url)
 	if e.err != nil {
 		c.mu.Lock()
 		if c.entries[videoID] == e {
@@ -107,10 +112,27 @@ func (c *URLs) run(ctx context.Context, videoID string, e *urlEntry) {
 func (e *urlEntry) stale() bool {
 	select {
 	case <-e.done:
-		return time.Since(e.at) > urlTTL
 	default:
 		return false
 	}
+	if e.expires.IsZero() {
+		return time.Since(e.at) > urlTTL
+	}
+	return time.Now().After(e.expires.Add(-expiryMargin))
+}
+
+// expiry reads the Unix time in a googlevideo URL's expire parameter. The
+// margin leaves a track that starts from a reused URL time to finish on it.
+func expiry(streamURL string) time.Time {
+	parsed, err := url.Parse(streamURL)
+	if err != nil {
+		return time.Time{}
+	}
+	seconds, err := strconv.ParseInt(parsed.Query().Get("expire"), 10, 64)
+	if err != nil || seconds <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(seconds, 0)
 }
 
 func (c *URLs) trimLocked() {

@@ -3,6 +3,7 @@ package audio
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
 func TestCacheFromDownloadToRestart(t *testing.T) {
@@ -152,4 +155,36 @@ func TestURLsCancelAbandonedResolve(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("an abandoned resolve was not stopped")
 	}
+}
+
+func TestURLsResolveAgainBeforeTheURLExpires(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		// Whole minutes keep each case clear of the boundaries.
+		hasExpire := rapid.Bool().Draw(t, "hasExpire")
+		expiresIn := time.Duration(rapid.IntRange(-60, 600).Filter(func(m int) bool { return m != 10 }).Draw(t, "expiresInMinutes")) * time.Minute
+		age := time.Duration(rapid.IntRange(0, 600).Filter(func(m int) bool { return m != 30 }).Draw(t, "ageMinutes")) * time.Minute
+		stream := "https://media.test/a?id=1"
+		if hasExpire {
+			stream += fmt.Sprintf("&expire=%d", time.Now().Add(expiresIn).Unix())
+		}
+		var calls int
+		urls := NewURLs(func(context.Context, string) (string, time.Duration, error) {
+			calls++
+			return stream, time.Minute, nil
+		})
+		if _, _, err := urls.Get(context.Background(), "a"); err != nil {
+			t.Fatal(err)
+		}
+		urls.mu.Lock()
+		urls.entries["a"].at = time.Now().Add(-age)
+		urls.mu.Unlock()
+		_, _, _ = urls.Get(context.Background(), "a")
+		want := 1
+		if hasExpire && expiresIn < expiryMargin || !hasExpire && age > urlTTL {
+			want = 2
+		}
+		if calls != want {
+			t.Fatalf("expire=%t in %s, resolved %s ago: %d resolves, want %d", hasExpire, expiresIn, age, calls, want)
+		}
+	})
 }

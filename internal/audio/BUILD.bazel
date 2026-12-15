@@ -23,4 +23,5 @@ go_test(
         "probe_test.go",
     ],
     embed = [":audio"],
+    deps = ["@net_pgregory_rapid//:rapid"],
 )
