@@ -417,7 +417,7 @@ func (a *app) notchPanel(k notchKey) {
 func (a *app) notchBody(headerHeight, fullWidth float32, width func() float32, fade *ui.Animated, open *ui.Memo[bool]) {
 	n := &a.notch
 	white := s.RGB(255, 255, 255)
-	reduced := ui.Current().Preferences().ReduceMotion
+	reduced := reduceMotion(ui.Current())
 	body := ui.Row().Key("notch-lyrics").Style(s.Position(s.Absolute),
 		s.Top(func() float32 {
 			if reduced {
@@ -656,7 +656,7 @@ func notchBars(playing bool, color s.Color) {
 	if playing {
 		label = "Playing"
 	}
-	animated := playing && !c.Preferences().ReduceMotion
+	animated := playing && !reduceMotion(c)
 	ui.Box().Key("notch-bars").Style(s.Width(24), s.Height(18)).Label(label).Draw(func(p *ui.Painter, r ui.Rect) {
 		if animated {
 			p.AnimationFrameRate(30)

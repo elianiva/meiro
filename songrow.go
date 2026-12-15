@@ -159,7 +159,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 	})
 	hov := func() bool { return pointerIn.Get() || heldHover.Get() && menuOpened.Get() }
 
-	radius := c.Theme().Radius
+	radius := ui.Untrack(func() float32 { return c.Theme().Radius })
 	height, artSize, padding, gap, iconSize := float32(rowHeight), float32(48), float32(8), float32(12), float32(24)
 	titleRole, subtitleRole := m3.BodyLarge, m3.BodyMedium
 	artPixels := 128

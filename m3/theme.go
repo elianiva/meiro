@@ -111,7 +111,7 @@ func provide(get func() *Theme) {
 func Provide(th *Theme) {
 	provide(func() *Theme { return th })
 	c := ui.Current()
-	c.SetTheme(th.UI(c.Theme()))
+	c.SetTheme(th.UI(ui.Untrack(c.Theme)))
 }
 
 // ProvideLive makes the theme that get returns the theme of the elements

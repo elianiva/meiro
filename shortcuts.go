@@ -67,14 +67,7 @@ func (a *app) shortcuts() {
 			continue
 		}
 		for _, b := range keys.Bindings(info.Action) {
-			typed := b.Modifiers() == 0 && b.Key == ui.KeySpace
-			ui.Shortcut(b.Modifiers(), b.Key, a.on(func() {
-				// Space belongs to a field that takes text.
-				if typed && ui.Current().FocusTakesText() {
-					return
-				}
-				a.perform(info.Action)
-			}))
+			ui.Shortcut(b.Modifiers(), b.Key, a.on(func() { a.perform(info.Action) }))
 		}
 	}
 }

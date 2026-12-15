@@ -333,6 +333,12 @@ const (
 	fadeTime  = 150 * time.Millisecond
 )
 
+// reduceMotion reads the desktop's preference once, for what is being made
+// now, without following it.
+func reduceMotion(c *ui.Context) bool {
+	return ui.Untrack(func() bool { return c.Preferences().ReduceMotion })
+}
+
 // pageSlide is how the page at to replaces the one at from: 1 sliding in
 // from the right going deeper (/artist to /artist/x), -1 sliding out to the
 // right going back, 0 fading in across. Less motion fades.
@@ -422,7 +428,7 @@ func (a *app) pageContents() {
 		r, _ := a.route()
 		from := a.pageShown
 		a.pageShown = k.loc
-		dir := pageSlide(from, k.loc, ui.Current().Preferences().ReduceMotion)
+		dir := pageSlide(from, k.loc, reduceMotion(ui.Current()))
 		ui.Column().Style(pageFrame(dir, from != "" && from != k.loc)).Children(func() { a.pageBody(k, r) })
 	})
 }

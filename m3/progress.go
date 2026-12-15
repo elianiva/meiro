@@ -94,7 +94,7 @@ func loadingIndicator(size float32, follows bool, shape, disc func() style.Color
 func Equalizer(size float32, playing bool, color Source) ui.Element {
 	c := ui.Current()
 	e := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
-	still := c.Preferences().ReduceMotion
+	still := ui.Untrack(func() bool { return c.Preferences().ReduceMotion })
 	repaintOnTheme(e, palette())
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		if playing && !still {
