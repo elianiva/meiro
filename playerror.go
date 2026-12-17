@@ -5,6 +5,18 @@ import (
 	"strings"
 )
 
+const (
+	ageRestrictedMessage = "This track is age-restricted. Sign in to play it."
+	signInMessage        = "YouTube wants you to sign in before it plays this track."
+)
+
+// needsAccount reports whether YouTube refused an anonymous request until
+// someone signs in.
+func needsAccount(err error) bool {
+	message := playErrorMessage(err.Error())
+	return message == ageRestrictedMessage || message == signInMessage
+}
+
 var playErrorRules = []struct {
 	phrases []string
 	message string
@@ -15,11 +27,11 @@ var playErrorRules = []struct {
 	},
 	{
 		[]string{"confirm your age", "age-restricted", "age restricted", "inappropriate for some users"},
-		"This track is age-restricted. Sign in to play it.",
+		ageRestrictedMessage,
 	},
 	{
 		[]string{"not a bot", "sign in to confirm", "login required", "use --cookies"},
-		"YouTube wants you to sign in before it plays this track.",
+		signInMessage,
 	},
 	{
 		[]string{"private video", "this video is private"},

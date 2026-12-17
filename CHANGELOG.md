@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tracks play when YouTube asks for a sign-in.** When YouTube answers "Sign in to confirm you're not a bot" or asks for your age, Meiro now asks again as your signed-in account, even with "Audio from account" off. Before, every track was skipped.
+
 ## [0.9.4] - 2026-12-15
 
 ### Added

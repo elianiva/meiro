@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"strings"
@@ -25,51 +26,67 @@ func resolveAudio(client *youtube.Client, js *playerjs.Solver, auth *audioAuth, 
 		started := time.Now()
 		defer func() { trace.Elapsed = time.Since(started); traces.put(trace) }()
 		cookie, signed := auth.get()
-		playback := client
-		if cookie != "" {
-			trace.Signed = true
-			if signed != nil {
-				playback = signed
-			}
+		url, total, err := resolveWith(ctx, videoID, &trace, client, js, cookie, signed, bans)
+		if err == nil || cookie != "" || !(needsAccount(err) || needsAccount(errors.New(trace.SolvedError))) || ctx.Err() != nil {
+			return url, total, err
 		}
-		switch {
-		case cookie != "":
-			// The VisionOS client cannot ask as an account, so a signed-in
-			// track starts with the TV player as its account.
-		case bans.banned(videoID):
-			trace.DirectError = "skipped: googlevideo refused a VisionOS URL for this track"
-		default:
-			url, total, err := playback.AudioStream(ctx, videoID)
-			if err == nil {
-				trace.Source, trace.URL = directSource, url
-				return url, total, nil
-			}
-			trace.DirectError = err.Error()
-			if ctx.Err() != nil {
-				return "", 0, err
-			}
-			log.Printf("playback: direct resolve failed video_id=%s, solving the TV player: %v", videoID, err)
+		// "Audio from account" is off, but YouTube wants a sign-in from this
+		// connection: play this track as the signed-in account anyway.
+		cookie, signed = auth.account()
+		if cookie == "" {
+			return url, total, err
 		}
-		player, err := js.Player(ctx)
+		log.Printf("playback: YouTube asked for a sign-in video_id=%s, retrying as the account", videoID)
+		return resolveWith(ctx, videoID, &trace, client, js, cookie, signed, bans)
+	}
+}
+
+func resolveWith(ctx context.Context, videoID string, trace *resolveTrace, client *youtube.Client, js *playerjs.Solver, cookie string, signed *youtube.Client, bans *visionOSBans) (string, time.Duration, error) {
+	trace.Signed, trace.DirectError, trace.SolvedError = false, "", ""
+	playback := client
+	if cookie != "" {
+		trace.Signed = true
+		if signed != nil {
+			playback = signed
+		}
+	}
+	switch {
+	case cookie != "":
+		// The VisionOS client cannot ask as an account, so a signed-in
+		// track starts with the TV player as its account.
+	case bans.banned(videoID):
+		trace.DirectError = "skipped: googlevideo refused a VisionOS URL for this track"
+	default:
+		url, total, err := playback.AudioStream(ctx, videoID)
 		if err == nil {
-			trace.Player = player.Hash()
-			var url string
-			var total time.Duration
-			if url, total, err = playback.TVAudioStream(ctx, videoID, player); err == nil {
-				trace.Source, trace.URL = solvedSource, url
-				return url, total, nil
-			}
+			trace.Source, trace.URL = directSource, url
+			return url, total, nil
 		}
-		trace.SolvedError = err.Error()
+		trace.DirectError = err.Error()
 		if ctx.Err() != nil {
 			return "", 0, err
 		}
-		log.Printf("playback: solved resolve failed video_id=%s signed_in=%t, trying yt-dlp: %v", videoID, trace.Signed, err)
-		trace.Source = "yt-dlp"
-		url, total, run, err := ytdlp.Resolve(ctx, videoID, cookie)
-		trace.Run, trace.URL = run, url
-		return url, total, err
+		log.Printf("playback: direct resolve failed video_id=%s, solving the TV player: %v", videoID, err)
 	}
+	player, err := js.Player(ctx)
+	if err == nil {
+		trace.Player = player.Hash()
+		var url string
+		var total time.Duration
+		if url, total, err = playback.TVAudioStream(ctx, videoID, player); err == nil {
+			trace.Source, trace.URL = solvedSource, url
+			return url, total, nil
+		}
+	}
+	trace.SolvedError = err.Error()
+	if ctx.Err() != nil {
+		return "", 0, err
+	}
+	log.Printf("playback: solved resolve failed video_id=%s signed_in=%t, trying yt-dlp: %v", videoID, trace.Signed, err)
+	trace.Source = "yt-dlp"
+	url, total, run, err := ytdlp.Resolve(ctx, videoID, cookie)
+	trace.Run, trace.URL = run, url
+	return url, total, err
 }
 
 const visionOSBanFor = 2 * time.Minute
@@ -115,12 +132,29 @@ type audioAuth struct {
 	mu     sync.Mutex
 	cookie string
 	client *youtube.Client
+
+	// The signed-in session whatever the setting, for tracks YouTube only
+	// plays to an account.
+	accountCookie string
+	accountClient *youtube.Client
+}
+
+func (s *audioAuth) account() (string, *youtube.Client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accountCookie, s.accountClient
 }
 
 func (s *audioAuth) get() (string, *youtube.Client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cookie, s.client
+}
+
+func (s *audioAuth) setAccount(cookie string, client *youtube.Client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accountCookie, s.accountClient = cookie, client
 }
 
 func (s *audioAuth) set(cookie string, client *youtube.Client) bool {
@@ -133,7 +167,13 @@ func (s *audioAuth) set(cookie string, client *youtube.Client) bool {
 
 func (a *app) syncAudioAuth() {
 	cookie, client := "", (*youtube.Client)(nil)
-	if s := a.account.session.Peek(); a.settings.AccountAudio && s != nil {
+	s := a.account.session.Peek()
+	if s != nil {
+		a.audioAuth.setAccount(s.cookie, s.client)
+	} else {
+		a.audioAuth.setAccount("", nil)
+	}
+	if a.settings.AccountAudio && s != nil {
 		cookie, client = s.cookie, s.client
 	}
 	if a.audioAuth.set(cookie, client) {

@@ -150,3 +150,56 @@ func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 		}
 	})
 }
+
+func TestAnonymousTracksYouTubeGatesAreRetriedAsTheAccount(t *testing.T) {
+	addStandInNode(t)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/iframe_api" {
+			_, _ = w.Write([]byte(`'\/s\/player\/1a2b3c4d\/www-widgetapi.vflset'`))
+			return
+		}
+		_, _ = w.Write([]byte(`var c={signatureTimestamp:20795};`))
+	}))
+	t.Cleanup(site.Close)
+	js := playerjs.New(site.URL)
+	rapid.Check(t, func(t *rapid.T) {
+		hasAccount := rapid.Bool().Draw(t, "hasAccount")
+		reason := rapid.SampledFrom([]string{"Sign in to confirm you're not a bot", "Sign in to confirm your age"}).Draw(t, "reason")
+		var asAccountAsked bool
+		httpClient := &http.Client{Transport: streamRoundTrip(func(r *http.Request) (*http.Response, error) {
+			body := `{"responseContext":{"visitorData":"V"}}`
+			if r.URL.Path == "/youtubei/v1/player" {
+				if r.Header.Get("Cookie") == signedInCookie {
+					asAccountAsked = true
+					body = `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","bitrate":1,"url":"https://media.test/tv?n=a"}]}}`
+				} else {
+					body = `{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"` + reason + `"}}`
+				}
+			}
+			status := http.StatusOK
+			if r.URL.Path == "/tv" {
+				status = http.StatusPartialContent
+			}
+			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}
+		var auth audioAuth
+		if hasAccount {
+			cookieAuth, err := youtube.NewCookieAuth(signedInCookie, youtube.CookieOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			auth.setAccount(signedInCookie, youtube.NewClient(youtube.Options{HTTPClient: httpClient, CookieAuth: cookieAuth}))
+		}
+		var traces resolveTraces
+		var bans visionOSBans
+		bans.ban("vid")
+		resolve := resolveAudio(youtube.NewClient(youtube.Options{HTTPClient: httpClient}), js, &auth, &traces, &bans)
+		_, _, err := resolve(context.Background(), "vid")
+		if hasAccount && (err != nil || !asAccountAsked) {
+			t.Fatalf("signed in: got %v, account asked %t; want the account to play the track", err, asAccountAsked)
+		}
+		if !hasAccount && err == nil {
+			t.Fatal("signed out: the gated track resolved")
+		}
+	})
+}
