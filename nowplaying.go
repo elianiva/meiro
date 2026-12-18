@@ -50,9 +50,9 @@ type nowPlayingState struct {
 	// queueCursorRev counts the moves of queueSelectionCursor, for a row to
 	// follow it.
 	queueCursorRev *ui.Signal[int]
-	// queueFollow is the song the queue list last scrolled to, "" to scroll
-	// to the one playing again.
-	queueFollow *ui.Signal[string]
+	// queueFollow counts the edits of the queue, after which each queue list
+	// scrolls to the song playing again.
+	queueFollow *ui.Signal[int]
 	// queueDrops counts the drops of dragged rows, which make the rows anew.
 	queueDrops       *ui.Signal[int]
 	queueViews       map[queueCallKey]queueRowView
@@ -790,23 +790,25 @@ func (a *app) queueList(compact bool) {
 			a.menu.show(songKey(q.at(index), songOptions{list: "queue", position: index}), false, 0, 0)
 		}
 	}))
+	// last is per list: the mini player and the main window each have one.
+	var last followKey
 	follow := func() {
-		if np.queueFollow.Peek() != a.current.Peek().VideoID {
-			np.queueFollow.Set(a.current.Peek().VideoID)
+		key := followKey{a.current.Peek().VideoID, np.queueFollow.Peek()}
+		if last != key {
+			last = key
 			list.ScrollTo(q.rowOf(q.index()), s.Start)
 		}
 	}
 	ui.Watch(func() followKey {
-		return followKey{a.current.Get().VideoID, q.playing.Get(), np.queueFollow.Get()}
+		return followKey{a.current.Get().VideoID, np.queueFollow.Get()}
 	}, func(_, _ followKey) { follow() })
 }
 
-// followKey is what makes the queue list scroll to the song playing: the
-// song, its place, and queueFollow, which an edit of the queue clears.
+// followKey is what makes a queue list scroll to the song playing: another
+// song, or an edit of the queue.
 type followKey struct {
 	videoID  string
-	index    int
-	followed string
+	followed int
 }
 
 // relatedKey decides what the related tab shows.

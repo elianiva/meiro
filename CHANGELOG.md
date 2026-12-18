@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The mini player's Up next list now opens at the song playing, instead of
+  staying at the top of the queue.
+
 ## [0.9.5] - 2026-12-18
 
 ### Fixed
