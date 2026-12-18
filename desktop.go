@@ -109,7 +109,7 @@ func (d *desktop) notify(item youtube.MusicItem, icon []byte) {
 	n := mygo.NewNotification(mygo.NotificationOptions{
 		ID:    "now-playing",
 		Title: item.Title,
-		Body:  item.Subtitle,
+		Body:  shownSubtitle(item),
 		Group: "now-playing",
 		Image: icon,
 	})
@@ -465,13 +465,14 @@ func (a *app) answerClose(toTray, remember bool) bool {
 }
 
 func (a *app) trayTip() string {
-	switch {
-	case a.current.Peek().VideoID == "":
+	item := a.current.Peek()
+	if item.VideoID == "" {
 		return "Meiro"
-	case a.current.Peek().Subtitle != "":
-		return a.current.Peek().Title + " — " + a.current.Peek().Subtitle
 	}
-	return a.current.Peek().Title
+	if line := shownSubtitle(item); line != "" {
+		return item.Title + " — " + line
+	}
+	return item.Title
 }
 
 type deepLinkAction uint8

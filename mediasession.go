@@ -133,6 +133,19 @@ func (a *app) syncDiscordPresence() {
 	a.discord.Update(discordPresenceState(a.current.Peek(), a.player.Position(), a.total.Peek(), a.seekVersion))
 }
 
+// shownSubtitle is the plain line under a track's title. A track from an
+// album page has no subtitle of its own, so it shows its credits instead.
+func shownSubtitle(item youtube.MusicItem) string {
+	if item.Subtitle != "" {
+		return item.Subtitle
+	}
+	line := ""
+	for _, part := range item.PlayerByline() {
+		line += part.Text
+	}
+	return line
+}
+
 func shownArtist(item youtube.MusicItem) string {
 	if item.Artists != "" {
 		return item.Artists

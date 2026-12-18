@@ -408,7 +408,7 @@ func (a *app) trackLine(title, subtitle m3.Role, links bool) ui.Element {
 		if a.playErr.Get() != "" {
 			return firstLine(a.playErr.Get())
 		}
-		return a.current.Get().Subtitle
+		return shownSubtitle(a.current.Get())
 	})
 	return ui.Column().Style(s.Gap(1), s.MinWidth(0)).Children(func() {
 		title.Style(ui.Text(name), true).Style(s.SingleLine(true), s.TextColor(sc.OnSurface)).ContentTransition(ui.ContentTransition{})

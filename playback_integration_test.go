@@ -1474,6 +1474,9 @@ func TestAlbumTrackLinksToTheAlbumArtist(t *testing.T) {
 			tt.Advance(time.Second)
 		}
 		playbackExpect(t, hasLink(tt, "Go to artist: Aurora Vale") && hasLink(tt, "Go to album: After Hours"), "album track has no credits in the player: %q", tt.Texts())
+		mini := newTester(r, a.miniPlayer, miniWidth, miniHeight)
+		mini.Frame()
+		playbackExpect(t, mini.HasText("Aurora Vale • After Hours") && a.trayTip() == "Album Track One — Aurora Vale • After Hours", "mini player %q, tray %q", mini.Texts(), a.trayTip())
 		if full {
 			tabTo(r.T, tt, "Go to artist: Aurora Vale")
 			tt.Key(0, ui.KeyEnter)
