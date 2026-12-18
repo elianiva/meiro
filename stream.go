@@ -27,7 +27,7 @@ func resolveAudio(client *youtube.Client, js *playerjs.Solver, auth *audioAuth, 
 		defer func() { trace.Elapsed = time.Since(started); traces.put(trace) }()
 		cookie, signed := auth.get()
 		url, total, err := resolveWith(ctx, videoID, &trace, client, js, cookie, signed, bans)
-		if err == nil || cookie != "" || !(needsAccount(err) || needsAccount(errors.New(trace.SolvedError))) || ctx.Err() != nil {
+		if err == nil || cookie != "" || !needsAccount(err) && !needsAccount(errors.New(trace.SolvedError)) || ctx.Err() != nil {
 			return url, total, err
 		}
 		// "Audio from account" is off, but YouTube wants a sign-in from this
