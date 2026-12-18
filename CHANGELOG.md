@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - **Tracks play when YouTube asks for a sign-in.** When YouTube answers "Sign in to confirm you're not a bot" or asks for your age, Meiro now asks again as your signed-in account, even with "Audio from account" off. Before, every track was skipped.
+- **Album tracks link to their artist.** When you play from an album or single, the player bar and Now Playing show the artist and the album under the title, and link to their pages, as they do for a song from search.
 
 ## [0.9.4] - 2026-12-15
 

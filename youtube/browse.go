@@ -215,7 +215,77 @@ func (c *Client) GetAlbum(ctx context.Context, albumID string) (*BrowseResult, e
 	if !strings.HasPrefix(albumID, "MPR") && !strings.HasPrefix(albumID, "FEmusic_library_privately_owned_release") {
 		return nil, fmt.Errorf("youtube: invalid album ID %q", albumID)
 	}
-	return c.browse(ctx, albumID)
+	raw, err := c.execute(ctx, "browse", map[string]any{"browseId": albumID})
+	if err != nil {
+		return nil, err
+	}
+	root := decodeResponse(raw)
+	result := browseResult(root)
+	creditAlbumTracks(result, albumHeaderArtists(root), albumID)
+	return result, nil
+}
+
+// albumHeaderArtists returns the linked artists an album page names in its
+// header, with the text between them, such as "A & B". Album rows leave the
+// artist out, so the header is the only place that names it.
+func albumHeaderArtists(root any) []BylinePart {
+	header := responsiveBrowseHeader(root)
+	if header == nil {
+		object, _ := root.(*jsonObject)
+		if outer, ok := object.get("header").(*jsonObject); ok && len(outer.members) > 0 {
+			header, _ = outer.members[0].value.(*jsonObject)
+		}
+	}
+	for _, key := range []string{"straplineTextOne", "subtitle"} {
+		source := header.get(key)
+		parts := bylineParts(source, len(rendererText(source)))
+		first, last := -1, -1
+		for i, part := range parts {
+			if part.Target().Kind == TargetArtist {
+				if first < 0 {
+					first = i
+				}
+				last = i
+			}
+		}
+		if first >= 0 {
+			return parts[first : last+1]
+		}
+	}
+	return nil
+}
+
+// creditAlbumTracks gives the album's artists and the album itself to every
+// track whose row names no credits, so the player can link to them. It leaves
+// the subtitle empty: the album page would show it under every track.
+func creditAlbumTracks(result *BrowseResult, artists []BylinePart, albumID string) {
+	if len(artists) == 0 {
+		return
+	}
+	var names []string
+	for _, part := range artists {
+		if part.Target().Kind == TargetArtist {
+			names = append(names, strings.TrimSpace(part.Text))
+		}
+	}
+	parts := slices.Clip(artists)
+	if result.Title != "" {
+		parts = append(parts, BylinePart{Text: " • "}, BylinePart{Text: result.Title, BrowseID: albumID})
+	}
+	credit := func(items []MusicItem) {
+		for i := range items {
+			item := &items[i]
+			if !item.IsTrack() || item.Byline != nil || item.Artist != "" || item.Subtitle != "" {
+				continue
+			}
+			item.Byline = &TrackByline{Parts: parts}
+			item.setCredits(names, result.Title)
+		}
+	}
+	credit(result.Items)
+	for i := range result.Sections {
+		credit(result.Sections[i].Items)
+	}
 }
 
 func (c *Client) GetPlaylist(ctx context.Context, playlistID string) (*BrowseResult, error) {

@@ -1458,6 +1458,33 @@ func TestPlayerMetadataLinksNavigateWithoutInterruptingPlayback(t *testing.T) {
 	})
 }
 
+func TestAlbumTrackLinksToTheAlbumArtist(t *testing.T) {
+	tone := playbackTone(t, 30)
+	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+		full := rapid.Bool().Draw(t, "full")
+		a, res := playbackApp(r)
+		res.url = func(string, int) (string, error) { return tone, nil }
+		a.router.Push("/album/MPREb_nested")
+		tt := newTester(r, a.view, 1440, 900)
+		playbackClick(t, tt, "Album Track One")
+		pollUntil(r, a, "playing", a.player.Playing)
+		tt.Frame()
+		if full {
+			playbackClick(t, tt, "Open the player")
+			tt.Advance(time.Second)
+		}
+		playbackExpect(t, hasLink(tt, "Go to artist: Aurora Vale") && hasLink(tt, "Go to album: After Hours"), "album track has no credits in the player: %q", tt.Texts())
+		if full {
+			tabTo(r.T, tt, "Go to artist: Aurora Vale")
+			tt.Key(0, ui.KeyEnter)
+		} else {
+			playbackClick(t, tt, "Go to artist: Aurora Vale")
+		}
+		tt.Advance(time.Second)
+		playbackExpect(t, a.router.Path() == "/artist/UCartist" && a.player.Playing() && a.current.Peek().VideoID == "nested-track", "artist link opened %q, playing %v", a.router.Path(), a.player.Playing())
+	})
+}
+
 func TestPlayerMetadataLinksStayInMainAppAndDisappearWithTheTrack(t *testing.T) {
 	a, _ := tonesApp(t, 30)
 	a.router.Push("/playlist/VLPL_metadata")

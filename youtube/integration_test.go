@@ -56,6 +56,87 @@ func TestBrowseHeadingUsesThePagesOwnCover(t *testing.T) {
 	})
 }
 
+func TestGetAlbumCreditsTracksWithTheHeaderArtists(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+		albumID, title := "MPREb_"+suffix, "Album "+suffix
+		type artist struct{ name, id string }
+		artists := []artist{{"First " + suffix, "UCfirst" + suffix}}
+		if rapid.Bool().Draw(t, "duet") {
+			artists = append(artists, artist{"Second " + suffix, "UCsecond" + suffix})
+		}
+		var runs []string
+		for i, a := range artists {
+			if i > 0 {
+				runs = append(runs, `{"text":" & "}`)
+			}
+			runs = append(runs, fmt.Sprintf(`{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}`, a.name, a.id))
+		}
+		field := `"straplineTextOne":{"runs":[` + strings.Join(runs, ",") + `]}`
+		if rapid.Bool().Draw(t, "inSubtitle") {
+			field = `"subtitle":{"runs":[{"text":"Album"},{"text":" • "},` + strings.Join(runs, ",") + `,{"text":" • "},{"text":"2024"}]}`
+		}
+		header := fmt.Sprintf(`{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":%q}]},%s}}`, title, field)
+		own := rapid.SliceOfN(rapid.Bool(), 1, 4).Draw(t, "ownCredits")
+		var rows []string
+		for i, credited := range own {
+			second := ""
+			if credited {
+				second = `,{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Row Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCrow"}}}]}}}`
+			}
+			rows = append(rows, fmt.Sprintf(`{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"v%d%s"},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Track %d"}]}}}%s]}}`, i, suffix, i, second))
+		}
+		shelf := `{"musicShelfRenderer":{"contents":[` + strings.Join(rows, ",") + `]}}`
+		body := `{"header":` + header + `,"contents":` + shelf + `}`
+		if rapid.Bool().Draw(t, "nested") {
+			body = `{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[` + header + `]}}}}],"secondaryContents":{"sectionListRenderer":{"contents":[` + shelf + `]}}}}}`
+		}
+		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		result, err := client.GetAlbum(context.Background(), albumID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tracks := result.Items
+		if len(result.Sections) > 0 {
+			tracks = nil
+			for _, section := range result.Sections {
+				tracks = append(tracks, section.Items...)
+			}
+		}
+		if len(tracks) != len(own) {
+			t.Fatalf("got %d tracks, want %d", len(tracks), len(own))
+		}
+		var names, links []string
+		for _, a := range artists {
+			names = append(names, a.name)
+			links = append(links, a.name+"->"+a.id)
+		}
+		wantLine := strings.Join(names, " & ") + " • " + title
+		links = append(links, title+"->"+albumID)
+		for i, track := range tracks {
+			var line strings.Builder
+			var gotLinks []string
+			for _, part := range track.PlayerByline() {
+				line.WriteString(part.Text)
+				if part.Target().Opens() {
+					gotLinks = append(gotLinks, part.Text+"->"+part.BrowseID)
+				}
+			}
+			if own[i] {
+				if track.Artist != "Row Artist" || track.Album != "" || strings.Join(gotLinks, ",") != "Row Artist->UCrow" {
+					t.Fatalf("track %d kept its own credits badly: %+v", i, track)
+				}
+				continue
+			}
+			if line.String() != wantLine || strings.Join(gotLinks, ",") != strings.Join(links, ",") || track.Artist != artists[0].name || track.Album != title || track.Subtitle != "" {
+				t.Fatalf("track %d: line %q links %q artist %q album %q subtitle %q, want %q %q", i, line.String(), gotLinks, track.Artist, track.Album, track.Subtitle, wantLine, links)
+			}
+		}
+	})
+}
+
 func TestGetHistoryReadsShelvesAndPlays(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")

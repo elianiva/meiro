@@ -518,6 +518,7 @@ const nestedAlbumResponse = `{"contents":{"twoColumnBrowseResultsRenderer":{
 "tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
 {"musicResponsiveHeaderRenderer":{
 "title":{"runs":[{"text":"After Hours"}]},
+"straplineTextOne":{"runs":[{"text":"Aurora Vale","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartist"}}}]},
 "straplineThumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://img.test/artist.png"}]}}},
 "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://img.test/album-small.png"},{"url":"https://img.test/album.png"}]}}}
 }}
