@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/elianiva/meiro/youtube"
@@ -25,11 +26,32 @@ func (a *app) playShelf(r row) {
 	if len(r.queue) == 0 {
 		return
 	}
-	options, source := a.queueContext(0)
+	start := a.firstStartable(r.queue)
+	if start < 0 {
+		a.noStartable()
+		return
+	}
+	options, source := a.queueContext(start)
 	if r.title != "" {
 		source = r.title
 	}
-	a.playFrom(r.queue[0], r.queue, 0, options, source)
+	a.playFrom(r.queue[start], r.queue, start, options, source)
+}
+
+// startable reports whether a song may open playback on its own. With
+// Auto-skip disliked on, a song known to be disliked never does, just as it is
+// never chosen as the next song.
+func (a *app) startable(item youtube.MusicItem) bool {
+	return !a.settings.AutoSkipDisliked || item.Like != youtube.Disliked
+}
+
+// firstStartable is the index of the first song that may open playback, or -1.
+func (a *app) firstStartable(tracks []youtube.MusicItem) int {
+	return slices.IndexFunc(tracks, a.startable)
+}
+
+func (a *app) noStartable() {
+	a.say("Nothing was played because every song here is disliked")
 }
 
 func (a *app) playAll() {
@@ -40,8 +62,14 @@ func (a *app) playAll() {
 	if len(a.page.Peek().playable) == 0 {
 		return
 	}
-	options, source := a.queueContext(0)
-	a.playFrom(a.page.Peek().playable[0], a.page.Peek().playable, 0, options, source)
+	playable := a.page.Peek().playable
+	start := a.firstStartable(playable)
+	if start < 0 {
+		a.noStartable()
+		return
+	}
+	options, source := a.queueContext(start)
+	a.playFrom(playable[start], playable, start, options, source)
 }
 
 func (a *app) shufflePage() {
@@ -52,8 +80,12 @@ func (a *app) shufflePage() {
 	if len(a.page.Peek().playable) == 0 {
 		return
 	}
+	start, tracks := drawFirst(a.page.Peek().playable, a.startable)
+	if start < 0 {
+		a.noStartable()
+		return
+	}
 	a.shuffle.Set(true)
-	start, tracks := drawFirst(a.page.Peek().playable)
 	options, source := a.queueContext(start)
 	a.playFrom(tracks[0], tracks, 0, options, source)
 }
@@ -62,13 +94,37 @@ func (a *app) startRadioPage() {
 	if len(a.page.Peek().playable) == 0 {
 		return
 	}
-	seed := a.page.Peek().playable[rand.IntN(len(a.page.Peek().playable))]
+	seed, ok := a.pickSeed(a.page.Peek().playable)
+	if !ok {
+		a.noStartable()
+		return
+	}
 	_, source := a.queueContext(0)
 	a.playFrom(seed, nil, 0, youtube.UpNextOptions{}, source)
 }
 
-func drawFirst(tracks []youtube.MusicItem) (int, []youtube.MusicItem) {
-	start := rand.IntN(len(tracks))
+// pickSeed draws a random song that may open playback.
+func (a *app) pickSeed(tracks []youtube.MusicItem) (youtube.MusicItem, bool) {
+	start, _ := drawFirst(tracks, a.startable)
+	if start < 0 {
+		return youtube.MusicItem{}, false
+	}
+	return tracks[start], true
+}
+
+// drawFirst moves a random song accepted by ok to the front and shuffles the
+// rest. It returns the song's index in tracks, or -1 when none is accepted.
+func drawFirst(tracks []youtube.MusicItem, ok func(youtube.MusicItem) bool) (int, []youtube.MusicItem) {
+	var candidates []int
+	for i, track := range tracks {
+		if ok(track) {
+			candidates = append(candidates, i)
+		}
+	}
+	if len(candidates) == 0 {
+		return -1, nil
+	}
+	start := candidates[rand.IntN(len(candidates))]
 	out := make([]youtube.MusicItem, 0, len(tracks))
 	out = append(out, tracks[start])
 	out = append(out, tracks[:start]...)
@@ -121,16 +177,22 @@ func (a *app) playCollectionResult(active func() bool, item youtube.MusicItem, k
 			return
 		}
 
-		start := 0
+		start, first := a.firstStartable(songs), 0
 		if shuffle && len(songs) > 1 {
-			start, songs = drawFirst(songs)
+			start, songs = drawFirst(songs, a.startable)
+		} else {
+			first = start
+		}
+		if start < 0 {
+			a.noStartable()
+			return
 		}
 		options := youtube.UpNextOptions{}
 		if target.Kind == youtube.TargetPlaylist {
 			playlistIndex := start
 			options.PlaylistID, options.PlaylistIndex = target.ID, &playlistIndex
 		}
-		a.playFromWithContinuation(songs[0], songs, 0, options, item.Title, token)
+		a.playFromWithContinuation(songs[first], songs, first, options, item.Title, token)
 	})
 }
 
@@ -140,7 +202,11 @@ func (a *app) startRadio(item youtube.MusicItem, key string) {
 		return
 	}
 	a.withCollectionTracks(item, key, false, func(songs []youtube.MusicItem, _ string) {
-		seed := songs[rand.IntN(len(songs))]
+		seed, ok := a.pickSeed(songs)
+		if !ok {
+			a.noStartable()
+			return
+		}
 		a.playFrom(seed, nil, 0, youtube.UpNextOptions{}, item.Title)
 	})
 }
