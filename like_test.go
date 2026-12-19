@@ -307,3 +307,42 @@ func TestASignedOutUserHasNoLikeControls(t *testing.T) {
 		likeCheck(rt, likeWrites.Load() == 0, "a signed-out like wrote %d times", likeWrites.Load())
 	})
 }
+
+func TestStartingPlaybackSkipsDislikedSongs(t *testing.T) {
+	resetFakes()
+	t.Cleanup(resetFakes)
+	a, _ := playbackApp(t)
+	a.settings.AutoSkipDisliked = true
+	q := tracks("first", "second", "third")
+	q[0].Like = youtube.Disliked
+
+	a.playShelf(row{queue: q})
+	if got := a.queue.current().VideoID; got != "second" {
+		t.Fatalf("a shelf started with %q instead of the first song that is not disliked", got)
+	}
+
+	for range 100 {
+		seed, ok := a.pickSeed(q)
+		if !ok || seed.VideoID == "first" {
+			t.Fatalf("a radio seed was %q (ok %v), a disliked song", seed.VideoID, ok)
+		}
+		start, shuffled := drawFirst(q, a.startable)
+		if start < 1 || shuffled[0].VideoID == "first" || len(shuffled) != len(q) {
+			t.Fatalf("a shuffle started with %q from index %d", shuffled[0].VideoID, start)
+		}
+	}
+
+	all := tracks("x", "y")
+	all[0].Like, all[1].Like = youtube.Disliked, youtube.Disliked
+	if _, ok := a.pickSeed(all); ok {
+		t.Fatal("a seed was drawn although every song is disliked")
+	}
+	if start, _ := drawFirst(all, a.startable); start != -1 || a.firstStartable(all) != -1 {
+		t.Fatal("a start was chosen although every song is disliked")
+	}
+
+	a.settings.AutoSkipDisliked = false
+	if got := a.firstStartable(q); got != 0 {
+		t.Fatalf("with Auto-skip off the first song is %d, not 0", got)
+	}
+}
