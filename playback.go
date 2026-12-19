@@ -349,7 +349,7 @@ func (a *app) clearUpcoming() {
 
 func (a *app) queueChanged() {
 	a.clearQueueSelection()
-	a.nowPlaying.queueFollow.Set("")
+	a.nowPlaying.queueFollow.Set(a.nowPlaying.queueFollow.Peek() + 1)
 	a.warmNext()
 	a.syncPreload()
 	a.ensureUpNext()

@@ -169,6 +169,32 @@ func TestMiniPlayerQueueAndControlsFollowQueue(tb *testing.T) {
 	})
 }
 
+// Every window that opens the queue starts at the song playing, whichever
+// windows showed it before: the mini player is a new window each time.
+func TestEachQueueListOpensAtPlayingSong(tb *testing.T) {
+	miniCheck(tb, func(t *rapid.T, r *miniRapidTB) {
+		n := rapid.IntRange(30, 80).Draw(t, "tracks")
+		index := rapid.IntRange(10, n-2).Draw(t, "index")
+		items := make([]youtube.MusicItem, n)
+		for i := range items {
+			items[i] = youtube.MusicItem{VideoID: fmt.Sprintf("t%d", i), Title: fmt.Sprintf("Track %02d.", i), Duration: "3:00"}
+		}
+		a := newTestApp(r)
+		a.queue.restore(playstate.State{Items: items, Index: index, RecStart: -1})
+		a.current.Set(a.queue.current())
+		a.sync()
+		for window := range rapid.IntRange(2, 4).Draw(t, "windows") {
+			a.setMiniShown(true)
+			tt := newTester(r, a.miniPlayer, miniWidth, miniHeight)
+			tt.Frame()
+			tt.Frame()
+			row, ok := tt.Find(items[index+1].Title)
+			miniMust(r, ok && row.Y >= 0 && row.Y+row.H <= miniHeight, "window %d does not show the song after the playing one (%d): %+v %q", window, index, row, tt.Texts())
+			a.setMiniShown(false)
+		}
+	})
+}
+
 func TestPlaybackSpeedMenuFollowsChoice(tb *testing.T) {
 	miniCheck(tb, func(t *rapid.T, r *miniRapidTB) {
 		speeds := []float64{0.5, 0.8, 1, 1.2, 1.5, 1.8, 2, 2.5, 3}
