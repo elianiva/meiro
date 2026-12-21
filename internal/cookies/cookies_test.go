@@ -1,11 +1,15 @@
 package cookies
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
 func TestHeaderTakesTheCookieFromWhatWasPasted(t *testing.T) {
@@ -54,4 +58,53 @@ func TestZenProfileRootsPointAtTheFlatpakDataDirectory(t *testing.T) {
 	if profiles := firefoxProfiles(roots); !slices.Contains(profiles, profile) {
 		t.Errorf("firefoxProfiles = %v, want %s", profiles, profile)
 	}
+}
+
+func TestBrowserCookiesScopeToMusicYouTubeRootAndPreferSpecificity(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		now := time.Unix(1_000_000, 0)
+		baseVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "baseVal")
+		musicVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "musicVal")
+		otherVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "otherVal")
+		musicFirst := rapid.Bool().Draw(t, "musicFirst")
+		otherDomain := rapid.SampledFrom([]string{"accounts.youtube.com", "www.youtube.com", "studio.youtube.com", "notyoutube.com"}).Draw(t, "otherDomain")
+		subPath := rapid.SampledFrom([]string{"/signin", "/youtubei", "/account"}).Draw(t, "subPath")
+
+		devCookies := []devtoolsCookie{
+			{Name: "S", Value: otherVal, Domain: otherDomain, Path: "/", Expires: 2_000_000},
+			{Name: "S", Value: otherVal, Domain: "music.youtube.com", Path: subPath, Expires: 2_000_000},
+		}
+		netscapeLines := []string{
+			"# Netscape HTTP Cookie File",
+			fmt.Sprintf("%s\tFALSE\t/\tTRUE\t2000000\tS\t%s", otherDomain, otherVal),
+			fmt.Sprintf("music.youtube.com\tFALSE\t%s\tTRUE\t2000000\tS\t%s", subPath, otherVal),
+		}
+		baseDev := devtoolsCookie{Name: "S", Value: baseVal, Domain: ".youtube.com", Path: "/", Expires: 2_000_000}
+		musicDev := devtoolsCookie{Name: "S", Value: musicVal, Domain: "music.youtube.com", Path: "/", Expires: 2_000_000}
+		baseLine := fmt.Sprintf(".youtube.com\tTRUE\t/\tTRUE\t2000000\tS\t%s", baseVal)
+		musicLine := fmt.Sprintf("music.youtube.com\tFALSE\t/\tTRUE\t2000000\tS\t%s", musicVal)
+		if musicFirst {
+			devCookies = append(devCookies, musicDev, baseDev)
+			netscapeLines = append(netscapeLines, musicLine, baseLine)
+		} else {
+			devCookies = append(devCookies, baseDev, musicDev)
+			netscapeLines = append(netscapeLines, baseLine, musicLine)
+		}
+		want := "S=" + musicVal
+		if got := youtubeHeader(devCookies, now); got != want {
+			t.Fatalf("youtubeHeader = %q, want %q", got, want)
+		}
+		if got, err := fromNetscape(strings.Join(netscapeLines, "\n"), now); err != nil || got != want {
+			t.Fatalf("fromNetscape = %q, %v; want %q", got, err, want)
+		}
+		if hasSession([]devtoolsCookie{{Name: "SAPISID", Value: "v", Domain: otherDomain, Path: "/"}}) {
+			t.Fatalf("hasSession accepted %s", otherDomain)
+		}
+		if hasSession([]devtoolsCookie{{Name: "SAPISID", Value: "v", Domain: "music.youtube.com", Path: subPath}}) {
+			t.Fatalf("hasSession accepted path %s", subPath)
+		}
+		if !hasSession([]devtoolsCookie{{Name: "SAPISID", Value: "v", Domain: "music.youtube.com", Path: "/"}}) {
+			t.Fatal("hasSession rejected music.youtube.com root cookie")
+		}
+	})
 }

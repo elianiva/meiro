@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **YouTube Music sessions stay signed in during playback.** Meiro now saves refreshed cookies returned by YouTube Music and yt-dlp, sends the full authorization hashes YouTube expects, keeps browser-imported cookies scoped to YouTube Music, and confirms a background session rejection before signing you out.
+
 - **Disliked songs no longer start playback.** With Auto-skip disliked songs on, the play and shuffle buttons on an artist, album or playlist, the radio started from a menu, and a shelf's Play all no longer open with a song you disliked. Before, only the songs that came after the first one were skipped.
 
 - The mini player's Up next list now opens at the song playing, instead of

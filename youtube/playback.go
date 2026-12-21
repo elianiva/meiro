@@ -393,6 +393,7 @@ func (c *Client) pingTracking(ctx context.Context, target *url.URL, params url.V
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return responseError(operation, resp)
 	}
+	c.absorbCookies(resp)
 	return nil
 }
 

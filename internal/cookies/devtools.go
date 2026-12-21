@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -17,6 +16,7 @@ type devtoolsCookie struct {
 	Name    string  `json:"name"`
 	Value   string  `json:"value"`
 	Domain  string  `json:"domain"`
+	Path    string  `json:"path"`
 	Expires float64 `json:"expires"`
 }
 
@@ -71,24 +71,13 @@ func (d *devtools) closeBrowser(ctx context.Context) {
 }
 
 func youtubeHeader(all []devtoolsCookie, now time.Time) string {
-	var pairs []string
-	seen := map[string]int{}
+	var b cookieHeaderBuilder
 	for _, c := range all {
-		domain := strings.TrimPrefix(c.Domain, ".")
-		if domain != "youtube.com" && !strings.HasSuffix(domain, ".youtube.com") {
-			continue
-		}
 		isSessionCookie := c.Expires <= 0
 		if !isSessionCookie && time.Unix(int64(c.Expires), 0).Before(now) {
 			continue
 		}
-		pair := c.Name + "=" + c.Value
-		if i, ok := seen[c.Name]; ok {
-			pairs[i] = pair
-			continue
-		}
-		seen[c.Name] = len(pairs)
-		pairs = append(pairs, pair)
+		b.add(c.Domain, c.Path, c.Name, c.Value)
 	}
-	return strings.Join(pairs, "; ")
+	return b.string()
 }

@@ -2,6 +2,7 @@ package youtube
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -130,6 +131,25 @@ func TestGetAccountsUsesTheClientAccountIndex(t *testing.T) {
 		accounts, err := client.GetAccounts(context.Background())
 		if err != nil || header != strconv.Itoa(index) || path != "/youtubei/v1/account/accounts_list" || len(accounts.Items) != 2 || accounts.Items[0].AccountIndex != index || accounts.Items[1].AccountIndex != index || accounts.Items[0].ChannelID != "" || accounts.Items[1].ChannelID != pageID || accounts.Items[0].Disabled || accounts.Items[1].Disabled {
 			t.Fatalf("accounts=%+v err=%v header=%q path=%q", accounts, err, header, path)
+		}
+	})
+}
+
+func TestGetAccountDetailsDoesNotReportUnauthorizedWhenSwitcherRejects(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		status := rapid.SampledFrom([]int{http.StatusUnauthorized, http.StatusForbidden}).Draw(t, "status")
+		name := rapid.StringMatching(`[A-Za-z]{3,10}`).Draw(t, "name")
+		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
+		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/account/account_menu") {
+				body := fmt.Sprintf(`{"activeAccountHeaderRenderer":{"accountName":{"simpleText":%q}}}`, name)
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+			}
+			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("denied")), Request: r}, nil
+		})}})
+		details, err := client.GetAccountDetails(context.Background())
+		if err == nil || details != nil || errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("status=%d: details=%+v err=%v (isUnauthorized=%t)", status, details, err, errors.Is(err, ErrUnauthorized))
 		}
 	})
 }

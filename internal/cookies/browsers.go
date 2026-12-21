@@ -345,8 +345,7 @@ func ytDlpCookie(ctx context.Context, spec string) (string, error) {
 }
 
 func fromNetscape(text string, now time.Time) (string, error) {
-	var pairs []string
-	seen := map[string]int{}
+	var b cookieHeaderBuilder
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	scanner.Buffer(make([]byte, 0, 64*1024), len(text)+1)
 	for scanner.Scan() {
@@ -359,24 +358,13 @@ func fromNetscape(text string, now time.Time) (string, error) {
 		if len(fields) != 7 {
 			continue
 		}
-		domain := strings.TrimPrefix(fields[0], ".")
-		if domain != "youtube.com" && !strings.HasSuffix(domain, ".youtube.com") {
-			continue
-		}
 		if expiry, err := strconv.ParseInt(fields[4], 10, 64); err == nil && expiry > 0 && time.Unix(expiry, 0).Before(now) {
 			continue
 		}
-		name, value := fields[5], fields[6]
-		pair := name + "=" + value
-		if i, ok := seen[name]; ok {
-			pairs[i] = pair
-			continue
-		}
-		seen[name] = len(pairs)
-		pairs = append(pairs, pair)
+		b.add(fields[0], fields[2], fields[5], fields[6])
 	}
 	if err := scanner.Err(); err != nil {
 		return "", fmt.Errorf("read Netscape cookies: %w", err)
 	}
-	return strings.Join(pairs, "; "), nil
+	return b.string(), nil
 }

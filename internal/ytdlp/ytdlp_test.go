@@ -1,11 +1,13 @@
 package ytdlp
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"pgregory.net/rapid"
 )
@@ -43,5 +45,37 @@ func TestGarbageOutputNeverPanics(t *testing.T) {
 		}
 		netscape(output)
 		durationFromURL(rapid.String().Draw(t, "url"))
+	})
+}
+
+func TestParseNetscapeCookiesFiltersAndPrefersMusicDomain(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		now := time.Unix(1_000_000, 0)
+		baseVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "baseVal")
+		musicVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "musicVal")
+		otherVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "otherVal")
+		musicFirst := rapid.Bool().Draw(t, "musicFirst")
+		otherDomain := rapid.SampledFrom([]string{"accounts.youtube.com", "www.youtube.com", "example.com"}).Draw(t, "otherDomain")
+		subPath := rapid.SampledFrom([]string{"/signin", "/watch"}).Draw(t, "subPath")
+
+		lines := []string{
+			"# Netscape HTTP Cookie File",
+			fmt.Sprintf("%s\tFALSE\t/\tTRUE\t2000000\tSIDCC\t%s", otherDomain, otherVal),
+			fmt.Sprintf(".youtube.com\tTRUE\t%s\tTRUE\t2000000\tSIDCC\t%s", subPath, otherVal),
+			".youtube.com\tTRUE\t/\tTRUE\t500\tEXPIRED\told",
+			"#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tEMPTY\t",
+			"#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tKEEP\tok",
+		}
+		baseLine := fmt.Sprintf(".youtube.com\tTRUE\t/\tTRUE\t2000000\tSIDCC\t%s", baseVal)
+		musicLine := fmt.Sprintf("music.youtube.com\tFALSE\t/\tTRUE\t2000000\tSIDCC\t%s", musicVal)
+		if musicFirst {
+			lines = append(lines, musicLine, baseLine)
+		} else {
+			lines = append(lines, baseLine, musicLine)
+		}
+		got := parseNetscapeCookies(strings.Join(lines, "\n"), now)
+		if got != "KEEP=ok; SIDCC="+musicVal {
+			t.Fatalf("parseNetscapeCookies = %q, want %q", got, "KEEP=ok; SIDCC="+musicVal)
+		}
 	})
 }

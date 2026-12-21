@@ -127,7 +127,8 @@ func (t tee) Write(p []byte) (int, error) {
 var secretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b((?:set-)?cookie|authorization|proxy-authorization)(\s*[:=]\s*)[^\r\n]*`),
 	regexp.MustCompile(`\b((?:__Secure-|__Host-)?(?:[1-3]P)?(?:SAPISID|APISID|SID|HSID|SSID|SIDCC|LOGIN_INFO|PSID|PSIDCC|PSIDTS|PAPISID))(=)[^;\s"']+`),
-	regexp.MustCompile(`(?i)\b(SAPISIDHASH|[\w-]*(?:token|secret|password|passwd|api[_-]?key))(\s*[:=]\s*)[^\s,;"'&]+`),
+	regexp.MustCompile(`(?i)\b(SAPISID(?:[13]P)?HASH)(\s*[:=]\s*|\s+)[^\s,;"'&]+`),
+	regexp.MustCompile(`(?i)\b([\w-]*(?:token|secret|password|passwd|api[_-]?key))(\s*[:=]\s*)[^\s,;"'&]+`),
 }
 
 const Redacted = "<redacted>"

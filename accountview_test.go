@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -159,5 +160,75 @@ func TestUnnamedChannelSaysWhyItCannotSwitch(tb *testing.T) {
 		tt := newTester(r, a.view, 1000, 700)
 		r.must(tt.Click("Account") == nil && tt.Click(name) == nil, "no Account or %q: %q", name, tt.Texts())
 		r.must(tt.HasText("Could not switch to “"+name+"”: YouTube did not name that channel.") && a.account.session.Peek().channel == "" && a.account.session.Peek().accountIndex == 0, "%s: %q", name, tt.Texts())
+	})
+}
+
+func TestRotatedCookiesPersistAndPeriodicCheckConfirmsExpiry(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		rotated := "rot-" + rapid.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "rotated")
+		switcherStatus := rapid.SampledFrom([]int{http.StatusUnauthorized, http.StatusForbidden}).Draw(t, "switcherStatus")
+		store := &memoryStore{cookie: "SAPISID=initial; SIDCC=old"}
+		menuStatus := http.StatusOK
+		menuBody := `{"activeAccountHeaderRenderer":{"accountName":{"simpleText":"Me"},"email":{"simpleText":"me@example.test"}}}`
+		sendRotation := true
+		menuCalls := 0
+		transport := artworkTransport(func(req *http.Request) (*http.Response, error) {
+			h := make(http.Header)
+			switch {
+			case strings.HasSuffix(req.URL.Path, "/account/account_menu"):
+				menuCalls++
+				if sendRotation {
+					sendRotation = false
+					h.Add("Set-Cookie", (&http.Cookie{Name: "SIDCC", Value: rotated, Domain: ".youtube.com", Path: "/"}).String())
+				}
+				return &http.Response{StatusCode: menuStatus, Header: h, Body: io.NopCloser(strings.NewReader(menuBody)), Request: req}, nil
+			case strings.HasSuffix(req.URL.Path, "/getAccountSwitcherEndpoint"):
+				return &http.Response{StatusCode: switcherStatus, Header: h, Body: io.NopCloser(strings.NewReader("denied")), Request: req}, nil
+			default:
+				return fakeMusic{}.RoundTrip(req)
+			}
+		})
+		a := newTestApp(r)
+		a.account.creds.store = store
+		a.account.sources = func() []cookies.Source { return nil }
+		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
+			return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})
+		}
+		a.restoreAccount()
+		r.must(a.signedIn(), "restoreAccount failed")
+		before := a.account.session.Peek()
+		r.must(strings.Contains(store.cookie, "SIDCC="+rotated), "store did not persist rotated cookie during restore: %q", store.cookie)
+
+		// Next periodic check rotates again via live CookieAuth without replacing the session.
+		rotated2 := "rot2-" + rapid.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "rotated2")
+		rotated = rotated2
+		sendRotation = true
+		menuBody = `{"activeAccountHeaderRenderer":{"accountName":{"simpleText":"Me"},"email":{"simpleText":"me@example.test"}}}`
+		a.checkSessionPeriodic()
+		r.must(a.signedIn() && a.account.session.Peek() == before, "periodic check replaced the session")
+		r.must(strings.Contains(store.cookie, "SIDCC="+rotated2) && strings.Contains(before.currentCookie(), "SIDCC="+rotated2), "store=%q session=%q missing %q", store.cookie, before.currentCookie(), rotated2)
+
+		// A single transient rejection must not expire the session.
+		menuStatus = http.StatusUnauthorized
+		a.checkSessionPeriodic()
+		r.must(a.signedIn(), "single transient periodic rejection signed the user out")
+
+		// A healthy check resets the miss counter.
+		menuStatus = http.StatusOK
+		a.checkSessionPeriodic()
+		r.must(a.signedIn() && a.account.sessionMisses == 0, "healthy check did not reset sessionMisses: %d", a.account.sessionMisses)
+
+		// A 401/403 from getAccountSwitcherEndpoint after a valid account_menu must never expire.
+		menuBody = `{"activeAccountHeaderRenderer":{"accountName":{"simpleText":"Me"}}}`
+		a.checkSessionPeriodic()
+		r.must(a.signedIn() && a.account.sessionMisses == 0, "switcher rejection signed out or counted as miss: signedIn=%t misses=%d", a.signedIn(), a.account.sessionMisses)
+
+		// Two consecutive rejections expire the session.
+		menuStatus = http.StatusUnauthorized
+		a.checkSessionPeriodic()
+		r.must(a.signedIn(), "first consecutive rejection signed the user out")
+		a.checkSessionPeriodic()
+		r.must(!a.signedIn() && a.account.expired.Peek() != "", "second consecutive rejection did not expire the session")
+		r.must(menuCalls >= 6, "unexpected menuCalls=%d", menuCalls)
 	})
 }

@@ -58,6 +58,8 @@ func TestRedactsSecrets(t *testing.T) {
 	cases := []struct{ in, kept string }{
 		{"request Cookie: SAPISID=abc123; HSID=zzz9 done", "request Cookie: " + Redacted},
 		{"authorization=SAPISIDHASH 1_deadbeef", "authorization=" + Redacted},
+		{"auth header SAPISID1PHASH 1_feed1p SAPISID3PHASH 1_feed3p", "SAPISID1PHASH"},
+		{"SAPISID1PHASH=1_feed1p SAPISID3PHASH=1_feed3p", "SAPISID1PHASH=" + Redacted + " SAPISID3PHASH=" + Redacted},
 		{"cookie file has __Secure-3PSID=g.a000secret; path=/", "__Secure-3PSID=" + Redacted},
 		{"refresh_token=tok-123 ok", "refresh_token=" + Redacted + " ok"},
 		{"playing track vid=abc, cookie jar empty", "playing track vid=abc, cookie jar empty"},
@@ -67,7 +69,7 @@ func TestRedactsSecrets(t *testing.T) {
 		if !strings.Contains(got, c.kept) {
 			t.Errorf("Redact(%q) = %q, want it to contain %q", c.in, got, c.kept)
 		}
-		for _, secret := range []string{"abc123", "zzz9", "deadbeef", "a000secret", "tok-123"} {
+		for _, secret := range []string{"abc123", "zzz9", "deadbeef", "feed1p", "feed3p", "a000secret", "tok-123"} {
 			if strings.Contains(got, secret) {
 				t.Errorf("Redact(%q) = %q still has %q", c.in, got, secret)
 			}
