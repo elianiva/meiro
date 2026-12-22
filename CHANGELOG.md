@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-22
+
 ### Changed
 
 - **Long queues stay smooth.** Opening, scrolling, and editing a queue of 1,000 songs no longer slows down with its length. A step of scrolling is about 30 times faster, and removing a large selection takes a few milliseconds instead of a visible pause.
