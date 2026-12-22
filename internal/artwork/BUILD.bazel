@@ -9,6 +9,7 @@ go_library(
     importpath = "github.com/elianiva/meiro/internal/artwork",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/lru",
         "//m3",
         "@com_github_egoist_mygo//style",
         "@com_github_egoist_mygo//ui",

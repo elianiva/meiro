@@ -133,6 +133,17 @@ func (p *jsonParser) readKey() (string, error) {
 	return key, nil
 }
 
+// isTrackingNoise reports whether key holds only YouTube's own logging data.
+// It sits on almost every node of a page and nothing here reads it.
+func isTrackingNoise(key string) bool {
+	switch key {
+	case "trackingParams", "clickTrackingParams", "loggingContext":
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *jsonParser) readObject() (*jsonObject, error) {
 	if _, err := p.decoder.ReadToken(); err != nil {
 		return nil, err
@@ -142,6 +153,12 @@ func (p *jsonParser) readObject() (*jsonObject, error) {
 		key, err := p.readKey()
 		if err != nil {
 			return nil, err
+		}
+		if isTrackingNoise(key) {
+			if err := p.decoder.SkipValue(); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		value, err := p.read()
 		if err != nil {
