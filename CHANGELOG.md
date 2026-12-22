@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-22
+
 ### Changed
 
 - **Quick picks comes first on Home.** Meiro moves Quick picks, which YouTube Music now calls Song mixes, above Listen again and the other shelves, in the song columns with Play all.
