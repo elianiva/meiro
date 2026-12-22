@@ -1,6 +1,7 @@
 package ytdlp
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -38,7 +39,7 @@ type Run struct {
 
 // Resolve runs yt-dlp with a JavaScript runtime. Meiro asks the VisionOS
 // client itself first, so yt-dlp's solver-less mode would only ask it again.
-func Resolve(ctx context.Context, videoID, cookie string) (string, time.Duration, Run, error) {
+func Resolve(ctx context.Context, videoID, cookie string, onCookies func(string)) (string, time.Duration, Run, error) {
 	path, err := proc.Tool("yt-dlp")
 	if err != nil {
 		return "", 0, Run{}, ErrMissing
@@ -53,6 +54,13 @@ func Resolve(ctx context.Context, videoID, cookie string) (string, time.Duration
 			return "", 0, run, err
 		}
 		defer remove()
+		if onCookies != nil {
+			defer func() {
+				if updated := readCookieFile(file, time.Now()); updated != "" {
+					onCookies(updated)
+				}
+			}()
+		}
 		run.Args = append(slices.Clone(args), "--cookies", "<cookies.txt>", youtube.WatchURL(videoID))
 		args = append(args, "--cookies", file)
 	} else {
@@ -97,7 +105,7 @@ func cookieFile(cookie string) (file string, remove func(), err error) {
 	return file, func() { fsutil.RemoveAll(directory) }, nil
 }
 
-func HasPremium(ctx context.Context, cookie string) (bool, error) {
+func HasPremium(ctx context.Context, cookie string, onCookies func(string)) (bool, error) {
 	path, err := proc.Tool("yt-dlp")
 	if err != nil {
 		return false, ErrMissing
@@ -107,6 +115,13 @@ func HasPremium(ctx context.Context, cookie string) (bool, error) {
 		return false, err
 	}
 	defer remove()
+	if onCookies != nil {
+		defer func() {
+			if updated := readCookieFile(file, time.Now()); updated != "" {
+				onCookies(updated)
+			}
+		}()
+	}
 	output, runErr := proc.Command(ctx, path, "-v", "--simulate", "--no-playlist", "--no-warnings",
 		"--cookies", file, "--extractor-args", skipManifestsArg+";"+visionosClientArg,
 		youtube.WatchURL(premiumProbeVideoID)).CombinedOutput()
@@ -137,6 +152,70 @@ func netscape(header string) string {
 		fmt.Fprintf(&out, ".youtube.com\tTRUE\t/\tTRUE\t%d\t%s\t%s\n", expires, name, value)
 	}
 	return out.String()
+}
+
+func readCookieFile(path string, now time.Time) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return parseNetscapeCookies(string(data), now)
+}
+
+func parseNetscapeCookies(text string, now time.Time) string {
+	type cookieSlot struct {
+		index int
+		spec  int
+	}
+	var pairs []string
+	seen := make(map[string]cookieSlot)
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	scanner.Buffer(make([]byte, 0, 64*1024), len(text)+1)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		line = strings.TrimPrefix(line, "#HttpOnly_")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) != 7 {
+			continue
+		}
+		domain := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(fields[0]), "."))
+		var spec int
+		switch domain {
+		case "music.youtube.com":
+			spec = 2
+		case "youtube.com":
+			spec = 1
+		default:
+			continue
+		}
+		if path := fields[2]; path != "" && path != "/" {
+			continue
+		}
+		if expiry, err := strconv.ParseInt(fields[4], 10, 64); err == nil && expiry > 0 && time.Unix(expiry, 0).Before(now) {
+			continue
+		}
+		name, value := fields[5], fields[6]
+		if name == "" || value == "" {
+			continue
+		}
+		pair := name + "=" + value
+		if prev, ok := seen[name]; ok {
+			if spec >= prev.spec {
+				pairs[prev.index] = pair
+				seen[name] = cookieSlot{index: prev.index, spec: spec}
+			}
+			continue
+		}
+		seen[name] = cookieSlot{index: len(pairs), spec: spec}
+		pairs = append(pairs, pair)
+	}
+	if scanner.Err() != nil {
+		return ""
+	}
+	return strings.Join(pairs, "; ")
 }
 
 func BrowserCookie(ctx context.Context, spec string, parse func(netscape string) (string, error)) (string, error) {

@@ -262,6 +262,9 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	origin := parsedURL.Scheme + "://" + parsedURL.Host
 	req.Header.Set("Origin", origin)
 	req.Header.Set("Referer", origin+"/")
+	if c.cookieAuth != nil {
+		req.Header.Set("X-Origin", origin)
+	}
 	req.Header.Set("X-YouTube-Client-Name", clientID)
 	req.Header.Set("X-YouTube-Client-Version", clientVersion)
 	c.setIdentity(req, requestContext.Client.VisitorData)
@@ -282,6 +285,7 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 		}
 		return nil, responseError(endpoint, resp)
 	}
+	c.absorbCookies(resp)
 	responseBody, err := readBoundedBody(resp.Body, maxResponseBytes, endpoint+" response")
 	if err != nil {
 		return nil, err
@@ -310,12 +314,20 @@ func readEndpoint(endpoint string) bool {
 	return endpoint == "browse" || endpoint == "continuation" || endpoint == "next"
 }
 
+func (c *Client) CookieAuth() *CookieAuth { return c.cookieAuth }
+
+func (c *Client) absorbCookies(resp *http.Response) {
+	if c.cookieAuth != nil {
+		c.cookieAuth.absorb(resp, time.Now())
+	}
+}
+
 func (c *Client) setIdentity(req *http.Request, visitorData string) {
 	if visitorData != "" && c.cookieAuth == nil {
 		req.Header.Set("X-Goog-Visitor-Id", visitorData)
 	}
 	if c.cookieAuth != nil {
-		req.Header.Set("Cookie", c.cookieAuth.cookie)
+		req.Header.Set("Cookie", c.cookieAuth.Cookie())
 		origin := req.URL.Scheme + "://" + req.URL.Host
 		req.Header.Set("Authorization", c.cookieAuth.authorization(time.Now(), origin))
 		req.Header.Set("X-Goog-Authuser", strconv.Itoa(c.cookieAuth.accountIndex))

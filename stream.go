@@ -84,7 +84,11 @@ func resolveWith(ctx context.Context, videoID string, trace *resolveTrace, clien
 	}
 	log.Printf("playback: solved resolve failed video_id=%s signed_in=%t, trying yt-dlp: %v", videoID, trace.Signed, err)
 	trace.Source = "yt-dlp"
-	url, total, run, err := ytdlp.Resolve(ctx, videoID, cookie)
+	url, total, run, err := ytdlp.Resolve(ctx, videoID, cookie, func(updated string) {
+		if signed != nil && signed.CookieAuth() != nil {
+			signed.CookieAuth().MergeHeader(updated)
+		}
+	})
 	trace.Run, trace.URL = run, url
 	return url, total, err
 }
@@ -142,12 +146,18 @@ type audioAuth struct {
 func (s *audioAuth) account() (string, *youtube.Client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.accountClient != nil && s.accountClient.CookieAuth() != nil {
+		return s.accountClient.CookieAuth().Cookie(), s.accountClient
+	}
 	return s.accountCookie, s.accountClient
 }
 
 func (s *audioAuth) get() (string, *youtube.Client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.client != nil && s.client.CookieAuth() != nil {
+		return s.client.CookieAuth().Cookie(), s.client
+	}
 	return s.cookie, s.client
 }
 
@@ -508,10 +518,11 @@ func (a *app) offerPremium() {
 		return
 	}
 	hasPremium := a.hasPremium
+	cookie := s.currentCookie()
 	spawn(a, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		premium, err := hasPremium(ctx, s.cookie)
+		premium, err := hasPremium(ctx, cookie, s.mergeCookies)
 		if err != nil {
 			log.Printf("account: premium check failed: %v", err)
 		}

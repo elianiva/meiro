@@ -62,6 +62,9 @@ func (c *Client) GetAccountDetails(ctx context.Context) (*AccountDetails, error)
 	if details.Email == "" && (details.Name != "" || details.ChannelID != "") {
 		accounts, err := c.GetSignInAccounts(ctx)
 		if err != nil {
+			if errors.Is(err, ErrUnauthorized) {
+				return nil, errors.New("youtube: resolve account email: " + err.Error())
+			}
 			return nil, err
 		}
 		for _, account := range accounts.Items {
@@ -121,6 +124,7 @@ func (c *Client) GetSignInAccounts(ctx context.Context) (*AccountList, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, responseError("account switcher", resp)
 	}
+	c.absorbCookies(resp)
 	body, err := readBoundedBody(resp.Body, maxResponseBytes, "account switcher response")
 	if err != nil {
 		return nil, err

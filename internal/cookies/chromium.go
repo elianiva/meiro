@@ -77,12 +77,13 @@ func readChromiumCookies(ctx context.Context, profile string, aesKey []byte) (st
 	if err != nil || version <= 0 {
 		return "", errors.New("read the Chromium cookie database version: missing or invalid version")
 	}
-	out, err := query("SELECT host_key AS host, name, hex(encrypted_value) AS encrypted, value, expires_utc AS expires FROM cookies WHERE host_key LIKE '%youtube.com'")
+	out, err := query("SELECT host_key AS host, path, name, hex(encrypted_value) AS encrypted, value, expires_utc AS expires FROM cookies WHERE host_key LIKE '%youtube.com'")
 	if err != nil {
 		return "", err
 	}
 	var rows []struct {
 		Host      string
+		Path      string
 		Name      string
 		Encrypted string
 		Value     string
@@ -95,11 +96,9 @@ func readChromiumCookies(ctx context.Context, profile string, aesKey []byte) (st
 	}
 
 	now := time.Now()
-	var pairs []string
-	seen := map[string]int{}
+	var b cookieHeaderBuilder
 	for _, row := range rows {
-		host := strings.TrimPrefix(row.Host, ".")
-		if host != "youtube.com" && !strings.HasSuffix(host, ".youtube.com") {
+		if musicCookieSpecificity(row.Host) == 0 || !isRootCookiePath(row.Path) {
 			continue
 		}
 		if row.Expires > 0 && time.Unix(row.Expires/1_000_000-windowsEpochToUnixSeconds, 0).Before(now) {
@@ -117,15 +116,9 @@ func readChromiumCookies(ctx context.Context, profile string, aesKey []byte) (st
 			}
 			value = plain
 		}
-		pair := row.Name + "=" + value
-		if i, ok := seen[row.Name]; ok {
-			pairs[i] = pair
-			continue
-		}
-		seen[row.Name] = len(pairs)
-		pairs = append(pairs, pair)
+		b.add(row.Host, row.Path, row.Name, value)
 	}
-	return strings.Join(pairs, "; "), nil
+	return b.string(), nil
 }
 
 func chromiumKey(ctx context.Context, key keychainKey) ([]byte, error) {

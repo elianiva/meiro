@@ -187,7 +187,7 @@ func (a *app) trySignIn(from sessionSource, timeout time.Duration, read func(con
 		if err != nil {
 			return nil, err
 		}
-		return opened, acc.creds.saveForDialog(ctx, cookie, attempt)
+		return opened, acc.creds.saveForDialog(ctx, opened.currentCookie(), attempt)
 	}, func(opened *session, err error) {
 		s.busy.Set(false)
 		s.inWindow.Set(false)

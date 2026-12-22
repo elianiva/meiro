@@ -371,7 +371,7 @@ func waitSignIn(ctx context.Context, read func(context.Context) (string, error),
 
 func hasSession(all []devtoolsCookie) bool {
 	for _, c := range all {
-		if c.Name == "SAPISID" && c.Value != "" && strings.HasSuffix(strings.TrimPrefix(c.Domain, "."), "youtube.com") {
+		if c.Name == "SAPISID" && c.Value != "" && musicCookieSpecificity(c.Domain) > 0 && isRootCookiePath(c.Path) {
 			return true
 		}
 	}

@@ -77,7 +77,7 @@ type app struct {
 	keyboard      keyboardState
 	palette       *command.State
 	openPath      func(path string) error
-	hasPremium    func(ctx context.Context, cookie string) (bool, error)
+	hasPremium    func(ctx context.Context, cookie string, onCookies func(string)) (bool, error)
 	logsDir       string
 	notice        string // the last message shown as a toast; set it with a.say
 	noticeSeq     uint64

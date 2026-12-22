@@ -132,7 +132,7 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 		a := newTestApp(t)
 		a.saver.Path = path
 		a.settings = settings.Defaults()
-		a.settings.Channel, a.settings.SignInSource, a.settings.LastFMUser = "channel-1", "firefox", "neo"
+		a.settings.Channel, a.settings.AccountIndex, a.settings.AccountEmail, a.settings.SignInSource, a.settings.LastFMUser = "channel-1", 2, "me@example.test", "firefox", "neo"
 		cacheDir := filepath.Join(dir, "cache")
 		a.settings.CacheDirectory = cacheDir
 		watchedSettings(rt, path, a.settings)
@@ -157,14 +157,14 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 		next.ExcludeAIGenerated = rapid.Bool().Draw(rt, "ai")
 		next.Dynamic = rapid.Bool().Draw(rt, "dynamic")
 		next.Matugen = rapid.Bool().Draw(rt, "matugen")
-		next.Channel, next.SignInSource, next.LastFMUser = "channel-2", "chrome", "someone-else"
+		next.Channel, next.AccountIndex, next.AccountEmail, next.SignInSource, next.LastFMUser = "channel-2", 0, "other@example.test", "chrome", "someone-else"
 		next.CacheDirectory = filepath.Join(dir, "other-cache")
 		watchedSettings(rt, path, next)
 		a.checkSettings()
 		wantTray := next.ShowTray && runtime.GOOS != "darwin"
 		wantNotify := next.NotifyTrack && runtime.GOOS != "darwin"
 		scrobbleMust(rt, a.settings.Seed == next.Seed && a.settings.Mode == next.Mode, "theme settings did not reload: %+v", a.settings)
-		scrobbleMust(rt, a.settings.Channel == "channel-1" && a.settings.SignInSource == "firefox" && a.settings.LastFMUser == "neo" && a.settings.CacheDirectory == cacheDir, "account settings changed from the file: %+v", a.settings)
+		scrobbleMust(rt, a.settings.Channel == "channel-1" && a.settings.AccountIndex == 2 && a.settings.AccountEmail == "me@example.test" && a.settings.SignInSource == "firefox" && a.settings.LastFMUser == "neo" && a.settings.CacheDirectory == cacheDir, "account settings changed from the file: %+v", a.settings)
 		scrobbleMust(rt, a.settings.ShowTray == wantTray && a.settings.NotifyTrack == wantNotify && a.settings.WavyProgress == next.WavyProgress && a.settings.AutoSkipDisliked == next.AutoSkipDisliked && a.settings.ExcludeAIGenerated == next.ExcludeAIGenerated && a.settings.Dynamic == next.Dynamic && a.settings.Matugen == next.Matugen, "reloaded settings = %+v, want %+v", a.settings, next)
 		scrobbleMust(rt, runtime.GOOS == "darwin" || a.trayEnabled() == wantTray, "tray enabled = %t, want %t", a.trayEnabled(), wantTray)
 		scrobbleMust(rt, a.volume == next.Volume && math.Abs(a.player.Volume()-next.Volume/100) <= 0.001, "volume = %v / %v, want %v", a.volume, a.player.Volume(), next.Volume)

@@ -153,6 +153,8 @@ func (a *app) reloadSettings(data []byte) {
 		return
 	}
 	next.Channel = a.settings.Channel
+	next.AccountIndex = a.settings.AccountIndex
+	next.AccountEmail = a.settings.AccountEmail
 	next.SignInSource = a.settings.SignInSource
 	next.LastFMUser = a.settings.LastFMUser
 	next.LastFMPaused = a.settings.LastFMPaused
