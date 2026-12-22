@@ -33,6 +33,7 @@ import (
 const (
 	gcPercentForArtworkHeavyHeap = 50
 	freeOSMemoryInterval         = 30 * time.Second
+	playerJSInterval             = 30 * time.Minute
 )
 
 func mcpVersion() string {
@@ -117,6 +118,7 @@ func main() {
 		a.startTicker()
 		a.every(persistInterval, func() { a.update(a.persistPlayback) })
 		a.every(freeOSMemoryInterval, debug.FreeOSMemory)
+		a.every(playerJSInterval, a.preparePlayerJS)
 		a.watchSettings()
 		a.syncMCP()
 		a.watchSession()
@@ -237,25 +239,29 @@ func (a *app) setup() {
 	a.applyCrossfade()
 	a.openAudioCache()
 	a.openArtworkCache()
-	a.preparePlayerJS()
+	a.openPlayerJS()
 }
 
-// preparePlayerJS rewrites a new YouTube player in the background, so the
-// first track that needs its challenges solved does not wait for Node.js.
-func (a *app) preparePlayerJS() {
+// openPlayerJS gives the solver its directory and gets it ready.
+func (a *app) openPlayerJS() {
 	root, err := mygo.App.Path(mygo.PathCache)
 	if err != nil {
 		return
 	}
 	a.playerJS.UseDir(filepath.Join(root, "Meiro Player JS"))
-	solver := a.playerJS
-	a.run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), audio.ResolveTimeout)
-		defer cancel()
-		if err := solver.Prepare(ctx); err != nil {
-			log.Printf("playerjs: could not prepare the player: %v", err)
-		}
-	})
+	a.run(a.preparePlayerJS)
+}
+
+// preparePlayerJS works ahead on the current YouTube player, so a track that
+// needs its challenges solved waits for neither the rewrite nor the compile.
+// Trimming a new player takes over 100 MB for a moment, which goes back at once.
+func (a *app) preparePlayerJS() {
+	defer debug.FreeOSMemory()
+	ctx, cancel := context.WithTimeout(context.Background(), audio.ResolveTimeout)
+	defer cancel()
+	if err := a.playerJS.Prepare(ctx); err != nil {
+		log.Printf("playerjs: could not prepare the player: %v", err)
+	}
 }
 
 const artworkCacheLimit = 256 << 20

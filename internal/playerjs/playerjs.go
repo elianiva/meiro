@@ -2,7 +2,8 @@
 // URLs without yt-dlp. yt-dlp's challenge solver (yt-dlp/ejs) rewrites each new
 // player once in Node.js or QuickJS, which takes seconds; the rewrite is kept
 // on disk by player hash and then runs in goja, where a challenge takes about a
-// millisecond.
+// millisecond. Of the player's 15,000 functions about 200 ever run, so goja gets
+// a trimmed copy; see trim.
 package playerjs
 
 import (
@@ -30,8 +31,8 @@ import (
 	"github.com/elianiva/meiro/internal/proc"
 )
 
-// The solver scripts come from the yt-dlp-ejs release that yt-dlp 2026.11.23
-// ships (0.8.0). Update them together with yt-dlp.
+// The solver scripts come from the yt-dlp-ejs release that yt-dlp 2026.12.12
+// ships (0.9.0). Update them together with yt-dlp.
 var (
 	//go:embed ejs/lib.min.js
 	libScript string
@@ -71,6 +72,8 @@ type Solver struct {
 	checked time.Time
 	hash    string
 	player  *Player
+
+	untrimmable string // the hash of a player that trim could not handle
 }
 
 // New returns a solver that reads players from origin, which is Origin outside tests.
@@ -102,19 +105,51 @@ func (s *Solver) acquire(ctx context.Context) error {
 
 func (s *Solver) release() { <-s.turn }
 
-// Prepare rewrites the current player if no saved copy exists, without
-// compiling it, so the first track that needs it does not wait for the rewrite.
+// Prepare rewrites, trims and compiles the current player as far as earlier
+// sessions have not, so the first track that needs it does not wait. Tracks can
+// use the solver while it trims.
 func (s *Solver) Prepare(ctx context.Context) error {
+	dir := s.cacheDir()
+	if dir == "" {
+		return errors.New("playerjs: no directory to prepare the player in")
+	}
+	if err := s.acquire(ctx); err != nil {
+		return err
+	}
+	hash, err := s.currentHash(ctx)
+	if err != nil || hash == s.untrimmable || s.player != nil && s.player.hash == hash && s.player.full != nil {
+		s.release()
+		return err
+	}
+	if player, err := loadTrimmed(dir, hash); err == nil {
+		s.player = player
+		s.release()
+		return nil
+	}
+	script, sts, err := s.rewritten(ctx, hash)
+	s.release()
+	if err != nil {
+		return err
+	}
+	var player *Player
+	trimmed, trimErr := trim(hash, sts, script)
+	if trimErr == nil {
+		if trimErr = save(dir, trimmedName(hash, sts), trimmed); trimErr == nil {
+			player, trimErr = loadTrimmed(dir, hash)
+		}
+	}
 	if err := s.acquire(ctx); err != nil {
 		return err
 	}
 	defer s.release()
-	hash, err := s.currentHash(ctx)
-	if err != nil {
-		return err
+	if trimErr != nil {
+		s.untrimmable = hash
+		return trimErr
 	}
-	_, _, err = s.rewritten(ctx, hash)
-	return err
+	if s.hash == hash {
+		s.player = player
+	}
+	return nil
 }
 
 // Player returns the compiled current player. When YouTube's player changed but
@@ -130,20 +165,27 @@ func (s *Solver) Player(ctx context.Context) (*Player, error) {
 		return s.player, nil
 	}
 	if err == nil {
-		var script string
-		var sts int
-		if script, sts, err = s.rewritten(ctx, hash); err == nil {
-			var player *Player
-			if player, err = compile(hash, sts, script); err == nil {
-				s.player = player
-				return player, nil
-			}
+		var player *Player
+		if player, err = s.compiled(ctx, hash); err == nil {
+			s.player = player
+			return player, nil
 		}
 	}
 	if s.player != nil && ctx.Err() == nil {
 		return s.player, nil
 	}
 	return nil, err
+}
+
+func (s *Solver) compiled(ctx context.Context, hash string) (*Player, error) {
+	if player, err := loadTrimmed(s.cacheDir(), hash); err == nil {
+		return player, nil
+	}
+	script, sts, err := s.rewritten(ctx, hash)
+	if err != nil {
+		return nil, err
+	}
+	return compile(hash, sts, script, nil)
 }
 
 func (s *Solver) currentHash(ctx context.Context) (string, error) {
@@ -185,7 +227,7 @@ func (s *Solver) rewritten(ctx context.Context, hash string) (string, int, error
 	}
 	log.Printf("playerjs: prepared player %s in %s", hash, time.Since(started).Round(time.Millisecond))
 	if dir != "" {
-		if err := save(dir, hash, sts, script); err != nil {
+		if err := save(dir, fmt.Sprintf("%s-%d.js", hash, sts), script); err != nil {
 			log.Printf("playerjs: could not save player %s: %v", hash, err)
 		}
 	}
@@ -197,8 +239,9 @@ func rewrite(ctx context.Context, player string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	script := libScript + "\nObject.assign(globalThis, lib);\n" + coreScript +
-		"\nconsole.log(JSON.stringify(jsc(" + string(input) + ")));\n"
+	script := libScript + "\nfunction require(name) { return lib.lib[name]; }\n" +
+		"globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));\n" + coreScript +
+		"\nconsole.log(JSON.stringify(jsc.default(" + string(input) + ")));\n"
 	output, err := runScript(ctx, script)
 	if err != nil {
 		return "", err
@@ -240,29 +283,33 @@ func (s *Solver) get(ctx context.Context, target string, limit int64) ([]byte, e
 	return body, nil
 }
 
-func loadSaved(dir, hash string) (string, int, bool) {
+// savedPath finds the saved rewrite of a player and marks it as used.
+func savedPath(dir, hash string) (string, int, bool) {
 	if dir == "" {
 		return "", 0, false
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, hash+"-*.js"))
 	for _, path := range matches {
-		parts := savedPattern.FindStringSubmatch(filepath.Base(path))
-		if parts == nil {
-			continue
+		if parts := savedPattern.FindStringSubmatch(filepath.Base(path)); parts != nil {
+			now := time.Now()
+			_ = os.Chtimes(path, now, now)
+			sts, _ := strconv.Atoi(parts[2])
+			return path, sts, true
 		}
-		data, err := os.ReadFile(path)
-		if err != nil || len(data) == 0 {
-			continue
-		}
-		now := time.Now()
-		_ = os.Chtimes(path, now, now)
-		sts, _ := strconv.Atoi(parts[2])
-		return string(data), sts, true
 	}
 	return "", 0, false
 }
 
-func save(dir, hash string, sts int, script string) error {
+func loadSaved(dir, hash string) (string, int, bool) {
+	path, sts, ok := savedPath(dir, hash)
+	if !ok {
+		return "", 0, false
+	}
+	data, err := os.ReadFile(path)
+	return string(data), sts, err == nil && len(data) > 0
+}
+
+func save(dir, name, script string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -276,7 +323,7 @@ func save(dir, hash string, sts int, script string) error {
 		_ = os.Remove(temp.Name())
 		return err
 	}
-	path := filepath.Join(dir, fmt.Sprintf("%s-%d.js", hash, sts))
+	path := filepath.Join(dir, name)
 	if err := os.Rename(temp.Name(), path); err != nil {
 		_ = os.Remove(temp.Name())
 		return err
@@ -309,6 +356,7 @@ func prune(dir string) {
 	slices.SortFunc(players, func(a, b saved) int { return b.used.Compare(a.used) })
 	for _, old := range players[min(keepPlayers, len(players)):] {
 		_ = os.Remove(old.path)
+		_ = os.Remove(strings.TrimSuffix(old.path, ".js") + trimmedSuffix)
 	}
 }
 
@@ -321,9 +369,15 @@ type Player struct {
 	mu     sync.Mutex
 	vm     *goja.Runtime
 	n, sig goja.Callable
+
+	// A trimmed player sets cut when it reaches a function that trim left out,
+	// and full compiles the whole player to take over.
+	cut  bool
+	full func() (*Player, error)
 }
 
-func compile(hash string, sts int, script string) (player *Player, err error) {
+// compile runs script, which finds hook under the name _meiro.
+func compile(hash string, sts int, script string, hook func(goja.FunctionCall) goja.Value) (player *Player, err error) {
 	vm := goja.New()
 	timer := time.AfterFunc(compileTimeout, func() { vm.Interrupt("timed out") })
 	defer timer.Stop()
@@ -332,7 +386,7 @@ func compile(hash string, sts int, script string) (player *Player, err error) {
 			player, err = nil, fmt.Errorf("playerjs: compile player %s: %v", hash, r)
 		}
 	}()
-	setup, err := vm.RunString("(function (_result) {\n" + script + "\n})")
+	setup, err := vm.RunString("(function (_result, _meiro) {\n" + script + "\n})")
 	if err != nil {
 		return nil, fmt.Errorf("playerjs: compile player %s: %w", hash, err)
 	}
@@ -341,7 +395,7 @@ func compile(hash string, sts int, script string) (player *Player, err error) {
 		return nil, fmt.Errorf("playerjs: player %s did not compile to a function", hash)
 	}
 	result := vm.NewObject()
-	if _, err := run(goja.Undefined(), result); err != nil {
+	if _, err := run(goja.Undefined(), result, vm.ToValue(hook)); err != nil {
 		return nil, fmt.Errorf("playerjs: run player %s: %w", hash, err)
 	}
 	player = &Player{hash: hash, sts: sts, vm: vm}
@@ -357,16 +411,35 @@ func (p *Player) Hash() string { return p.hash }
 
 func (p *Player) SignatureTimestamp() int { return p.sts }
 
-func (p *Player) N(challenge string) (string, error) { return p.solve("n", p.n, challenge) }
+func (p *Player) N(challenge string) (string, error) { return p.solve("n", challenge) }
 
-func (p *Player) Signature(challenge string) (string, error) { return p.solve("sig", p.sig, challenge) }
+func (p *Player) Signature(challenge string) (string, error) { return p.solve("sig", challenge) }
 
-func (p *Player) solve(kind string, fn goja.Callable, challenge string) (answer string, err error) {
+func (p *Player) solve(kind, challenge string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.cut = false
+	answer, err := p.run(kind, challenge)
+	if !p.cut {
+		return answer, err
+	}
+	log.Printf("playerjs: %s needs more of player %s than its trimmed copy has", kind, p.hash)
+	whole, err := p.full()
+	if err != nil {
+		return "", err
+	}
+	p.vm, p.n, p.sig, p.cut = whole.vm, whole.n, whole.sig, false
+	return p.run(kind, challenge)
+}
+
+func (p *Player) run(kind, challenge string) (answer string, err error) {
+	fn := p.n
+	if kind == "sig" {
+		fn = p.sig
+	}
 	if fn == nil {
 		return "", fmt.Errorf("playerjs: player %s has no %s function", p.hash, kind)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	timer := time.AfterFunc(solveTimeout, func() { p.vm.Interrupt("timed out") })
 	defer func() {
 		timer.Stop()

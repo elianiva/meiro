@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Tracks played as your account start sooner after launch.** Meiro gets YouTube's player ready in the background, so the first track no longer waits up to a second for it. Keeping it ready takes about 16 MB; before, it took about 40 MB once a track needed it.
 - **Newer bundled tools.** Downloads include ffmpeg 9.1 and QuickJS 0.18.0.
 
 ### Fixed

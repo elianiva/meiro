@@ -32,7 +32,7 @@ the MIT License (the text is in `licenses/quickjs-MIT.txt`).
 ### yt-dlp challenge solver
 
 Meiro embeds the challenge solver scripts of
-[yt-dlp-ejs](https://github.com/yt-dlp/ejs) 0.8.0, released into the public
+[yt-dlp-ejs](https://github.com/yt-dlp/ejs) 0.9.0, released into the public
 domain under the Unlicense. They bundle
 [meriyah](https://github.com/meriyah/meriyah) under the ISC License and
 [astring](https://github.com/davidbonnet/astring) under the MIT License; the

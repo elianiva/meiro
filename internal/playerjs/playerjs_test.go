@@ -2,6 +2,7 @@ package playerjs
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,6 +53,16 @@ func (f *fakeYouTube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // whose sig upper-cases it. Each run adds a line to the returned file.
 func addRuntime(t *testing.T, names ...string) string {
 	t.Helper()
+	return addRuntimeFor(t, `_result.n = n => n.split("").reverse().join(""); _result.sig = s => { if (s === "bad") throw "no solutions"; return s.toUpperCase(); };`, names...)
+}
+
+// addRuntimeFor is addRuntime with another rewrite, which has no single quotes.
+func addRuntimeFor(t *testing.T, rewrite string, names ...string) string {
+	t.Helper()
+	answer, err := json.Marshal(map[string]any{"type": "result", "responses": []any{}, "preprocessed_player": rewrite})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in runtime is a shell script")
 	}
@@ -61,7 +72,7 @@ func addRuntime(t *testing.T, names ...string) string {
 case "$1" in --version) echo v24.1.0; exit 0;; esac
 echo run >> '` + runs + `'
 if [ "$(grep -c 'signatureTimestamp:20795' "$2")" = 0 ]; then echo '{"type":"error","error":"no player"}'; exit 0; fi
-printf '%s\n' '{"type":"result","responses":[],"preprocessed_player":"_result.n = n => n.split(\"\").reverse().join(\"\"); _result.sig = s => { if (s === \"bad\") throw \"no solutions\"; return s.toUpperCase(); };"}'
+printf '%s\n' '` + string(answer) + `'
 `
 	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
@@ -143,6 +154,72 @@ func TestAPlayerIsRewrittenOncePerVersion(t *testing.T) {
 	saved, _ := filepath.Glob(filepath.Join(dir, "*.js"))
 	if len(saved) != keepPlayers || strings.Contains(strings.Join(saved, " "), "1a2b3c4d") {
 		t.Errorf("after three players the cache holds %v; want the two newest", saved)
+	}
+}
+
+// trimmablePlayer reverses n and upper-cases sig, but doubles a challenge that
+// starts with zz, through functions only such a challenge calls. It hides their
+// errors the way YouTube's code does.
+const trimmablePlayer = `
+(function () {
+  "use strict"
+  const unused = function () { "use strict"; return "NEVER CALLED".repeat(3); };
+  function rare(s) { const twice = () => { return s + s; }; return twice(); }
+  class Text {
+    constructor(s) { this.s = s; }
+    get reversed() { return this.s.split("").reverse().join(""); }
+    unused() { return unused() + "ALSO NEVER CALLED"; }
+    *letters() { for (const letter of this.s) { yield letter.toUpperCase(); } }
+  }
+  const solve = (s, usual) => {
+    if (!s.startsWith("zz")) { return usual(new Text(s)); }
+    try { return rare(s); } catch (e) { return "wrong"; }
+  };
+  _result.n = n => solve(n, text => text.reversed);
+  _result.sig = sig => solve(sig, text => { return [...text.letters()].join(""); });
+}).call(this);`
+
+func TestATrimmedPlayerAnswersLikeTheWholeOne(t *testing.T) {
+	runs := addRuntimeFor(t, trimmablePlayer, "node")
+	server := httptest.NewServer(&fakeYouTube{hash: "1a2b3c4d"})
+	t.Cleanup(server.Close)
+	dir := t.TempDir()
+	ctx := context.Background()
+	if err := func() error { s := New(server.URL); s.UseDir(dir); return s.Prepare(ctx) }(); err != nil {
+		t.Fatal(err)
+	}
+	trimmed, err := os.ReadFile(filepath.Join(dir, "1a2b3c4d-20795.trimmed.js"))
+	if err != nil || strings.Contains(string(trimmed), "NEVER CALLED") {
+		t.Fatalf("the trimmed player is %q, %v; want no function that never runs", trimmed, err)
+	}
+	rapid.Check(t, func(t *rapid.T) {
+		solver := New(server.URL)
+		solver.UseDir(dir)
+		if rapid.Bool().Draw(t, "prepared") {
+			if err := solver.Prepare(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		player, err := solver.Player(ctx)
+		if err != nil || player.SignatureTimestamp() != 20795 {
+			t.Fatalf("got player %v, %v", player, err)
+		}
+		for _, in := range rapid.SliceOfN(rapid.StringMatching(`(zz)?[A-Za-z0-9_-]{1,40}`), 1, 6).Draw(t, "challenges") {
+			reversed := []rune(in)
+			slices.Reverse(reversed)
+			wantN, wantSig := string(reversed), strings.ToUpper(in)
+			if strings.HasPrefix(in, "zz") {
+				wantN, wantSig = in+in, in+in
+			}
+			sig, sigErr := player.Signature(in)
+			n, nErr := player.N(in)
+			if n != wantN || nErr != nil || sig != wantSig || sigErr != nil {
+				t.Fatalf("N(%q) = %q, %v, want %q; Signature = %q, %v, want %q", in, n, nErr, wantN, sig, sigErr, wantSig)
+			}
+		}
+	})
+	if got := countRuns(t, runs); got != 1 {
+		t.Errorf("the player was rewritten %d times; want once", got)
 	}
 }
 

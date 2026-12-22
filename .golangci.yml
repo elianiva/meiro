@@ -34,9 +34,10 @@ linters:
       # A default case does not count: each value is handled, or listed with
       # the values that share a case.
       default-signifies-exhaustive: false
-      # The JSON tokenizer's kinds are not ours to list.
+      # The kinds of the JSON tokenizer and of reflect are not ours to list.
       ignore-types:
         - "jsontext\\.Kind"
+        - "reflect\\.Kind"
     gocritic:
       disabled-checks:
         # The views build trees of nested closures; naming each one would
