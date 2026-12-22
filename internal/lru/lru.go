@@ -1,5 +1,7 @@
 package lru
 
+import "iter"
+
 type Cache[K comparable, V any] struct {
 	limit int
 	items map[K]*node[K, V]
@@ -62,6 +64,20 @@ func (c *Cache[K, V]) GetOrPut(key K, create func() V) V {
 	value := create()
 	c.Put(key, value)
 	return value
+}
+
+// All goes over the entries from the most to the least recently used, and
+// lets the loop delete the one it is at.
+func (c *Cache[K, V]) All() iter.Seq2[K, V] {
+	return func(yield func(K, V) bool) {
+		for n := c.root.next; n != &c.root; {
+			next := n.next
+			if !yield(n.key, n.value) {
+				return
+			}
+			n = next
+		}
+	}
 }
 
 func (c *Cache[K, V]) Delete(key K) {

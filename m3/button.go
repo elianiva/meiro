@@ -1,6 +1,7 @@
 package m3
 
 import (
+	"maps"
 	"sync"
 	"time"
 
@@ -149,6 +150,8 @@ func fixed(v float32) func() float32 { return func() float32 { return v } }
 var memory struct {
 	sync.Mutex
 	m map[any]remembered
+	// sweep is the size at which the entries too old to recall are dropped.
+	sweep int
 }
 
 type remembered struct {
@@ -184,6 +187,10 @@ func remember(what string, key any, v float32, now time.Time) {
 	defer memory.Unlock()
 	if memory.m == nil {
 		memory.m = map[any]remembered{}
+	}
+	if len(memory.m) >= memory.sweep {
+		maps.DeleteFunc(memory.m, func(_ any, r remembered) bool { return now.Sub(r.at) > rememberFor })
+		memory.sweep = max(2*len(memory.m), 256)
 	}
 	memory.m[memoryKey{what, key}] = remembered{v, now}
 }

@@ -14,6 +14,10 @@ import (
 
 const (
 	pageCacheLimit = 12
+	// pageCacheSongs is how many songs and cards the cached pages hold in all,
+	// at about 1 KB each. A few playlists of thousands would otherwise hold
+	// more memory than the rest of the app.
+	pageCacheSongs = 10_000
 	pageCacheTTL   = 5 * time.Minute
 )
 
@@ -77,6 +81,15 @@ func (p *pageData) changed() {
 	p.touch()
 }
 
+// size is how many songs and cards the page's feed has.
+func (p *pageData) size() int {
+	n := len(p.feed.items) + len(p.feed.similar)
+	for i := range p.feed.sections {
+		n += len(p.feed.sections[i].Items)
+	}
+	return n
+}
+
 // pageRev follows the page shown and its revision, for a binding or a
 // region's key.
 func (a *app) pageRev() uint64 { return a.page.Get().rev.Get() }
@@ -121,9 +134,22 @@ func (a *app) syncLocation(location string) {
 	a.loc.Set(location)
 }
 
+// keepPage caches the page left at location, and drops the pages left longest
+// ago while there are more songs than pageCacheSongs. The page just left stays
+// whatever its size, so going back to it is instant.
+func (a *app) keepPage(location string, page *pageData) {
+	a.pages.Put(location, page)
+	songs := 0
+	for at, kept := range a.pages.All() {
+		if songs += kept.size(); songs > pageCacheSongs && at != location {
+			a.pages.Delete(at)
+		}
+	}
+}
+
 func (a *app) onNavigate() {
 	if a.location != "" {
-		a.pages.Put(a.location, a.page.Peek())
+		a.keepPage(a.location, a.page.Peek())
 	}
 	a.detailFilter, a.detailSearchOpen, a.detailSearchHadFocus, a.detailSort, a.detailSortOpen = "", false, false, playlistSort{}, false
 	a.detailCompact.Set(false)

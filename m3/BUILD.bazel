@@ -26,6 +26,7 @@ go_library(
 go_test(
     name = "m3_test",
     srcs = [
+        "button_test.go",
         "components_test.go",
         "dialog_test.go",
         "slider_test.go",

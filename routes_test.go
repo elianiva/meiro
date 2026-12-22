@@ -1,10 +1,12 @@
 package main
 
 import (
+	"strconv"
 	"testing"
 
 	"pgregory.net/rapid"
 
+	"github.com/elianiva/meiro/internal/lru"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -48,6 +50,37 @@ func TestPathsNoRouteNamesAreRejected(t *testing.T) {
 		tail := rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019_- ")), 1, 10, -1).Draw(t, "tail")
 		if r, _ := matchRoute(rapid.SampledFrom([]string{"/x" + tail, "/home/" + tail, "/album/" + tail + "/" + tail, "/album/", "/"}).Draw(t, "path")); r.id != routeNotFound {
 			t.Fatalf("a path no route names matched %s", r.pattern)
+		}
+	})
+}
+
+func TestCachedPagesStayWithinTheirBudget(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		a := &app{pages: lru.New[string, *pageData](pageCacheLimit)}
+		size := rapid.OneOf(rapid.IntRange(0, 300), rapid.IntRange(pageCacheSongs/3, pageCacheSongs*2))
+		var visited []int
+		for i, songs := range rapid.SliceOfN(size, 1, 30).Draw(t, "songs") {
+			page, inShelf := newPageData(), rapid.IntRange(0, songs).Draw(t, "inShelf")
+			page.feed.items = make([]youtube.MusicItem, songs-inShelf)
+			page.feed.sections = []youtube.MusicSection{{Items: make([]youtube.MusicItem, inShelf)}}
+			a.keepPage(strconv.Itoa(i), page)
+			visited = append(visited, songs)
+			// The pages kept are the last ones, as many as fit, and always the last.
+			want, total := 0, 0
+			for want < min(len(visited), pageCacheLimit) {
+				if total += visited[len(visited)-1-want]; total > pageCacheSongs && want > 0 {
+					break
+				}
+				want++
+			}
+			if a.pages.Len() != want {
+				t.Fatalf("after pages of %v songs the cache holds %d, want %d", visited, a.pages.Len(), want)
+			}
+			for back := range want {
+				if _, ok := a.pages.Peek(strconv.Itoa(i - back)); !ok {
+					t.Fatalf("after pages of %v songs page %d is gone", visited, i-back)
+				}
+			}
 		}
 	})
 }

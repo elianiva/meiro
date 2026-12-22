@@ -31,6 +31,21 @@ func TestCacheMatchesALRUMapModel(t *testing.T) {
 					check(t, k, v, ok)
 				}
 			},
+			"All": func(t *rapid.T) {
+				gone, seen := rapid.IntRange(0, 3).Draw(t, "gone"), []int{}
+				for k, v := range c.All() {
+					if seen = append(seen, k); v != values[k] {
+						t.Fatalf("All gave %d for key %d, want %d", v, k, values[k])
+					}
+					if k == gone {
+						c.Delete(k)
+					}
+				}
+				if !slices.Equal(seen, order) {
+					t.Fatalf("All went over %v, want %v", seen, order)
+				}
+				order = drop(gone)
+			},
 			"Put": func(t *rapid.T) { k, v := key(t), rapid.Int().Draw(t, "v"); c.Put(k, v); put(k, v) }, "Peek": func(t *rapid.T) { k := key(t); v, ok := c.Peek(k); check(t, k, v, ok) },
 			"Get": func(t *rapid.T) { k := key(t); v, ok := c.Get(k); check(t, k, v, ok); move(k, ok) }, "Delete": func(t *rapid.T) { k := key(t); c.Delete(k); order = drop(k) },
 			"Clear": func(t *rapid.T) { c.Clear(); order = nil }, "GetOrPut": func(t *rapid.T) {
