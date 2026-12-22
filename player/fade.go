@@ -13,6 +13,7 @@ type fadeReader struct {
 	hold     atomic.Int64
 	upcoming func() *session
 
+	whole   []byte // the memory buf slides along
 	buf     []byte
 	scratch [32 * 1024]byte
 	err     error
@@ -46,7 +47,7 @@ func (f *fadeReader) Read(p []byte) (int, error) {
 		}
 		chunk := f.scratch[:min(len(p), len(f.scratch))]
 		n, err := f.src.Read(chunk)
-		f.buf = append(f.buf, chunk[:n]...)
+		f.keep(chunk[:n])
 		if err != nil {
 			f.err = err
 			continue
@@ -66,6 +67,23 @@ func (f *fadeReader) Read(p []byte) (int, error) {
 		f.buf = f.buf[emit:]
 		return emit, nil
 	}
+}
+
+// fadeSlack is how much sound goes by between two moves of the held sound
+// back to the start of its memory.
+const fadeSlack = 256 << 10
+
+// keep adds chunk to the held sound.
+func (f *fadeReader) keep(chunk []byte) {
+	held := len(f.buf)
+	if cap(f.buf)-held < len(chunk) {
+		if cap(f.whole) < held+len(chunk)+fadeSlack/2 {
+			f.whole = make([]byte, held+len(chunk)+fadeSlack)
+		}
+		copy(f.whole, f.buf)
+		f.buf = f.whole[:held]
+	}
+	f.buf = append(f.buf, chunk...)
 }
 
 func (f *fadeReader) readEnd(p []byte) (int, error) {

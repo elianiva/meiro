@@ -92,3 +92,39 @@ func TestEQBlendStaysBetweenTheTwoSettings(t *testing.T) {
 		}
 	})
 }
+
+func TestEqualizerMatchesASampleBySampleFilter(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		gain := rapid.OneOf(rapid.Just(0.0), rapid.Float64Range(-12, 12))
+		eq := newEqualizer(rapid.SliceOfN(gain, EQBandCount, EQBandCount).Draw(t, "gains"))
+		frames := rapid.IntRange(1, 3*eqBlockFrames).Draw(t, "frames")
+		samples := rapid.SliceOfN(rapid.Int16(), frames*channelCount, frames*channelCount).Draw(t, "samples")
+		in, want, config := []byte{}, []int{}, eq.target.Load()
+		var x1, x2, y1, y2 [channelCount][EQBandCount]float64
+		for i, sample := range samples {
+			in = append(in, byte(sample), byte(sample>>8))
+			value, ch := float64(sample), i%channelCount
+			for band, c := range config.bands {
+				out := c.b0*value + c.b1*x1[ch][band] + c.b2*x2[ch][band] - c.a1*y1[ch][band] - c.a2*y2[ch][band]
+				x1[ch][band], x2[ch][band], y1[ch][band], y2[ch][band] = value, x1[ch][band], out, y1[ch][band]
+				value = out
+			}
+			want = append(want, int(math.Round(min(max(value*config.gain, math.MinInt16), math.MaxInt16))))
+		}
+		got := make([]byte, len(in))
+		reader := newEQReader(bytes.NewReader(in), eq)
+		for read := 0; read < len(got); {
+			n, err := reader.Read(got[read:min(len(got), read+rapid.IntRange(1, 700).Draw(t, "read"))])
+			if err != nil {
+				t.Fatal(err)
+			}
+			read += n
+		}
+		for i := range want {
+			// Two forms of one filter round differently, by one step at most.
+			if sample := int(int16(uint16(got[2*i]) | uint16(got[2*i+1])<<8)); sample < want[i]-1 || sample > want[i]+1 {
+				t.Fatalf("sample %d is %d, want %d", i, sample, want[i])
+			}
+		}
+	})
+}

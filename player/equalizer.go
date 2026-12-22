@@ -1,6 +1,7 @@
 package player
 
 import (
+	"encoding/binary"
 	"io"
 	"math"
 	"sync/atomic"
@@ -81,8 +82,9 @@ type eqReader struct {
 	remaining int
 	states    [EQBandCount]filterState
 
-	pending []byte
-	ready   []byte
+	buf     []byte
+	pending []byte // the part of buf still to filter
+	ready   []byte // the part of buf filtered and not read yet
 	scratch [32 * 1024]byte
 	readErr error
 }
@@ -99,6 +101,8 @@ func (r *eqReader) Read(out []byte) (int, error) {
 	if len(r.ready) > 0 {
 		return r.readReady(out)
 	}
+	r.buf = append(r.buf[:0], r.pending...)
+	r.pending = r.buf
 	wanted := min(max(len(out)-len(out)%bytesPerFrame, bytesPerFrame), len(r.scratch))
 	for len(r.pending) < wanted && r.readErr == nil {
 		need := min(wanted-len(r.pending)+bytesPerFrame-1, len(r.scratch))
@@ -111,6 +115,7 @@ func (r *eqReader) Read(out []byte) (int, error) {
 			return 0, nil
 		}
 	}
+	r.buf = r.pending
 	n := min(len(r.pending), wanted)
 	n -= n % bytesPerFrame
 	if n > 0 {
@@ -170,23 +175,8 @@ func (r *eqReader) process(pcm []byte) {
 			}
 			r.gain += r.gainStep * float64(frames)
 		}
-		for i := range frames {
-			for channel := range channelCount {
-				offset := (frame+i)*bytesPerFrame + channel*bytesPerSample
-				sample := int16(uint16(pcm[offset]) | uint16(pcm[offset+1])<<8)
-				value := float64(sample) / 32768
-				for band, coeff := range r.coeffs {
-					state := &r.states[band]
-					output := coeff.b0*value + state.z1[channel]
-					state.z1[channel] = coeff.b1*value - coeff.a1*output + state.z2[channel]
-					state.z2[channel] = coeff.b2*value - coeff.a2*output
-					value = output
-				}
-				value *= r.gain
-				scaled := int(math.Round(value * 32768))
-				scaled = min(max(scaled, math.MinInt16), math.MaxInt16)
-				pcm[offset], pcm[offset+1] = byte(scaled), byte(scaled>>8)
-			}
+		if r.audible() {
+			r.filter(pcm[frame*bytesPerFrame : (frame+frames)*bytesPerFrame])
 		}
 		frame += frames
 		if r.remaining > 0 {
@@ -197,4 +187,62 @@ func (r *eqReader) process(pcm []byte) {
 			}
 		}
 	}
+}
+
+// audible reports whether the filters or the gain change the sound. A flat
+// equalizer, the default, leaves every sample as it is.
+func (r *eqReader) audible() bool {
+	if r.gain != 1 {
+		return true
+	}
+	for i := range r.coeffs {
+		if !r.idle(i) {
+			return true
+		}
+	}
+	return false
+}
+
+// idle reports whether a band passes the sound through: it is at 0 dB and
+// holds nothing of the sound from before it was.
+func (r *eqReader) idle(band int) bool {
+	return r.coeffs[band] == biquad{b0: 1} && r.states[band] == filterState{}
+}
+
+// filter runs at most eqBlockFrames of sound through the bands, one band after
+// another over the whole block, so each keeps its state in registers. The two
+// channels go side by side, as neither waits for the other.
+func (r *eqReader) filter(pcm []byte) {
+	var block [eqBlockFrames][channelCount]float64
+	frames := block[:len(pcm)/bytesPerFrame]
+	for i := range frames {
+		at := pcm[i*bytesPerFrame:][:bytesPerFrame]
+		frames[i][0] = float64(int16(binary.LittleEndian.Uint16(at)))
+		frames[i][1] = float64(int16(binary.LittleEndian.Uint16(at[bytesPerSample:])))
+	}
+	for band := range r.coeffs {
+		if r.idle(band) {
+			continue
+		}
+		c, state := r.coeffs[band], &r.states[band]
+		l1, r1, l2, r2 := state.z1[0], state.z1[1], state.z2[0], state.z2[1]
+		for i := range frames {
+			left, right := frames[i][0], frames[i][1]
+			outLeft, outRight := c.b0*left+l1, c.b0*right+r1
+			l1, r1 = c.b1*left-c.a1*outLeft+l2, c.b1*right-c.a1*outRight+r2
+			l2, r2 = c.b2*left-c.a2*outLeft, c.b2*right-c.a2*outRight
+			frames[i][0], frames[i][1] = outLeft, outRight
+		}
+		state.z1, state.z2 = [channelCount]float64{l1, r1}, [channelCount]float64{l2, r2}
+	}
+	for i := range frames {
+		at := pcm[i*bytesPerFrame:][:bytesPerFrame]
+		binary.LittleEndian.PutUint16(at, uint16(toSample(frames[i][0]*r.gain)))
+		binary.LittleEndian.PutUint16(at[bytesPerSample:], uint16(toSample(frames[i][1]*r.gain)))
+	}
+}
+
+// toSample rounds value to a sample, halves away from zero, and clips it.
+func toSample(value float64) int16 {
+	return int16(min(max(value+math.Copysign(0.5, value), math.MinInt16), math.MaxInt16))
 }
