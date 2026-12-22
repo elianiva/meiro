@@ -401,7 +401,7 @@ func TestConnectingCanBeCancelled(t *testing.T) {
 	a, f, _ := scrobbleApp(t)
 	a.settings.LastFMUser, a.scrobble.session = "", ""
 	f.approvals = 1 << 30
-	gate := make(chan struct{})
+	gate, returned := make(chan struct{}), make(chan struct{})
 	a.sleep = func(ctx context.Context, _ time.Duration) error { <-gate; return ctx.Err() }
 	var mu sync.Mutex
 	var done []chan struct{}
@@ -410,13 +410,15 @@ func TestConnectingCanBeCancelled(t *testing.T) {
 		mu.Lock()
 		done = append(done, d)
 		mu.Unlock()
-		go func() { defer close(d); work() }()
+		go func() { defer close(d); <-returned; work() }()
 	}
 	a.openURL = func(string) error { return nil }
 	a.connectLastFM()
+	close(returned)
 	waitFor(t, func() bool { return len(f.called("auth.getSession")) > 0 })
-	// Updates run inline here, so let the token step finish before the test
-	// changes the same state from its own goroutine.
+	// Updates run inline here, so the token step starts only once connectLastFM
+	// has returned, and finishes before the test changes the same state from
+	// its own goroutine.
 	<-done[0]
 	a.cancelLastFMConnect()
 	close(gate)
