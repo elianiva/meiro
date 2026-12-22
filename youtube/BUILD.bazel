@@ -35,6 +35,7 @@ go_test(
         "collectiontools_test.go",
         "cookie_test.go",
         "credits_test.go",
+        "home_test.go",
         "integration_test.go",
         "library_test.go",
         "lyrics_test.go",

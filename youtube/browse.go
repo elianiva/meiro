@@ -69,8 +69,53 @@ type MusicSection struct {
 	MoreID            string      `json:"moreId,omitempty"`
 }
 
+// quickPicksPages is how many more pages of the home feed to read for its
+// Quick picks.
+const quickPicksPages = 4
+
+// isQuickPicks reports whether a home shelf is Quick picks, which YouTube
+// renamed to Song mixes in late 2026. Only the title tells it apart: other
+// shelves share its layout, and shelves have no lasting ID.
+func isQuickPicks(s MusicSection) bool {
+	return strings.EqualFold(s.Title, "Quick picks") || strings.EqualFold(s.Title, "Song mixes")
+}
+
+// GetHomeFeed reads the home feed and puts Quick picks first. YouTube orders
+// the shelves itself and may leave Quick picks to a later page, so this reads
+// on until it finds the shelf.
 func (c *Client) GetHomeFeed(ctx context.Context) (*BrowseResult, error) {
-	return c.browse(ctx, "FEmusic_home")
+	result, err := c.browse(ctx, "FEmusic_home")
+	if err != nil {
+		return nil, err
+	}
+	for range quickPicksPages {
+		if result.leadWithQuickPicks() || result.ContinuationToken == "" {
+			return result, nil
+		}
+		page, err := c.ContinueBrowse(ctx, result.ContinuationToken)
+		if err != nil {
+			// The feed read so far is whole; its token can be asked for again.
+			return result, nil //nolint:nilerr // The error only ends the search.
+		}
+		result.Items = append(result.Items, page.Items...)
+		result.Sections = append(result.Sections, page.Sections...)
+		result.ContinuationToken = page.ContinuationToken
+	}
+	result.leadWithQuickPicks()
+	return result, nil
+}
+
+// leadWithQuickPicks moves Quick picks to the front, and reports whether the
+// feed has it.
+func (r *BrowseResult) leadWithQuickPicks() bool {
+	at := slices.IndexFunc(r.Sections, isQuickPicks)
+	if at < 0 {
+		return false
+	}
+	section := r.Sections[at]
+	copy(r.Sections[1:at+1], r.Sections[:at])
+	r.Sections[0] = section
+	return true
 }
 
 func (c *Client) GetExplore(ctx context.Context) (*BrowseResult, error) {
