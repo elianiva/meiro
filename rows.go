@@ -37,7 +37,6 @@ type row struct {
 	shelf    string
 	items    []youtube.MusicItem
 	queue    []youtube.MusicItem
-	calls    rowCalls
 	cards    []cardView
 	track    int
 	position int
@@ -50,13 +49,8 @@ type row struct {
 	glide string
 }
 
-func (r row) key() any {
+func (r *row) key() string {
 	switch r.kind {
-	case rowTrack:
-		if r.calls.key != "" {
-			return r.calls.key
-		}
-		return "track:" + r.title + "\x00" + r.shelf + "#" + strconv.Itoa(r.position)
 	case rowTopResult:
 		if len(r.items) > 0 {
 			return itemKey("top", r.items[0])
@@ -65,32 +59,28 @@ func (r row) key() any {
 		return strconv.Itoa(int(r.kind)) + ":" + r.shelf + "#" + strconv.Itoa(r.position)
 	case rowCards, rowColumns, rowHeading:
 		return strconv.Itoa(int(r.kind)) + ":" + r.shelf
-	case rowHero, rowMore, rowLoading, rowError, rowEmpty, rowStreaming, rowSimilar:
+	case rowTrack, rowHero, rowMore, rowLoading, rowError, rowEmpty, rowStreaming, rowSimilar:
 	}
 	return strconv.Itoa(int(r.kind)) + ":" + r.title
 }
 
 func prepareTrackRow(r *row, item youtube.MusicItem) {
-	number := 0
-	if r.track != noTrack && item.Thumbnail == "" {
-		number = r.track + 1
-	}
-	r.numbered = number > 0
+	r.numbered = r.track != noTrack && item.Thumbnail == ""
 	r.glide = itemKey("track", item) + "\x00" + r.shelf
-	r.calls = newRowCalls(item, songKey(item, songOptions{number: number, list: r.shelf, position: r.position}), r.shelf)
 }
 
-func (r row) trackItem(queue []youtube.MusicItem) (youtube.MusicItem, bool) {
+// trackItem is the track the row shows, nil if it has none.
+func (r *row) trackItem(queue []youtube.MusicItem) *youtube.MusicItem {
 	if r.track != noTrack && r.track < len(queue) {
-		return queue[r.track], true
+		return &queue[r.track]
 	}
 	if len(r.items) > 0 {
-		return r.items[0], true
+		return &r.items[0]
 	}
-	return youtube.MusicItem{}, false
+	return nil
 }
 
-func (r row) number() int {
+func (r *row) number() int {
 	if !r.numbered {
 		return 0
 	}
@@ -160,7 +150,11 @@ func (a *app) syncRows() {
 			// History is the record of what played, not a recommendation.
 			exclude = nil
 		}
-		a.page.Peek().rows, a.page.Peek().playable = buildRows(a.page.Peek().rows[:0], a.page.Peek().playable[:0], r, s, a.page.Peek().detail, key.top, key, exclude)
+		// The page list holds on to the rows and the tracks it was given, so
+		// they are made anew, not written over.
+		p := a.page.Peek()
+		p.rows, p.playable = buildRows(make([]row, 0, len(p.rows)), make([]youtube.MusicItem, 0, len(p.playable)), r, s, p.detail, key.top, key, exclude)
+		p.built++
 	}
 }
 

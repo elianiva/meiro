@@ -122,6 +122,14 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 			queueFail(t, !slices.Equal(got, m.items) || q.index() != m.index || q.current().VideoID != m.items[m.index], "queue %v at %d (%q); model %v at %d", got, q.index(), q.current().VideoID, m.items, m.index)
 			queueFail(t, q.recStart() != recStartAt(m.index) || !maps.Equal(q.generated(), m.generated) || len(q.generated()) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(q.generated()), recStartAt(m.index), len(m.generated))
 			queueFail(t, len(slices.Compact(slices.Sorted(slices.Values(m.items)))) != len(m.items), "duplicate id in %v", m.items)
+			for row := range q.rows() {
+				want := "queue-recommendations"
+				if index, ok := q.trackAt(row); ok {
+					want = itemKey("queue", q.at(index)) + "#0"
+				}
+				at, ok := q.rowKeys().row[want]
+				queueFail(t, queueRowKey(&q, row) != want || !ok || at != row, "row %d has key %q and %q is at %d, want them to match", row, queueRowKey(&q, row), want, at)
+			}
 			if q.hasDivider() {
 				item := q.at(q.recStart()).VideoID
 				queueFail(t, !isGenerated(item), "divider at %d sits on %q, not generated", q.recStart(), item)
@@ -236,6 +244,42 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				index := rapid.IntRange(-1, len(m.items)).Draw(t, "index")
 				got, want := q.remove(index), removeModel(index)
 				queueFail(t, got != want, "remove(%d) = %v, want %v", index, got, want)
+			},
+			"removeAll": func(t *rapid.T) {
+				indices := rapid.SliceOfNDistinct(rapid.IntRange(0, len(m.items)-1), 0, len(m.items), rapid.ID).Draw(t, "indices")
+				slices.SortFunc(indices, func(a, b int) int { return b - a })
+				q.removeAll(indices)
+				for _, index := range indices {
+					removeModel(index)
+				}
+			},
+			"appendPlaylist": func(t *rapid.T) {
+				added := make([]youtube.MusicItem, rapid.IntRange(0, 6).Draw(t, "size"))
+				for i := range added {
+					added[i] = makeItem(nextID("p"))
+				}
+				before, end := slices.Clone(m.items), len(m.items)
+				if recStart := recStartAt(m.index); recStart != -1 {
+					end = recStart
+				}
+				playing := m.items[m.index]
+				m.items = slices.Insert(m.items, end, ids(added)...)
+				m.index = slices.Index(m.items, playing)
+				shuffle := rapid.Bool().Draw(t, "shuffle")
+				q.appendPlaylist(added, shuffle)
+				if !shuffle {
+					return
+				}
+				got := ids(q.items())
+				isNew := func(id string) bool { return slices.Contains(ids(added), id) }
+				kept := slices.DeleteFunc(slices.Clone(got), isNew)
+				first, last := slices.IndexFunc(got, isNew), len(got)-1
+				for last >= 0 && !isNew(got[last]) {
+					last--
+				}
+				queueFail(t, !slices.Equal(kept, before) || len(got) != len(m.items) || q.current().VideoID != playing, "a shuffled append of %v made %v into %v, playing %q", ids(added), before, got, q.current().VideoID)
+				queueFail(t, first >= 0 && (last >= end+len(added) || end > q.index() && first <= q.index()), "a shuffled append put songs outside what is next: %v at %d", got, q.index())
+				q.restoreQueue()
 			},
 			"shuffle": func(t *rapid.T) {
 				before, beforeIndex, beforeRec := slices.Clone(m.items), m.index, recStartAt(m.index)

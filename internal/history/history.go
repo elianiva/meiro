@@ -47,15 +47,18 @@ func GroupByDay(entries []Entry, loc *time.Location) []DayGroup {
 	if loc == nil {
 		loc = time.Local
 	}
+	// The groups are parts of one reversed copy, each clipped so that
+	// appending to one leaves the next alone.
+	newest := slices.Clone(entries)
+	slices.Reverse(newest)
 	var groups []DayGroup
-	for i := len(entries) - 1; i >= 0; i-- {
-		playedAt := entries[i].PlayedAt.In(loc)
-		day := CalendarDay(playedAt)
-		if len(groups) == 0 || CalendarDay(groups[len(groups)-1].Day) != day {
-			groups = append(groups, DayGroup{Day: startOfDay(playedAt)})
+	start, current := 0, 0
+	for i := range newest {
+		playedAt := newest[i].PlayedAt.In(loc)
+		if day := CalendarDay(playedAt); i == 0 || day != current {
+			groups, start, current = append(groups, DayGroup{Day: startOfDay(playedAt)}), i, day
 		}
-		last := &groups[len(groups)-1]
-		last.Entries = append(last.Entries, entries[i])
+		groups[len(groups)-1].Entries = newest[start : i+1 : i+1]
 	}
 	return groups
 }

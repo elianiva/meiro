@@ -104,7 +104,7 @@ func TestRatingControlsToggleBackToTheirStart(t *testing.T) {
 		a, tt := apps[surface], testers[surface]
 		resetFakes()
 		a.menu.close()
-		a.setLike("vid-3", start, false)
+		a.setLike("vid-3", start)
 		tt.Advance(5 * time.Second)
 		tt.Frame()
 		model, writes := start, 0
@@ -159,7 +159,7 @@ func TestARejectedRatingChangeIsTakenBack(t *testing.T) {
 		resetFakes()
 		refuseWrites.Store(true)
 		a.menu.close()
-		a.setLike("vid-3", start, false)
+		a.setLike("vid-3", start)
 		tt.Advance(5 * time.Second)
 		tt.Frame()
 		var held []func()
@@ -207,7 +207,7 @@ func TestThePlayerHeartShowsWhatYouTubeReported(t *testing.T) {
 		want := likeStatuses[i]
 		a.current.Set(likeSong)
 		a.queue.replace(likeSong, []youtube.MusicItem{likeSong}, 0, "")
-		a.setLike("vid-3", youtube.LikeUnknown, false)
+		a.setLike("vid-3", youtube.LikeUnknown)
 		tt.Advance(5 * time.Second)
 		a.resetUpNext(youtube.UpNextOptions{VideoID: "vid-3"})
 		a.ensureUpNext()
@@ -252,7 +252,7 @@ func TestRatingsSurviveARestartAndSigningInAgain(t *testing.T) {
 		first.current.Set(q[0])
 		first.queue.replace(q[0], q, 0, "")
 		for i, id := range ids {
-			first.setLike(id, want[i], false)
+			first.setLike(id, want[i])
 		}
 		first.persistPlayback()
 		first.playSave.writer.Wait()

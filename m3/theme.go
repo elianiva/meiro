@@ -145,7 +145,7 @@ func (p pal) peek() *Scheme { return ui.Untrack(p) }
 
 // repaintOnTheme repaints e when the theme changes.
 func repaintOnTheme(e ui.Element, p pal) {
-	ui.Watch(func() Scheme { return *p() }, func(_, _ Scheme) { e.Repaint() })
+	ui.Watch(p, func(_, _ *Scheme) { e.Repaint() })
 }
 
 func (t *Theme) UI(base *ui.Theme) *ui.Theme {

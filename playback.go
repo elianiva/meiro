@@ -319,9 +319,7 @@ func (a *app) removeSelectedFromQueue() {
 	if len(indices) == 0 {
 		return
 	}
-	for _, index := range indices {
-		a.queue.remove(index)
-	}
+	a.queue.removeAll(indices)
 	a.say(fmt.Sprintf("Removed %d tracks from the queue", len(indices)))
 	a.queueChanged()
 }

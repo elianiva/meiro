@@ -189,7 +189,7 @@ func mergeHistory(local []history.Entry, remote []remoteShelf, now time.Time) []
 	out := make([]mergedHistorySection, 0, len(sections))
 	for _, s := range sections {
 		items := make([]youtube.MusicItem, 0, len(s.local)+len(s.remote))
-		seen := make(map[string]struct{}, len(items))
+		seen := make(map[string]struct{}, cap(items))
 		add := func(key string, item youtube.MusicItem) {
 			if key == "" {
 				return

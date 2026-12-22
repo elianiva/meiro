@@ -2,7 +2,6 @@ package main
 
 import (
 	"math"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,7 +38,7 @@ var rowGlide = ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}
 // followed by a shelf, or is the first row.
 type pageRow struct {
 	row
-	k     any
+	k     string
 	paged bool
 	first bool
 	// number is the number a track row shows. What of a track row changes as a
@@ -48,8 +47,9 @@ type pageRow struct {
 	// glide it; the row reads it from the page's current rows when it needs it.
 	number int
 	// song is the track the row shows, so that a change of it (a like) makes
-	// the row anew.
-	song youtube.MusicItem
+	// the row anew. It points into the tracks made with the rows, which
+	// nothing writes to.
+	song *youtube.MusicItem
 }
 
 // pageList is the page of a route without a view of its own: the rows of
@@ -59,22 +59,24 @@ func (a *app) pageList() {
 	p := a.page.Peek()
 	r, _ := a.route()
 	cols := ui.NewMemo(func() int { return a.gridColumnsAt(r, a.listWidth.Get()) })
+	// shown and playable are the page's as of the last build, and live is the
+	// place in shown of each track row.
+	var shown []row
 	var playable []youtube.MusicItem
-	live := map[any]row{}
+	var live map[string]int
+	built := 0
 	build := func() []pageRow {
-		a.syncRows()
-		if !reflect.DeepEqual(playable, p.playable) {
-			playable = slices.Clone(p.playable)
-		}
-		live = make(map[any]row, len(p.rows))
 		rows := p.rows
+		shown, playable, built = rows, p.playable, p.built
+		live = make(map[string]int, len(rows))
 		out := make([]pageRow, len(rows))
 		// A song keeps its key as a sort or an edit moves it, so the list can
 		// glide its row; the same song twice is told apart by which time it
 		// comes.
-		seen := map[string]int{}
-		for i, row := range rows {
-			pr := pageRow{row: row, first: i == 0}
+		seen := make(map[string]int, len(rows))
+		for i := range rows {
+			row := &rows[i]
+			pr := pageRow{row: *row, first: i == 0}
 			if row.glide == "" {
 				pr.k = row.key()
 			} else {
@@ -83,33 +85,42 @@ func (a *app) pageList() {
 			}
 			pr.paged = i+1 < len(rows) && (rows[i+1].kind == rowCards || rows[i+1].kind == rowColumns)
 			if row.kind == rowTrack {
-				live[pr.k] = row
+				live[pr.k] = i
 				pr.number = row.number()
 				queue := row.queue
 				if queue == nil {
 					queue = playable
 				}
-				pr.song, _ = row.trackItem(queue)
-				pr.row = row
-				pr.position, pr.track, pr.queue, pr.calls = 0, noTrack, nil, rowCalls{}
+				pr.song = row.trackItem(queue)
+				pr.position, pr.track, pr.queue = 0, noTrack, nil
 				pr.numbered = false
 			}
 			out[i] = pr
 		}
 		return out
 	}
-	rows := ui.NewSignalFunc(ui.Untrack(build), nil)
+	rows := ui.NewSignalFunc(ui.Untrack(func() []pageRow { a.syncRows(); return build() }), nil)
 	ui.Watch(func() uint64 {
 		return a.pageRev() + a.t.library.Get() + a.blockedVersion.Get() + a.historyStamp() + a.t.downloads.Get() + a.t.search.Get() +
 			a.t.settings.Get() + uint64(cols.Get())
-	}, func(_, _ uint64) { rows.Set(build()) })
+	}, func(_, _ uint64) {
+		// Most of what wakes this leaves the rows as they are.
+		if a.syncRows(); p.built != built {
+			rows.Set(build())
+		}
+	})
 
 	// The pull is on a box around the list: a List that has an OnScroll of
 	// its own does not scroll when the handler leaves the scroll.
-	var list *ui.ListElement[pageRow, any]
+	var list *ui.ListElement[pageRow, string]
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).OnScroll(a.pullScroll).Children(func() {
-		list = ui.List(rows, func(r pageRow) any { return r.k }, func(r pageRow, _ ui.ListRow) {
-			a.rowView(r, func() []youtube.MusicItem { return playable }, func(k any) row { return live[k] })
+		list = ui.List(rows, func(r pageRow) string { return r.k }, func(r pageRow, _ ui.ListRow) {
+			a.rowView(r, func() []youtube.MusicItem { return playable }, func(k string) row {
+				if i, ok := live[k]; ok {
+					return shown[i]
+				}
+				return row{track: noTrack}
+			})
 		}).MoveAnimation(rowGlide).
 			Header(func(r pageRow) bool { return r.shelf == "playlist-sort-header" }).
 			RowLabel(func(r pageRow) string { return r.title }).
@@ -181,7 +192,7 @@ func (a *app) pageList() {
 	}
 }
 
-func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current func(k any) row) {
+func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current func(k string) row) {
 	switch r.kind {
 	case rowHero:
 		a.hero()
@@ -217,9 +228,9 @@ func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current fu
 			return cur, playable()
 		}
 		cur, queue := now()
-		if item, ok := cur.trackItem(queue); ok {
-			a.songRow(item, queue, songOptions{
-				number: r.number, list: r.shelf, position: cur.position, track: cur.track, inset: true, calls: cur.calls, callsSet: true,
+		if item := cur.trackItem(queue); item != nil {
+			a.songRow(*item, queue, songOptions{
+				number: r.number, list: r.shelf, position: cur.position, track: cur.track, inset: true,
 				live: func() (int, []youtube.MusicItem) {
 					cur, queue := now()
 					return cur.track, queue

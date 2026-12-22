@@ -52,6 +52,7 @@ type pageData struct {
 	loadedAt     time.Time
 	rows         []row
 	playable     []youtube.MusicItem
+	built        int // counts the times the rows were made
 	playlistMore string
 	rowsDirty    bool
 	// rev changes when the feed or the rows do; page regions follow it.

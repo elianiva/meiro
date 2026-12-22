@@ -74,12 +74,12 @@ func (a *app) toggleRating(item youtube.MusicItem, rating youtube.LikeStatus) {
 
 func (a *app) rateTrack(item youtube.MusicItem, rating youtube.LikeStatus, done func(error)) {
 	id := item.VideoID
-	a.setLike(id, rating, false)
+	a.setLike(id, rating)
 	a.writeBehind("like:"+id, func(ctx context.Context, client *youtube.Client) error {
 		return client.RateTrack(ctx, id, rating)
 	}, func(err error) {
 		if err != nil {
-			a.setLike(id, item.Like, false)
+			a.setLike(id, item.Like)
 		}
 		done(err)
 	})
@@ -104,23 +104,30 @@ func (a *app) eachItem(fn func(*youtube.MusicItem)) {
 	a.touch(a.t.library)
 }
 
-func (a *app) setLike(videoID string, status youtube.LikeStatus, unknownOnly bool) {
+func (a *app) setLike(videoID string, status youtube.LikeStatus) {
 	a.eachItem(func(item *youtube.MusicItem) {
-		if item.VideoID == videoID && (!unknownOnly || item.Like == youtube.LikeUnknown) {
+		if item.VideoID == videoID {
 			item.Like = status
 		}
 	})
-	if !unknownOnly {
-		a.pages.Clear()
-	}
+	a.pages.Clear()
 }
 
 func (a *app) learnLikes(items []youtube.MusicItem) {
+	told := make(map[string]youtube.LikeStatus, len(items))
 	for _, item := range items {
-		if item.Like != youtube.LikeUnknown && !a.writing["like:"+item.VideoID] {
-			a.setLike(item.VideoID, item.Like, true)
+		if _, known := told[item.VideoID]; !known && item.Like != youtube.LikeUnknown && !a.writing["like:"+item.VideoID] {
+			told[item.VideoID] = item.Like
 		}
 	}
+	if len(told) == 0 {
+		return
+	}
+	a.eachItem(func(item *youtube.MusicItem) {
+		if status, ok := told[item.VideoID]; ok && item.Like == youtube.LikeUnknown {
+			item.Like = status
+		}
+	})
 }
 
 func (a *app) forgetAccountState() {

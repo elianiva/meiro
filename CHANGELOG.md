@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Long queues stay smooth.** Opening, scrolling, and editing a queue of 1,000 songs no longer slows down with its length. A step of scrolling is about 30 times faster, and removing a large selection takes a few milliseconds instead of a visible pause.
+- **Long playlists use less memory and update faster.** A page with thousands of songs no longer rebuilds its list when nothing in it changed, such as when a download moves on.
+- **Turning shuffle off is instant.** Putting a queue of 5,000 songs back in order took over 100 ms and now takes about 2 ms.
 - **Playing uses less CPU.** With the equalizer flat, which is the default, Meiro passes the sound through untouched. With bands set, it does less work than before.
 - **Tracks played as your account start sooner after launch.** Meiro gets YouTube's player ready in the background, so the first track no longer waits up to a second for it. Keeping it ready takes about 16 MB; before, it took about 40 MB once a track needed it.
 - **Newer bundled tools.** Downloads include ffmpeg 9.1 and QuickJS 0.18.0.
