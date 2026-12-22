@@ -3,13 +3,13 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-GO_VERSION="1.27.3"
+GO_VERSION="1.27.5"
 GO_ROOT="$HOME/.local/share/go/$GO_VERSION"
 GO_ARCHIVE_DIR="$HOME/.cache/amp/downloads"
 GO_ARCHIVE="$GO_ARCHIVE_DIR/go${GO_VERSION}.linux-$(uname -m).tar.gz"
 # Bazelisk reads the repository's .bazelversion, so this is the only Bazel
 # version the repository needs to agree on.
-BAZELISK_VERSION="1.30.0"
+BAZELISK_VERSION="1.31.0"
 BAZELISK_ROOT="$HOME/.local/share/bazelisk/$BAZELISK_VERSION"
 BAZELISK_ARCHIVE_DIR="$GO_ARCHIVE_DIR"
 
@@ -33,16 +33,16 @@ fi
 
 case "$(uname -m)" in
 	x86_64)
-		GO_SHA256="65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+		GO_SHA256="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
 		GO_PLATFORM="amd64"
 		BAZELISK_PLATFORM="amd64"
-		BAZELISK_SHA256="a248ae2b2b62b5baebb748f6fba7203bff1a27e5d01b55399a8406744cb539e8"
+		BAZELISK_SHA256="37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1"
 		;;
 	aarch64 | arm64)
-		GO_SHA256="a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49"
+		GO_SHA256="6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
 		GO_PLATFORM="arm64"
 		BAZELISK_PLATFORM="arm64"
-		BAZELISK_SHA256="b2bcc040c213b44586b121bda6d983c35df121b917c3a7a66fb16f2fa0df1a4f"
+		BAZELISK_SHA256="202bd85dfd6b427187ffa0cf4892dbae7796ddd37a66f69c75519260492c4aaf"
 		;;
 	*)
 		printf 'Unsupported Go architecture: %s\n' "$(uname -m)" >&2
@@ -111,7 +111,7 @@ log "Bazel toolchain ready: bazelisk ${BAZELISK_VERSION} for Bazel $(cat .bazelv
 # .agents/skills/verify-meiro). The orb already has ffmpeg and Node.js.
 # The app needs yt-dlp, a screenshot tool (grim), a keyboard injector (wtype)
 # and a pointer injector (wlrctl, which no Debian 12 package ships).
-YTDLP_VERSION="2026.11.23"
+YTDLP_VERSION="2026.12.12"
 WLRCTL_COMMIT="c6bc60820bb8786c7509e651bcae9393a738f180"
 
 apt_install() {
@@ -135,8 +135,8 @@ if [[ ${#missing[@]} -gt 0 ]]; then
 fi
 
 case "$(uname -m)" in
-	x86_64) YTDLP_ASSET="yt-dlp_linux" YTDLP_SHA256="249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d" ;;
-	aarch64 | arm64) YTDLP_ASSET="yt-dlp_linux_aarch64" YTDLP_SHA256="fb847a2e4a9ddc8cf5fcfb4bb7f42ba8969ecf72068def0278074f9d300bd13c" ;;
+	x86_64) YTDLP_ASSET="yt-dlp_linux" YTDLP_SHA256="57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a" ;;
+	aarch64 | arm64) YTDLP_ASSET="yt-dlp_linux_aarch64" YTDLP_SHA256="13bfe554bc33a4c476a57f95484ddc3003a67d57381002ce2193005b84cbb81a" ;;
 esac
 if [[ "$("$HOME/.local/bin/yt-dlp" --version 2>/dev/null || true)" != "$YTDLP_VERSION" ]]; then
 	log "Installing yt-dlp ${YTDLP_VERSION}"

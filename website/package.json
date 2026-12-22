@@ -9,10 +9,10 @@
     "deploy": "astro build && wrangler deploy"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "astro": "^7.4.4",
-    "posthog-js": "^1.449.1",
-    "tailwindcss": "^4.3.3",
-    "wrangler": "^4"
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.5.3",
+    "posthog-js": "^1.467.3",
+    "tailwindcss": "^4.3.5",
+    "wrangler": "^4.176.2"
   }
 }

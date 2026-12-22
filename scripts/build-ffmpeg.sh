@@ -24,8 +24,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 platform="${1:?usage: build-ffmpeg.sh <darwin-arm64|darwin-amd64|linux-amd64|linux-arm64|windows-amd64>}"
 
 # Bump the version and the checksum together.
-FFMPEG_VERSION="9.0.2"
-ffmpeg_sha256="8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e"
+FFMPEG_VERSION="9.1"
+ffmpeg_sha256="1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
 
 sha256() {
 	if command -v sha256sum >/dev/null 2>&1; then

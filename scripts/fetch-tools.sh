@@ -43,34 +43,34 @@ fi
 # yt-dlp needs a JavaScript runtime to run the challenge solver scripts that
 # come with it. The app bundles QuickJS rather than depending on one the user
 # happens to have installed. Bump the version and the checksums together.
-QUICKJS_VERSION="0.17.0"
+QUICKJS_VERSION="0.18.0"
 quickjs_url="https://github.com/quickjs-ng/quickjs/releases/download/v${QUICKJS_VERSION}"
 
 case "$platform" in
 	darwin-arm64)
 		ytdlp_asset="yt-dlp_macos.zip"
 		quickjs_asset="qjs-darwin-arm64"
-		quickjs_sha256="8be3ddfe3397d2e692e4e1e8972ee9d032a0a580505d2f8b4ea528cf1b651c11"
+		quickjs_sha256="91fe89916d3b0a6c01c4dc8382a99c3c1fd91ecfc214aa81ca051902bcce590d"
 		;;
 	darwin-amd64)
 		ytdlp_asset="yt-dlp_macos.zip"
 		quickjs_asset="qjs-darwin-x86_64"
-		quickjs_sha256="9e5e101b4fd13cda3204222ca9f8be35412c41dcdef3745829633b7a67245412"
+		quickjs_sha256="fa2c5dc78095daff566b32fab995ced12927875253b84216b91b834af2ef2b74"
 		;;
 	linux-amd64)
 		ytdlp_asset="yt-dlp_linux.zip"
 		quickjs_asset="qjs-linux-x86_64"
-		quickjs_sha256="0bfc02511a9f549c28b53880d988fc7cd5d361e90c5e8afdfcd7dc6774ceace5"
+		quickjs_sha256="85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d"
 		;;
 	linux-arm64)
 		ytdlp_asset="yt-dlp_linux_aarch64.zip"
 		quickjs_asset="qjs-linux-aarch64"
-		quickjs_sha256="3372133484edf50a69f3c67903af41206d22a061e930e3cfb63269272ef56d2e"
+		quickjs_sha256="2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c"
 		;;
 	windows-amd64)
 		ytdlp_asset="yt-dlp_win.zip"
 		quickjs_asset="qjs-windows-x86_64.exe"
-		quickjs_sha256="2aeabf0092c3262d6b2609824418f7dd7ed1f1df939f73b2b15645230cac0d77"
+		quickjs_sha256="ff03398d74ea6e6bd3a8e58058f7003225abcac229d7d57775b7aaae812a49c7"
 		;;
 	*)
 		printf 'Unsupported platform: %s\n' "$platform" >&2

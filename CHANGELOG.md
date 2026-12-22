@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Newer bundled tools.** Downloads include ffmpeg 9.1 and QuickJS 0.18.0.
+
 ### Fixed
 
 - **YouTube Music sessions stay signed in during playback.** Meiro now saves refreshed cookies returned by YouTube Music and yt-dlp, sends the full authorization hashes YouTube expects, keeps browser-imported cookies scoped to YouTube Music, and confirms a background session rejection before signing you out.

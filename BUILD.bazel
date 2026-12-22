@@ -292,7 +292,6 @@ go_test(
         "theme_focus_test.go",
         "zoom_test.go",
     ],
-    embed = [":meiro_lib"],
     # The app's tests share the fake YouTube's state, so they cannot run in
     # parallel in one process, and one after another they take about five
     # minutes under the race detector. Each shard runs its share of them in
@@ -302,6 +301,7 @@ go_test(
     # instead of rapid's 100: 100 makes the race run miss its five minute limit.
     # Pass -rapid.checks=100 to check more while iterating locally.
     args = ["-rapid.checks=20"],
+    embed = [":meiro_lib"],
     shard_count = 8,
     deps = [
         "//internal/artwork",

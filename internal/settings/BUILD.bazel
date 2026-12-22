@@ -17,5 +17,8 @@ go_test(
     name = "settings_test",
     srcs = ["settings_test.go"],
     embed = [":settings"],
-    deps = ["@net_pgregory_rapid//:rapid"],
+    deps = [
+        "@com_github_egoist_mygo//style",
+        "@net_pgregory_rapid//:rapid",
+    ],
 )

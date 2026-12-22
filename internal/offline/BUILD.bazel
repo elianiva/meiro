@@ -17,5 +17,8 @@ go_test(
     name = "offline_test",
     srcs = ["offline_test.go"],
     embed = [":offline"],
-    deps = ["//youtube", "@net_pgregory_rapid//:rapid"],
+    deps = [
+        "//youtube",
+        "@net_pgregory_rapid//:rapid",
+    ],
 )
