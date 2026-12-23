@@ -1,0 +1,2 @@
+# Branches add entries under the same heading, so keep both sides.
+CHANGELOG.md merge=union

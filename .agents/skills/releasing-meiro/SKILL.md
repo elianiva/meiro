@@ -7,6 +7,10 @@ description: Prepares and publishes Meiro desktop releases and checks out/review
 
 Prepare and publish a Meiro release using the repository's version tags and GitHub Actions workflows.
 
+## Pick the version
+
+Bump the patch number of the newest `desktop-v` tag (0.9.7 becomes 0.9.8) unless the user names a version. New features do not change this: the maintainer decides when to bump the minor number.
+
 ## Prepare the release
 
 1. The orb clone starts shallow; unshallow it first so tags and commit ranges
@@ -78,9 +82,10 @@ the turn after subscribing and continue when it arrives.
    git rebase origin/master
    ```
 
-   If `CHANGELOG.md` conflicts in `## [Unreleased]`, combine both sides by
-   category, keep upstream bullets first and local bullets second, and remove
-   only exact duplicate bullets. For a dated release section, keep upstream's
+   `.gitattributes` merges `CHANGELOG.md` by keeping both sides without a
+   conflict, so read `git diff origin/master -- CHANGELOG.md` after the
+   rebase. Under `## [Unreleased]`, group the bullets by category and remove
+   duplicate headings and bullets. For a dated release section, keep upstream's
    published history authoritative and move any genuinely new notes to
    Unreleased. If release versions or section ordering conflict, stop and
    resolve the release intent before continuing; never choose ours/theirs for
