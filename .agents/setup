@@ -107,6 +107,13 @@ export PATH="$HOME/.local/bin:$PATH"
 log "Go toolchain ready: $(go version)"
 log "Bazel toolchain ready: bazelisk ${BAZELISK_VERSION} for Bazel $(cat .bazelversion)"
 
+log "Downloading Go modules"
+go mod download
+# Fills Go's build cache, which the orb snapshot keeps. A commit that does not
+# compile must not stop the rest of setup.
+log "Compiling the tests"
+go test -run '^$' ./... >/dev/null || log "Some tests did not compile; continuing"
+
 # Running the real app on the orb Desktop and driving it (see
 # .agents/skills/verify-meiro). The orb already has ffmpeg and Node.js.
 # The app needs yt-dlp, a screenshot tool (grim), a keyboard injector (wtype)
