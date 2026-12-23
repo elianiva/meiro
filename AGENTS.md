@@ -40,3 +40,8 @@ tests and CI changes need no entry.
   `m3.active` and `m3.springs` through the test-only linkname in
   `accountview_test.go`, or the many cases keep a window each. The root package
   is slow at the default 100 checks; pass `-rapid.checks=15` while iterating.
+- Fix the order of background work in a test instead of repeating it to look
+  for flakes: 280 repeats in an orb missed a race that CI caught. Hold a worker
+  on a channel until the call that starts it returns, wait with a deadline for
+  the last effect the test checks (the redraw, not the loaded bitmap), and wait
+  for background writers before the test ends.

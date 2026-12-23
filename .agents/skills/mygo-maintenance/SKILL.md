@@ -23,6 +23,15 @@ The native UI rules below apply where the app uses package `ui`; preserve a web 
 - Keep slow I/O and expensive computation off the UI thread. Publish results through `Window.Update`; it is asynchronous. `Invalidate` requests redraws without synchronizing model writes. Cancel obsolete jobs or reject stale results after source changes or window closure.
 - Keep drawing callbacks limited to painting; they can run repeatedly. Prefer MyGo widgets/base widgets to preserve keyboard, focus, disabled, and accessibility behavior. Follow the app's theme and sizing conventions.
 
+## Tester reference
+
+Look up the pinned API with `go doc` instead of searching the module source: `go doc github.com/egoist/mygo/ui.Tester` lists every method, and `go doc github.com/egoist/mygo/ui.Tester.Click` explains one. The implementation is in `ui/tester*.go`.
+
+- Create it in Meiro's tests with `newTester(t, a.view, 1000, 700)` from `harness_test.go`. It wraps `ui.NewTester` and also fails the test on untracked reads, effects that read no signal, and signal writes during a build.
+- Act with `Click`, `RightClick`, `Hover` and `Focus`, which take visible text or a label and return an error when nothing matches; check that error. `Type` and `Key` go to the focused element. `ClickAt`, `MoveTo`, `Scroll` and `Drag` take points; get one from the box `Find` returns.
+- Read with `HasText` (substring), `HasExactText` (whole text), `Texts` (everything shown, useful in failure messages), `Focused`, `Checked` and `AccessByRole`. `Image` renders the last frame.
+- `Frame` runs posted work and moves the tester's clock 16 ms. `Advance(d)` moves that clock through timers and animations. Neither waits for a goroutine: for those, use `waitFor`, `pollUntil`, `answerSearch` or `answerSuggestions` from the test files.
+
 ## Verification
 
 - Reproduce UI failures with `ui.NewTester`. Exercise extra frames while elements disappear and return, plus relevant focus, typing, and shortcut behavior. `Advance` moves the tester's clock but builds a frame only when one is due, so a colour animated with `AnimateColor` stays where it started and a screenshot shows the old colour; verify such a change by its target value, or in the native window.
