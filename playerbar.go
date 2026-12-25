@@ -313,10 +313,7 @@ func (a *app) speedButton(key string) {
 // menuRow is a row of the speed menu.
 func menuRow(key string, height float32, role ui.AccessRole) ui.Element {
 	row := ui.ButtonBase().Key(key)
-	row.Style(s.Height(height), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
-		s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
-		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
-		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).Role(role)
+	row.Style(s.Height(height), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer), stateLayer).Role(role)
 	return row
 }
 
@@ -456,10 +453,7 @@ func (a *app) playerBar() {
 		region(a, "the player bar contents", layout.Get, func(l barLayout) {
 			info := ui.ButtonBase().Key("player-info")
 			info.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(14), s.Align(s.Center), s.Radius(m3.Large), s.Padding(0, 8, 0, 0),
-				s.Cursor(s.CursorPointer),
-				s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
-				s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
-				s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
+				s.Cursor(s.CursorPointer), stateLayer).
 				Label("Open the player")
 			info.Children(func() {
 				region(a, "the player cover", func() bool { return a.current.Get().IsVideo() }, func(video bool) {

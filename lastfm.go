@@ -75,10 +75,7 @@ func (a *app) lastFMConnected(k lastFMKey) {
 			m3.Button(m3.ButtonSpec{Label: "Reconnect", Kind: m3.Filled, Size: m3.Medium56, Key: "lastfm-reconnect", OnClick: a.on(a.connectLastFM)})
 		})
 	}
-	ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
-		settingLabel("Scrobble plays", "Turn off to pause scrobbling without disconnecting.").Style(style.Grow(1))
-		m3.Switch(scrobbling, "Scrobble to Last.fm")
-	})
+	settingSwitchRow("Scrobble plays", "Turn off to pause scrobbling without disconnecting.", "Scrobble to Last.fm", scrobbling)
 }
 
 func (a *app) connectLastFM() {

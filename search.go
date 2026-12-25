@@ -347,11 +347,12 @@ func (a *app) searchSuggestions(bar, field ui.Element) {
 	})
 }
 
-func (a *app) suggestionRow(query string, slot, total int, choose func()) ui.Element {
+// suggestionOption is a row of the suggestions, without its size and children.
+func (a *app) suggestionOption(key, label string, slot, total int, choose func()) ui.Element {
 	sc := m3.Live()
 	highlighted := func() bool { return a.search.highlight.Get() == slot }
-	row := ui.ButtonBase().Key("suggestion-" + query)
-	row.Style(s.Height(m3.MinTarget), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
+	row := ui.ButtonBase().Key(key)
+	row.Style(s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
 		s.Background(func() s.Color {
 			return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, highlighted() || row.FocusVisible())
 		}),
@@ -366,7 +367,13 @@ func (a *app) suggestionRow(query string, slot, total int, choose func()) ui.Ele
 			focus := s.Palette.Text.Alpha(m3.StateFocus)
 			return s.Of(s.Hover(s.Background(focus)), s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress))))
 		})).
-		Label(query).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).OnClick(choose)
+		Label(label).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).OnClick(choose)
+	return row
+}
+
+func (a *app) suggestionRow(query string, slot, total int, choose func()) ui.Element {
+	sc := m3.Live()
+	row := a.suggestionOption("suggestion-"+query, query, slot, total, choose).Style(s.Height(m3.MinTarget), s.PaddingX(12))
 	row.Children(func() {
 		ui.Icon(m3.IconSearch).Style(s.FontSize(20), s.TextColor(sc.OnSurfaceVariant))
 		m3.Text(m3.BodyLarge, query).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextColor(sc.OnSurface))
@@ -377,24 +384,7 @@ func (a *app) suggestionRow(query string, slot, total int, choose func()) ui.Ele
 func (a *app) suggestionItem(item youtube.MusicItem, position, slot, total int, choose func()) ui.Element {
 	sc := m3.Live()
 	key := suggestionKey(position)
-	highlighted := func() bool { return a.search.highlight.Get() == slot }
-	row := ui.ButtonBase().Key(key)
-	row.Style(s.Height(56), s.Padding(8, 8), s.Gap(12), s.Radius(m3.Medium), s.Align(s.Center), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color {
-			return m3.StateFill(s.Transparent, sc.OnSurface(), false, false, highlighted() || row.FocusVisible())
-		}),
-		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
-		s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
-		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress))),
-		// The row the arrow keys are on keeps the focus layer under the pointer.
-		s.Dynamic(func() s.Attr {
-			if !highlighted() {
-				return s.Attr{}
-			}
-			focus := s.Palette.Text.Alpha(m3.StateFocus)
-			return s.Of(s.Hover(s.Background(focus)), s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress))))
-		})).
-		Label(item.Title).Role(ui.RoleOption).AccessSelected(highlighted).PositionInSet(slot, total).OnClick(choose)
+	row := a.suggestionOption(key, item.Title, slot, total, choose).Style(s.Height(56), s.Padding(8, 8))
 	row.OnPointer(a.menuPointer(row, key))
 	a.menuShortcut(row, key)
 	row.Children(func() {
@@ -484,10 +474,7 @@ func (a *app) searchLanding() {
 			for _, query := range slices.Clone(a.settings.Recent) {
 				removed := false
 				row := ui.ButtonBase().Key("recent-" + query)
-				row.Style(s.Height(56), s.Margin(0, pageGutter-8), s.Padding(0, 4, 0, 16), s.Gap(16), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer),
-					s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
-					s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
-					s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
+				row.Style(s.Height(56), s.Margin(0, pageGutter-8), s.Padding(0, 4, 0, 16), s.Gap(16), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer), stateLayer).
 					Label(query).OnClick(a.on(func() {
 					if removed {
 						removed = false
@@ -521,10 +508,7 @@ func (a *app) topResult(item youtube.MusicItem) {
 	opening := ui.NewMemo(func() bool { a.pageRev(); return a.isOpening(key) })
 	card := ui.ButtonBase().Key(key)
 	card.OnHover(func(in bool) { hov.Set(in) })
-	card.Style(s.Padding(8), s.Margin(0, pageGutter-8), s.Gap(20), s.Radius(m3.ExtraLarge), s.Align(s.Center), s.Cursor(s.CursorPointer),
-		s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
-		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
-		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
+	card.Style(s.Padding(8), s.Margin(0, pageGutter-8), s.Gap(20), s.Radius(m3.ExtraLarge), s.Align(s.Center), s.Cursor(s.CursorPointer), stateLayer).
 		Label(item.Title).OnClick(a.on(func() {
 		a.rememberCover(key, item)
 		a.activate(item, a.page.Peek().playable)
@@ -566,23 +550,18 @@ func (a *app) topResult(item youtube.MusicItem) {
 				m3.Text(m3.BodyMedium, item.Subtitle).Style(s.SingleLine(true), s.TextColor(sc.OnSurfaceVariant))
 			}
 			switch target.Kind {
-			case youtube.TargetTrack:
-				ui.Row().Style(s.Padding(4, 0, 0)).Children(func() {
-					m3.Button(m3.ButtonSpec{
-						Label: "Play", Icon: m3.IconPlay, Size: m3.Small40, Key: key + "-play",
-						OnClick: a.on(func() { a.playCollection(item, key, false) }),
-					})
-				})
-			case youtube.TargetAlbum, youtube.TargetPlaylist, youtube.TargetArtist:
+			case youtube.TargetTrack, youtube.TargetAlbum, youtube.TargetPlaylist, youtube.TargetArtist:
 				ui.Row().Style(s.Gap(8), s.Padding(4, 0, 0)).Children(func() {
 					m3.Button(m3.ButtonSpec{
 						Label: "Play", Icon: m3.IconPlay, Size: m3.Small40, Key: key + "-play",
 						OnClick: a.on(func() { a.playCollection(item, key, false) }),
 					})
-					m3.Button(m3.ButtonSpec{
-						Label: "Shuffle", Icon: m3.IconShuffle, Kind: m3.Tonal, Size: m3.Small40, Key: key + "-shuffle",
-						OnClick: a.on(func() { a.playCollection(item, key, true) }),
-					})
+					if target.Kind != youtube.TargetTrack {
+						m3.Button(m3.ButtonSpec{
+							Label: "Shuffle", Icon: m3.IconShuffle, Kind: m3.Tonal, Size: m3.Small40, Key: key + "-shuffle",
+							OnClick: a.on(func() { a.playCollection(item, key, true) }),
+						})
+					}
 				})
 			case youtube.TargetPodcast, youtube.TargetNone:
 			}
