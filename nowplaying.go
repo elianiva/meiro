@@ -629,14 +629,7 @@ func (a *app) queueView(compact bool) {
 					m3.Text(m3.BodySmall, "Add similar music when this queue ends.").Style(s.TextColor(sc.OnSurfaceVariant), s.SingleLine(true))
 				}
 			})
-			on := ui.NewSignal(a.settings.AutoPlay)
-			ui.Watch(a.t.settings.Get, func(_, _ uint64) { on.Set(a.settings.AutoPlay) })
-			ui.Watch(on.Get, func(v, _ bool) {
-				if v != a.settings.AutoPlay {
-					a.setAutoPlay(v)
-					a.sync()
-				}
-			})
+			on := settingSignal(a, func() bool { return a.settings.AutoPlay }, a.setAutoPlay)
 			switchControl := m3.Switch
 			if compact {
 				switchControl = m3.MiniSwitch
