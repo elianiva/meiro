@@ -449,8 +449,8 @@ func (a *app) lyricLine(line lyrics.Line, i int, now *ui.Memo[int]) ui.Element {
 	return row
 }
 
-// followPos is the position the lyrics follow: the player's, as it was in
-// 0.11.1, read again as the playback ticks (a.pos moves with each tick).
+// followPos is the position the lyrics follow: the player's, read
+// again as the playback ticks (a.pos moves with each tick).
 func (a *app) followPos() time.Duration {
 	a.pos.Get()
 	a.current.Get()
