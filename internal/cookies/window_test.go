@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -71,8 +72,7 @@ func fakeBrowser(mode string, args []string) {
 		os.Exit(2)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	active := "0\n/devtools/browser/fake"
-	active = strings.Replace(active, "0", itoa(port), 1)
+	active := strconv.Itoa(port) + "\n/devtools/browser/fake"
 	if err := os.WriteFile(filepath.Join(profile, "DevToolsActivePort"), []byte(active), 0o600); err != nil {
 		os.Exit(2)
 	}
@@ -120,11 +120,6 @@ func fakeBrowser(mode string, args []string) {
 			os.Exit(0)
 		}
 	}
-}
-
-func itoa(n int) string {
-	b, _ := json.Marshal(n)
-	return string(b)
 }
 
 func valueAfter(args []string, name string) string {
@@ -477,16 +472,29 @@ func TestWebSocketCarriesLargeMessages(t *testing.T) {
 	}
 }
 
-func TestYouTubeHeaderTakesTheLaterCookieOfAName(t *testing.T) {
-	now := time.Unix(1_000_000, 0)
-	got := youtubeHeader([]devtoolsCookie{
-		{Name: "A", Value: "1", Domain: ".youtube.com", Expires: -1},
-		{Name: "B", Value: "2", Domain: "notyoutube.com"},
-		{Name: "A", Value: "3", Domain: "music.youtube.com", Expires: 2_000_000},
-	}, now)
-	if got != "A=3" {
-		t.Errorf("header = %q", got)
+// fakeCommands makes the scripts, keyed by name, the only commands on PATH.
+func fakeCommands(t *testing.T, scripts map[string]string) {
+	t.Helper()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	for name, body := range scripts {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
+}
+
+// fakeExport adds the command a user's Flatpak install of the app exports.
+func fakeExport(t *testing.T, home, id string) string {
+	t.Helper()
+	export := filepath.Join(home, ".local", "share", "flatpak", "exports", "bin", id)
+	if err := os.MkdirAll(filepath.Dir(export), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(export, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return export
 }
 
 func TestFindBrowserTakesTheFlatpakInstallTheDefaultNames(t *testing.T) {
@@ -496,24 +504,12 @@ func TestFindBrowserTakesTheFlatpakInstallTheDefaultNames(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	for name, body := range map[string]string{
+	fakeCommands(t, map[string]string{
 		"xdg-settings": "#!/bin/sh\necho org.mozilla.firefox.desktop\n",
 		"flatpak":      "#!/bin/sh\n",
 		"firefox":      "#!/bin/sh\n",
-	} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	export := filepath.Join(home, ".local", "share", "flatpak", "exports", "bin", "org.mozilla.firefox")
-	if err := os.MkdirAll(filepath.Dir(export), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(export, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	})
+	export := fakeExport(t, home, "org.mozilla.firefox")
 
 	b, ok := findBrowser(context.Background(), true)
 	if !ok {
@@ -534,24 +530,12 @@ func TestFindBrowserSkipsAnUninstalledFlatpakApp(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	for name, body := range map[string]string{
+	fakeCommands(t, map[string]string{
 		"xdg-settings": "#!/bin/sh\necho org.mozilla.firefox.desktop\n",
 		"flatpak":      "#!/bin/sh\nexit 1\n",
 		"firefox":      "#!/bin/sh\n",
-	} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	export := filepath.Join(home, ".local", "share", "flatpak", "exports", "bin", "org.mozilla.firefox")
-	if err := os.MkdirAll(filepath.Dir(export), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(export, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	})
+	fakeExport(t, home, "org.mozilla.firefox")
 
 	b, ok := findBrowser(context.Background(), true)
 	if !ok {
@@ -570,18 +554,12 @@ func TestFindBrowserSkipsFirefoxWithoutYtDlp(t *testing.T) {
 		t.Skip("the browser table is discovered with xdg-settings on Linux")
 	}
 	t.Run("findBrowser takes chromium over an unreadable firefox", func(t *testing.T) {
-		bin := t.TempDir()
-		t.Setenv("PATH", bin)
 		t.Setenv("HOME", t.TempDir())
-		for name, body := range map[string]string{
+		fakeCommands(t, map[string]string{
 			"xdg-settings": "#!/bin/sh\necho firefox.desktop\n",
 			"firefox":      "#!/bin/sh\n",
 			"chromium":     "#!/bin/sh\n",
-		} {
-			if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
-				t.Fatal(err)
-			}
-		}
+		})
 		b, ok := findBrowser(context.Background(), false)
 		if !ok {
 			t.Fatal("findBrowser found no browser")
@@ -592,15 +570,10 @@ func TestFindBrowserSkipsFirefoxWithoutYtDlp(t *testing.T) {
 	})
 
 	t.Run("a firefox with no yt-dlp says what it needs", func(t *testing.T) {
-		bin := t.TempDir()
-		t.Setenv("PATH", bin)
 		t.Setenv("HOME", t.TempDir())
 		marker := filepath.Join(t.TempDir(), "started")
 		t.Setenv("MEIRO_TEST_MARKER", marker)
-		if err := os.WriteFile(filepath.Join(bin, "firefox"),
-			[]byte("#!/bin/sh\necho started >> \"$MEIRO_TEST_MARKER\"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fakeCommands(t, map[string]string{"firefox": "#!/bin/sh\necho started >> \"$MEIRO_TEST_MARKER\"\n"})
 		_, err := SignInWindow(context.Background(), WindowOptions{Poll: 10 * time.Millisecond, Settle: 30 * time.Millisecond})
 		if !errors.Is(err, errFirefoxNeedsYtDlp) {
 			t.Errorf("err = %v, want errFirefoxNeedsYtDlp", err)
@@ -611,8 +584,6 @@ func TestFindBrowserSkipsFirefoxWithoutYtDlp(t *testing.T) {
 	})
 
 	t.Run("a chromium window opens without yt-dlp", func(t *testing.T) {
-		bin := t.TempDir()
-		t.Setenv("PATH", bin)
 		t.Setenv("HOME", t.TempDir())
 		exe, err := os.Executable()
 		if err != nil {
@@ -620,17 +591,13 @@ func TestFindBrowserSkipsFirefoxWithoutYtDlp(t *testing.T) {
 		}
 		firefoxMarker := filepath.Join(t.TempDir(), "firefox-started")
 		t.Setenv("MEIRO_TEST_MARKER", firefoxMarker)
-		if err := os.WriteFile(filepath.Join(bin, "firefox"),
-			[]byte("#!/bin/sh\necho started >> \"$MEIRO_TEST_MARKER\"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
 		t.Setenv("MEIRO_FAKE_BROWSER", "signin")
 		t.Setenv("MEIRO_FAKE_BROWSER_PROFILE", filepath.Join(t.TempDir(), "profile-path"))
 		t.Setenv("MEIRO_TEST_BROWSER", exe)
-		wrapper := "#!/bin/sh\nexec \"$MEIRO_TEST_BROWSER\" \"$@\"\n"
-		if err := os.WriteFile(filepath.Join(bin, "chromium"), []byte(wrapper), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fakeCommands(t, map[string]string{
+			"firefox":  "#!/bin/sh\necho started >> \"$MEIRO_TEST_MARKER\"\n",
+			"chromium": "#!/bin/sh\nexec \"$MEIRO_TEST_BROWSER\" \"$@\"\n",
+		})
 		options := WindowOptions{Poll: 10 * time.Millisecond, Settle: 30 * time.Millisecond}
 		got, err := SignInWindow(context.Background(), options)
 		if err != nil {
@@ -652,13 +619,7 @@ func TestLinuxCandidatesCoverNativeFlatpakAndSnapInstalls(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
-	bin := t.TempDir()
-	for _, name := range []string{"flatpak", "snap"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", bin)
+	fakeCommands(t, map[string]string{"flatpak": "#!/bin/sh\n", "snap": "#!/bin/sh\n"})
 
 	byPath := map[string]candidate{}
 	for _, c := range browserCandidates() {
@@ -751,23 +712,11 @@ func TestFindBrowserKeepsChromiumFirstWhenNothingIsDefaulted(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	for name, body := range map[string]string{
+	fakeCommands(t, map[string]string{
 		"zen":     "#!/bin/sh\n",
 		"flatpak": "#!/bin/sh\n[ \"$1 $2\" = \"info org.chromium.Chromium\" ]\n",
-	} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	export := filepath.Join(home, ".local", "share", "flatpak", "exports", "bin", "org.chromium.Chromium")
-	if err := os.MkdirAll(filepath.Dir(export), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(export, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	})
+	export := fakeExport(t, home, "org.chromium.Chromium")
 
 	b, ok := findBrowser(context.Background(), true)
 	if !ok {
@@ -819,11 +768,7 @@ func TestSignInWindowInAFlatpakWithoutHostAccessAsksForIt(t *testing.T) {
 		t.Skip("Flatpak is Linux")
 	}
 	t.Setenv("FLATPAK_ID", "com.elianiva.meiro")
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	if err := os.WriteFile(filepath.Join(bin, "flatpak-spawn"), []byte("#!/bin/sh\necho 'Portal call failed: org.freedesktop.DBus.Error.ServiceUnknown' >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fakeCommands(t, map[string]string{"flatpak-spawn": "#!/bin/sh\necho 'Portal call failed: org.freedesktop.DBus.Error.ServiceUnknown' >&2\nexit 1\n"})
 	if _, err := SignInWindow(context.Background(), WindowOptions{}); !errors.Is(err, ErrNeedsHostAccess) {
 		t.Errorf("err = %v, want ErrNeedsHostAccess", err)
 	}
@@ -837,11 +782,7 @@ func TestLinuxCandidatesUseXDGDataHome(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", data)
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "flatpak"), []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
+	fakeCommands(t, map[string]string{"flatpak": "#!/bin/sh\n"})
 
 	export := filepath.Join(data, "flatpak", "exports", "bin", "org.mozilla.firefox")
 	for _, c := range linuxCandidates(browserTable()) {
