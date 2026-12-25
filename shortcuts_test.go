@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -96,7 +97,7 @@ func TestRecordingShortcutBindsAndCancels(t *testing.T) {
 		a.router.Push("/settings")
 		tt := shortcutTester(rt, r, a, 1000, 5400)
 		tt.Frame()
-		label := keymap.Binding{Cmd: true, Key: ui.KeyK}.Label(keymap.OS()) + " / " + keymap.Binding{Cmd: true, Key: ui.KeyF}.Label(keymap.OS())
+		label := keymap.Binding{Cmd: true, Key: ui.KeyK}.Label(runtime.GOOS) + " / " + keymap.Binding{Cmd: true, Key: ui.KeyF}.Label(runtime.GOOS)
 		mcpRequire(rt, tt.Click(label) == nil, "record button missing")
 		tt.Frame()
 		mcpRequire(rt, a.keyboard.recording == keymap.Search && tt.HasText("Press the new keys…"), "not recording: %q", tt.Texts())
@@ -112,7 +113,7 @@ func TestRecordingShortcutBindsAndCancels(t *testing.T) {
 		taken := keymap.Binding{Cmd: true, Key: ui.KeyComma}
 		tt.Key(taken.Modifiers(), taken.Key)
 		tt.Frame()
-		mcpRequire(rt, a.keyboard.recording == keymap.Search && a.router.Path() == "/settings" && len(a.settings.Shortcuts) == 0 && tt.HasText(taken.Label(keymap.OS())+" is already Settings."), "a taken key was accepted: %+v %q", a.settings.Shortcuts, tt.Texts())
+		mcpRequire(rt, a.keyboard.recording == keymap.Search && a.router.Path() == "/settings" && len(a.settings.Shortcuts) == 0 && tt.HasText(taken.Label(runtime.GOOS)+" is already Settings."), "a taken key was accepted: %+v %q", a.settings.Shortcuts, tt.Texts())
 		mods := rapid.SampledFrom([]ui.Modifiers{ui.Cmd, ui.Cmd | ui.Shift, ui.Cmd | ui.Alt}).Draw(rt, "mods")
 		key := rapid.SampledFrom(free).Draw(rt, "key")
 		tt.Key(mods, key)
@@ -446,7 +447,7 @@ func TestCommandPaletteRunsActionsAndShowsBoundKey(t *testing.T) {
 		mcpRequire(rt, a.palette.Open.Peek() && tt.HasText("Previous track"), "palette listing wrong: %q", tt.Texts())
 		tt.Type(item.query)
 		tt.Frame()
-		mcpRequire(rt, tt.HasText(binding.Label(keymap.OS())) && !tt.HasText("Previous track"), "search did not narrow to %s with key: %q", item.action, tt.Texts())
+		mcpRequire(rt, tt.HasText(binding.Label(runtime.GOOS)) && !tt.HasText("Previous track"), "search did not narrow to %s with key: %q", item.action, tt.Texts())
 		tt.Key(0, ui.KeyEnter)
 		answerSearch(r, a, tt)
 		mcpRequire(rt, !a.palette.Open.Peek() && a.router.Path() == item.path, "Enter did not run %s: open=%v path=%s", item.action, a.palette.Open.Peek(), a.router.Path())

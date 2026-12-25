@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"net/url"
 	"runtime"
@@ -80,7 +81,7 @@ func (i Info) Version() string {
 }
 
 func (i Info) Tools() string {
-	return "yt-dlp: " + orUnknown(i.YtDlp) + "\nffmpeg: " + orUnknown(i.FFmpeg)
+	return "yt-dlp: " + cmp.Or(i.YtDlp, Unknown) + "\nffmpeg: " + cmp.Or(i.FFmpeg, Unknown)
 }
 
 func (i Info) URL() string {
@@ -90,11 +91,4 @@ func (i Info) URL() string {
 	q.Set("os-version", i.OS+" "+i.Arch)
 	q.Set("tools", i.Tools())
 	return issuesURL + "?" + q.Encode()
-}
-
-func orUnknown(s string) string {
-	if s == "" {
-		return Unknown
-	}
-	return s
 }

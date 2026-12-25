@@ -1,7 +1,6 @@
 package keymap
 
 import (
-	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -166,8 +165,6 @@ func (m Map) Labels(a Action, goos string) string {
 	return strings.Join(parts, " / ")
 }
 
-func OS() string { return runtime.GOOS }
-
 func (b Binding) Label(goos string) string {
 	key := keyLabel(b.Key)
 	if goos == "darwin" {
@@ -236,23 +233,23 @@ func (b Binding) HintParts(goos string) []Part {
 	if !b.Cmd {
 		return nil
 	}
-	mac := goos == "darwin"
 	var parts []Part
 	if b.Mods&ui.Ctrl != 0 {
-		parts = append(parts, Part{Text: pick(mac, "⌃", "Ctrl")})
+		parts = append(parts, Part{Text: "⌃"})
 	}
 	if b.Mods&ui.Alt != 0 {
-		parts = append(parts, Part{Text: pick(mac, "⌥", "Alt")})
+		alt := "Alt"
+		if goos == "darwin" {
+			alt = "⌥"
+		}
+		parts = append(parts, Part{Text: alt})
 	}
 	if b.Mods&ui.Shift != 0 {
 		parts = append(parts, Part{Glyph: GlyphShift})
 	}
 	if b.Mods&ui.Super != 0 {
 		super := "Super"
-		switch goos {
-		case "darwin":
-			super = "⌘"
-		case "windows":
+		if goos == "windows" {
 			super = "Win"
 		}
 		parts = append(parts, Part{Text: super})
@@ -261,13 +258,6 @@ func (b Binding) HintParts(goos string) []Part {
 		return append(parts, Part{Glyph: g})
 	}
 	return append(parts, Part{Text: keyLabel(b.Key)})
-}
-
-func pick[T any](ok bool, yes, no T) T {
-	if ok {
-		return yes
-	}
-	return no
 }
 
 func CmdLabel(goos string) string {

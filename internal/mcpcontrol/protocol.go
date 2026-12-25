@@ -26,10 +26,7 @@ func encode(id json.RawMessage, result any, code int, message string) []byte {
 	} else {
 		response["result"] = result
 	}
-	data, err := json.Marshal(response)
-	if err != nil {
-		return encode(id, nil, -32603, "Internal error")
-	}
+	data, _ := json.Marshal(response)
 	return data
 }
 
@@ -53,10 +50,7 @@ func (s *session) dispatch(ctx context.Context, data []byte) []byte {
 			if len(replies) == 0 {
 				return nil
 			}
-			result, err := json.Marshal(replies)
-			if err != nil {
-				return encode(nil, nil, -32603, "Internal error")
-			}
+			result, _ := json.Marshal(replies)
 			return result
 		}
 	}
@@ -104,14 +98,10 @@ func (s *session) dispatchRequest(ctx context.Context, data []byte) []byte {
 			params.Version = protocolVersion
 		}
 		s.protocol = params.Version
-		version := s.version
-		if version == "" {
-			version = "development"
-		}
 		return encode(req.ID, map[string]any{
 			"protocolVersion": params.Version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]string{"name": "meiro", "version": version},
+			"serverInfo":      map[string]string{"name": "meiro", "version": s.version},
 			"instructions":    instructions,
 		}, 0, "")
 	case "ping":
