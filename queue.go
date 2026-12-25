@@ -209,32 +209,13 @@ func (q *queueData) limit(autoPlay bool) int {
 }
 
 func (q *queueData) next(autoPlay bool, repeat repeatMode) (int, bool) {
-	if q.playNext != "" {
-		for i := max(q.index+1, 0); i < len(q.items); i++ {
-			if q.items[i].VideoID == q.playNext {
-				return i, true
-			}
-		}
-	}
-	limit := q.limit(autoPlay)
-	switch {
-	case limit == 0 || q.index >= limit:
-		return 0, false
-	case q.index+1 < limit:
-		return q.index + 1, true
-	case repeat == repeatQueue:
-		return 0, true
-	}
-	return 0, false
+	return q.nextEligible(autoPlay, repeat, false)
 }
 
 func (q *queueData) nextEligible(autoPlay bool, repeat repeatMode, skipDisliked bool) (int, bool) {
-	if !skipDisliked {
-		return q.next(autoPlay, repeat)
-	}
 	if q.playNext != "" {
 		for i := max(q.index+1, 0); i < len(q.items); i++ {
-			if q.items[i].VideoID == q.playNext && q.items[i].Like != youtube.Disliked {
+			if q.items[i].VideoID == q.playNext && (!skipDisliked || q.items[i].Like != youtube.Disliked) {
 				return i, true
 			}
 		}
@@ -244,13 +225,13 @@ func (q *queueData) nextEligible(autoPlay bool, repeat repeatMode, skipDisliked 
 		return 0, false
 	}
 	for i := max(q.index+1, 0); i < limit; i++ {
-		if q.items[i].Like != youtube.Disliked {
+		if !skipDisliked || q.items[i].Like != youtube.Disliked {
 			return i, true
 		}
 	}
 	if repeat == repeatQueue {
 		for i := 0; i <= q.index && i < limit; i++ {
-			if q.items[i].Like != youtube.Disliked {
+			if !skipDisliked || q.items[i].Like != youtube.Disliked {
 				return i, true
 			}
 		}

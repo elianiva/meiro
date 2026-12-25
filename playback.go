@@ -573,7 +573,7 @@ func (a *app) setVolume(v float64) {
 	if a.volume > 0 {
 		a.muted.Set(a.volume)
 	}
-	a.player.SetVolume(playbackVolume(a.volume, a.loudness, a.loudnessOK.Peek() && a.settings.NormalizeLoudness, a.settings.LogVolume))
+	a.pushVolume()
 	a.settings.Volume = a.volume
 	a.syncSystemMedia()
 }
