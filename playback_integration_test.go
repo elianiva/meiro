@@ -230,6 +230,7 @@ func TestPlaybackVolumeGain(t *testing.T) {
 func TestLoudnessGainAdjustsPlayerVolumeNotUserVolume(t *testing.T) {
 	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
 		volume, loudness := float64(rapid.IntRange(0, 100).Draw(t, "volume")), float64(rapid.IntRange(-30, 30).Draw(t, "loudness"))
+		volume = max(volume-float64(rapid.IntRange(0, 9).Draw(t, "tenths"))/10, 0)
 		logVolume := rapid.Bool().Draw(t, "log")
 		a, _ := playbackApp(r)
 		a.settings.LogVolume = logVolume

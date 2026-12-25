@@ -28,13 +28,16 @@ func TestGeneratedQueuesRoundTripThroughTheStore(tb *testing.T) {
 		q.replace(items[0], items[:chosen], 0, "Mix")
 		q.appendGenerated(items[chosen:])
 		q.moveTo(index)
-		want := q.state(position)
 		writer := playstate.Writer{Path: path}
-		writer.Save(want)
+		writer.Save(q.state(position))
 		writer.Wait()
 		got := playstate.Load(path)
-		if !slices.Equal(got.Items, want.Items) || got.Index != want.Index || got.RecStart != want.RecStart || got.Position != position || got.Source != "Mix" {
-			t.Fatalf("round trip changed the queue: got %+v, want %+v", got, want)
+		wantRec := -1
+		if generated > 0 {
+			wantRec = chosen
+		}
+		if !slices.Equal(got.Items, items) || got.Index != index || got.RecStart != wantRec || got.Position != position || got.Source != "Mix" {
+			t.Fatalf("round trip changed the queue: got %+v, want %+v at %d, boundary %d, position %v", got, items, index, wantRec, position)
 		}
 	})
 }
