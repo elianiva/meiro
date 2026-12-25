@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Plain lyrics name their source again.** Lyrics without timing from the lookup now show where they come from.
 - **The RPM installs GTK 4.** It asked for GTK 3 and WebKitGTK, which Meiro no longer uses, and not for the GTK 4.14 that it needs.
 - **Saving settings and downloads is safer.** Changing the equalizer or updating a downloaded playlist during a save can no longer write mixed data.
+- **AI control no longer fails on pages without a header.** Checking whether an album or playlist is saved could crash when YouTube sent a page with no header.
 
 ## [0.9.7] - 2026-12-22
 

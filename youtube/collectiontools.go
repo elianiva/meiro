@@ -116,13 +116,15 @@ func (c *Client) CollectionSaveState(ctx context.Context, id string, album bool)
 	root := decodeResponse(raw)
 	title, _ := pageHeading(root)
 	header, _ := nestedObject(root, "header")
-	var source any = header
 	if header == nil {
-		source = responsiveBrowseHeader(root)
+		header = responsiveBrowseHeader(root)
+	}
+	if header == nil {
+		return title, LibraryState{}, nil
 	}
 	var state LibraryState
 	for _, name := range libraryToggles {
-		for _, toggle := range findRenderers(source, name) {
+		for _, toggle := range findRenderers(header, name) {
 			var target [2]string
 			var defaultStatus string
 			for index, name := range []string{"defaultServiceEndpoint", "toggledServiceEndpoint"} {

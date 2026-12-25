@@ -71,3 +71,16 @@ func TestPrivatePlaylistOwnerAndTitleReadTheTabHeader(t *testing.T) {
 		}
 	})
 }
+
+func TestCollectionSaveStateAcceptsAPageWithoutAHeader(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		body := rapid.SampledFrom([]string{`{}`, `{"contents":{}}`, `{"header":null}`, `{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[]}}}`}).Draw(t, "body")
+		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		_, state, err := client.CollectionSaveState(context.Background(), "PLany", rapid.Bool().Draw(t, "album"))
+		if err != nil || state != (LibraryState{}) {
+			t.Fatalf("%s: state = %+v, err = %v", body, state, err)
+		}
+	})
+}
