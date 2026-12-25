@@ -176,7 +176,7 @@ func findLyrics(ctx context.Context, lookup lyrics.Source, client *youtube.Clien
 			found.footer = footer
 		}
 	}
-	found.text = plain.text
+	found.text, found.footer = plain.text, cmp.Or(found.footer, plain.footer)
 	defer func() {
 		log.Printf("lyrics: video_id=%s title=%q artist=%q album=%q total=%s -> %s, synced_lines=%d plain_chars=%d",
 			item.VideoID, item.Title, item.Artist, item.Album, total, found.footer, len(found.synced), len(found.text))
