@@ -8,8 +8,8 @@ import (
 )
 
 type SearchFilter struct {
-	Label  string `json:"label,omitempty"`
-	Params string `json:"params,omitempty"`
+	Label  string
+	Params string
 }
 
 const (
@@ -25,15 +25,15 @@ type SearchOptions struct {
 }
 
 type SearchResult struct {
-	Items             []MusicItem    `json:"items"`
-	ContinuationToken string         `json:"continuationToken,omitempty"`
-	TopResult         MusicItem      `json:"topResult,omitempty"`
-	Filters           []SearchFilter `json:"filters,omitempty"`
+	Items             []MusicItem
+	ContinuationToken string
+	TopResult         MusicItem
+	Filters           []SearchFilter
 }
 
 type SearchSuggestions struct {
-	Queries []string    `json:"queries"`
-	Items   []MusicItem `json:"items,omitempty"`
+	Queries []string
+	Items   []MusicItem
 }
 
 func (c *Client) Search(ctx context.Context, query string, options SearchOptions) (*SearchResult, error) {
