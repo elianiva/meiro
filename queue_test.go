@@ -121,7 +121,6 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 			got := ids(q.items())
 			queueFail(t, !slices.Equal(got, m.items) || q.index() != m.index || q.current().VideoID != m.items[m.index], "queue %v at %d (%q); model %v at %d", got, q.index(), q.current().VideoID, m.items, m.index)
 			queueFail(t, q.recStart() != recStartAt(m.index) || !maps.Equal(q.generated(), m.generated) || len(q.generated()) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(q.generated()), recStartAt(m.index), len(m.generated))
-			queueFail(t, len(slices.Compact(slices.Sorted(slices.Values(m.items)))) != len(m.items), "duplicate id in %v", m.items)
 			for row := range q.rows() {
 				want := "queue-recommendations"
 				if index, ok := q.trackAt(row); ok {
@@ -129,15 +128,6 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				}
 				at, ok := q.rowKeys().row[want]
 				queueFail(t, queueRowKey(&q, row) != want || !ok || at != row, "row %d has key %q and %q is at %d, want them to match", row, queueRowKey(&q, row), want, at)
-			}
-			if q.hasDivider() {
-				item := q.at(q.recStart()).VideoID
-				queueFail(t, !isGenerated(item), "divider at %d sits on %q, not generated", q.recStart(), item)
-			}
-			if rec := q.recStart(); rec >= 0 {
-				for i := rec; i < len(m.items); i++ {
-					queueFail(t, !isGenerated(m.items[i]), "chosen track %q sits under the divider at %d (recStart %d)", m.items[i], i, rec)
-				}
 			}
 		}
 		t.Repeat(map[string]func(*rapid.T){

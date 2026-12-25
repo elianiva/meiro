@@ -1279,7 +1279,6 @@ func TestSettingsPersistAcrossRestarts(t *testing.T) {
 }
 
 func TestMakingAPlaylistFromTheLibrary(t *testing.T) {
-	libraryLoads.Store(0)
 	playlistCreates.Store(0)
 	a := signedInApp(t)
 	a.router.Push("/library")

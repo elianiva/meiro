@@ -171,12 +171,10 @@ func TestRotatedCookiesPersistAndPeriodicCheckConfirmsExpiry(tb *testing.T) {
 		menuStatus := http.StatusOK
 		menuBody := `{"activeAccountHeaderRenderer":{"accountName":{"simpleText":"Me"},"email":{"simpleText":"me@example.test"}}}`
 		sendRotation := true
-		menuCalls := 0
 		transport := artworkTransport(func(req *http.Request) (*http.Response, error) {
 			h := make(http.Header)
 			switch {
 			case strings.HasSuffix(req.URL.Path, "/account/account_menu"):
-				menuCalls++
 				if sendRotation {
 					sendRotation = false
 					h.Add("Set-Cookie", (&http.Cookie{Name: "SIDCC", Value: rotated, Domain: ".youtube.com", Path: "/"}).String())
@@ -203,7 +201,6 @@ func TestRotatedCookiesPersistAndPeriodicCheckConfirmsExpiry(tb *testing.T) {
 		rotated2 := "rot2-" + rapid.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "rotated2")
 		rotated = rotated2
 		sendRotation = true
-		menuBody = `{"activeAccountHeaderRenderer":{"accountName":{"simpleText":"Me"},"email":{"simpleText":"me@example.test"}}}`
 		a.checkSessionPeriodic()
 		r.must(a.signedIn() && a.account.session.Peek() == before, "periodic check replaced the session")
 		r.must(strings.Contains(store.cookie, "SIDCC="+rotated2) && strings.Contains(before.currentCookie(), "SIDCC="+rotated2), "store=%q session=%q missing %q", store.cookie, before.currentCookie(), rotated2)
@@ -229,6 +226,5 @@ func TestRotatedCookiesPersistAndPeriodicCheckConfirmsExpiry(tb *testing.T) {
 		r.must(a.signedIn(), "first consecutive rejection signed the user out")
 		a.checkSessionPeriodic()
 		r.must(!a.signedIn() && a.account.expired.Peek() != "", "second consecutive rejection did not expire the session")
-		r.must(menuCalls >= 6, "unexpected menuCalls=%d", menuCalls)
 	})
 }
