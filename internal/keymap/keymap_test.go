@@ -57,21 +57,19 @@ func TestParseRoundTripsGeneratedBindings(t *testing.T) {
 }
 
 func TestDefaultBindingsAreUniqueAndBindable(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		seen := map[Binding]Action{}
-		for _, info := range Actions {
-			expect(t, len(info.Defaults) > 0, "%s has no default", info.Action)
-			for _, b := range info.Defaults {
-				expect(t, Known(b.Key), "%s: key %d has no name", info.Action, b.Key)
-				expect(t, info.Group != "Playback" || (b.Key != ui.KeyLeft && b.Key != ui.KeyRight && b.Key != ui.KeyUp && b.Key != ui.KeyDown), "%s uses an arrow key: %s", info.Action, b)
-				other, dup := seen[b]
-				expect(t, !dup, "%s and %s share %s", info.Action, other, b)
-				seen[b] = info.Action
-				got, ok := Parse(b.String())
-				expect(t, ok && got == b, "%s default %s parsed as %+v, %v", info.Action, b, got, ok)
-			}
+	seen := map[Binding]Action{}
+	for _, info := range Actions {
+		expect(t, len(info.Defaults) > 0, "%s has no default", info.Action)
+		for _, b := range info.Defaults {
+			expect(t, Known(b.Key), "%s: key %d has no name", info.Action, b.Key)
+			expect(t, info.Group != "Playback" || (b.Key != ui.KeyLeft && b.Key != ui.KeyRight && b.Key != ui.KeyUp && b.Key != ui.KeyDown), "%s uses an arrow key: %s", info.Action, b)
+			other, dup := seen[b]
+			expect(t, !dup, "%s and %s share %s", info.Action, other, b)
+			seen[b] = info.Action
+			got, ok := Parse(b.String())
+			expect(t, ok && got == b, "%s default %s parsed as %+v, %v", info.Action, b, got, ok)
 		}
-	})
+	}
 }
 
 func TestHintPartsNeverRepeatsTheHeldModifier(t *testing.T) {

@@ -45,18 +45,15 @@ func TestListenCreditsOnlyForwardPlayback(t *testing.T) {
 			l.Track = Track{Artist: "A", Title: "T"}
 		}
 		now, pos := start, time.Duration(0)
-		var listened, lastPos time.Duration
-		var lastAt, startedAt time.Time
-		haveLast, begun, confirmed, scrobbled := false, false, false, false
-		observe := func() Event {
+		var listened time.Duration
+		var startedAt time.Time
+		linked, begun, confirmed, scrobbled := false, false, false, false
+		observe := func(played time.Duration) {
 			e := l.Observe(now, pos, total)
-			if haveLast {
-				wait, moved := now.Sub(lastAt), pos-lastPos
-				if wait > 0 && wait <= 2*time.Second && moved >= 0 && moved <= wait+500*time.Millisecond {
-					listened += moved
-				}
+			if linked {
+				listened += played
 			}
-			lastAt, lastPos, haveLast = now, pos, true
+			linked = true
 			if !begun {
 				begun, startedAt = true, now
 			}
@@ -76,35 +73,35 @@ func TestListenCreditsOnlyForwardPlayback(t *testing.T) {
 			if e != want {
 				t.Fatalf("event = %v, want %v (listened %s of %s)", e, want, listened, total)
 			}
-			return e
 		}
 		t.Repeat(map[string]func(*rapid.T){
 			"play": func(t *rapid.T) {
 				for range rapid.IntRange(1, 8).Draw(t, "steps") {
 					now, pos = now.Add(step), pos+step
-					observe()
+					observe(step)
 				}
 			},
 			"wait": func(t *rapid.T) {
 				now = now.Add(time.Duration(rapid.IntRange(3, 60).Draw(t, "wait")) * time.Second)
+				linked = false
 				if rapid.Bool().Draw(t, "break") {
 					l.Break()
-					haveLast = false
 				}
 			},
 			"stall": func(t *rapid.T) {
 				for range rapid.IntRange(1, 8).Draw(t, "steps") {
 					now = now.Add(step)
-					observe()
+					observe(0)
 				}
 			},
 			"seek": func(t *rapid.T) {
 				pos = time.Duration(rapid.IntRange(0, 300).Draw(t, "to")) * time.Second
 				l.Break()
-				haveLast = false
+				linked = false
 			},
 			"jump": func(t *rapid.T) {
 				pos += time.Duration(rapid.IntRange(1, 60).Draw(t, "jump")) * time.Second
+				linked = false
 			},
 			"name": func(t *rapid.T) {
 				if l.Track.Valid() {

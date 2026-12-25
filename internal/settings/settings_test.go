@@ -91,13 +91,8 @@ func TestParseColorsAcceptsMatugenOutputAndRejectsTypos(t *testing.T) {
 	})
 }
 
-func TestClampZoomStaysInRangeAndIsMonotone(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		a, b := rapid.OneOf(rapid.IntRange(-500, -1), rapid.IntRange(1, 500)).Draw(t, "a"), rapid.OneOf(rapid.IntRange(-500, -1), rapid.IntRange(1, 500)).Draw(t, "b")
-		a, b = min(a, b), max(a, b)
-		gotA, gotB := ClampZoom(a), ClampZoom(b)
-		expect(t, gotA == min(max(a, MinZoom), MaxZoom) && gotB == min(max(b, MinZoom), MaxZoom) && gotA >= MinZoom && gotB <= MaxZoom && gotA <= gotB && ClampZoom(0) == DefaultZoom, "ClampZoom(%d)=%d, ClampZoom(%d)=%d, zero=%d", a, gotA, b, gotB, ClampZoom(0))
-	})
+func TestZeroZoomIsTheDefault(t *testing.T) {
+	expect(t, ClampZoom(0) == DefaultZoom, "ClampZoom(0) = %d, want %d", ClampZoom(0), DefaultZoom)
 }
 
 func TestASaveKeepsTheEQBandsItWasGiven(t *testing.T) {

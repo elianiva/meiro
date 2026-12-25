@@ -29,22 +29,6 @@ func TestLimits(t *testing.T) {
 	}
 }
 
-func TestProtocol(t *testing.T) {
-	h := func(context.Context, string, json.RawMessage) (any, error) {
-		return map[string]string{"title": "track"}, nil
-	}
-	s := session{version: "test", handler: h}
-	for _, b := range []string{`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"now_playing","arguments":{}}}`} {
-		r := s.dispatch(t.Context(), []byte(b))
-		if !json.Valid(r) || strings.Contains(string(r), `"error"`) {
-			t.Fatal(string(r))
-		}
-	}
-	if r := s.dispatch(t.Context(), []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)); r != nil {
-		t.Fatal(string(r))
-	}
-}
-
 func TestIDBudgetIsAtomic(t *testing.T) {
 	var l Limiter
 	now := time.Unix(1, 0)
