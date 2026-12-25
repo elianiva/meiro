@@ -38,8 +38,11 @@ func TestPurgeDropsArtworkUntilAskedAgain(t *testing.T) {
 		t.Fatal("the cover did not land in the cache")
 	}
 	cache.Purge()
-	if s := cache.Stats(); s.Bitmaps != 0 || s.Bytes != 0 || s.Sources != 0 || s.SourceBytes != 0 {
-		t.Fatalf("after Purge the cache holds %+v, want nothing", s)
+	cache.mu.Lock()
+	bitmaps, held, sources, sourceHeld := len(cache.bitmaps), cache.held, len(cache.sources), cache.sourceHeld
+	cache.mu.Unlock()
+	if bitmaps != 0 || held != 0 || sources != 0 || sourceHeld != 0 {
+		t.Fatalf("after Purge the cache holds %d bitmaps (%d bytes) and %d sources (%d bytes), want nothing", bitmaps, held, sources, sourceHeld)
 	}
 	if cache.Bitmap(url, 64) != nil {
 		t.Fatal("a purged cover is still drawn")
