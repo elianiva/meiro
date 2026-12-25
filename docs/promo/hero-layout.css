@@ -1,0 +1,9 @@
+.wordmark { top: 50px; width: 380px; }
+.tagline { top: 215px; font-size: 44px; font-weight: 600; letter-spacing: -.5px; }
+.a { left: 40px; top: 480px; width: 560px; transform: rotate(-12deg); }
+.b { right: 40px; top: 480px; width: 560px; transform: rotate(12deg); }
+.d { left: 160px; top: 550px; width: 520px; transform: rotate(-6deg); z-index: 2; }
+.e { right: 160px; top: 550px; width: 520px; transform: rotate(6deg); z-index: 2; }
+.c { left: 270px; top: 440px; width: 1060px; z-index: 3; }
+.chips { position: absolute; top: 310px; left: 0; right: 0; display: flex; justify-content: center; gap: 14px; z-index: 10; }
+.chip { font-size: 22px; padding: 11px 20px; white-space: nowrap; }

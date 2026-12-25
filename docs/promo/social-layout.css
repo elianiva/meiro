@@ -1,0 +1,8 @@
+html,body{width:1280px;height:640px}
+.wordmark{left:64px;top:52px;width:250px;transform:none}
+.tag{position:absolute;left:64px;top:150px;width:470px;font-size:44px;line-height:1.1;font-weight:600;letter-spacing:-.8px}
+.chips{position:absolute;left:64px;top:318px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;z-index:10}
+.chip{font-size:20px;padding:8px 18px;white-space:nowrap}
+.a{left:560px;top:50px;width:520px;transform:rotate(-8deg)}
+.b{left:780px;top:50px;width:520px;transform:rotate(7deg)}
+.c{left:590px;top:130px;width:720px;z-index:3}
