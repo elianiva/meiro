@@ -22,7 +22,7 @@ const autoplayQueueLimit = 100
 // belong to the main thread, as a signal's.
 type queue struct {
 	st *ui.Store[queueData]
-	// at is the index of the song playing, for the rows that show it.
+	// playing is the index of the song playing, for the rows that show it.
 	playing *ui.Memo[int]
 	// listed is the rows of the queue by key, made when asked for and dropped
 	// by the next edit.

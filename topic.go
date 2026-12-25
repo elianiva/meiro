@@ -278,9 +278,8 @@ func (a *app) bitmap(url string, size int) *ui.Memo[*ui.Bitmap] {
 	})
 }
 
-// say shows msg as a toast (the old a.notice = msg). Set a.noticeHelp or
-// a.noticePremium before it for the toasts with an action. a.notice keeps
-// the last message.
+// say shows msg as a toast. Set a.noticeHelp or a.noticePremium before it for
+// the toasts with an action. a.notice keeps the last message.
 func (a *app) say(msg string) {
 	a.notice = msg
 	a.noticeSeq++

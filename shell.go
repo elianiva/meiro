@@ -34,7 +34,7 @@ const (
 //	├─ rail            region: key hints
 //	├─ sheet           bindings: tint, title bar, now playing covering
 //	│  ├─ mode region  region: panel closed / open / closing
-//	│  │  ├─ top bar   persistent row; left region by page; right region by theme
+//	│  │  ├─ top bar   persistent row; left region by page
 //	│  │  ├─ page      region: location, sign-in gate
 //	│  │  ├─ pull      region: a pull is on
 //	│  │  └─ player bar region: something is loaded

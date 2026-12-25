@@ -121,7 +121,7 @@ func (a *app) reportCrash(crash sentry.Crash) bool {
 }
 
 // privacyDialog asks about the install ping while a.privacy.ask is set.
-// The dialog is made once per theme: its signal follows a.privacy.ask,
+// The dialog is made once: its signal follows a.privacy.ask,
 // and answers it when the dialog is closed any other way.
 func (a *app) privacyDialog() {
 	sc := m3.Live()
