@@ -163,10 +163,6 @@ func (fakeMusic) RoundTrip(request *http.Request) (*http.Response, error) {
 		if hypeSongAdded.Load() {
 			reply = strings.Replace(reply, `"contents":[]`, `"contents":[{"playlistVideoRenderer":{"videoId":"suggestion-one","title":{"simpleText":"Suggestion One"}}}]`, 1)
 		}
-	case strings.HasSuffix(request.URL.Path, "/next") && strings.Contains(asked, `"song-related"`):
-		reply = songRelatedNextResponse
-	case strings.Contains(asked, "MPTRsong-related"):
-		reply = songRelatedResponse
 	case strings.Contains(asked, "MPREb_blocked"):
 		reply = blockedAlbumPage()
 	case strings.Contains(asked, "MPREb_ai_run"):
@@ -434,21 +430,6 @@ const exploreResponse = `{"contents":{"sectionListRenderer":{"contents":[
 		]
 	}}
 ]}}}`
-
-const songRelatedNextResponse = `{"contents":{"singleColumnMusicWatchNextResultsRenderer":{"tabbedRenderer":{"watchNextTabbedResultsRenderer":{"tabs":[
-	{"tabRenderer":{"title":"Up next"}},
-	{"tabRenderer":{"title":"Related","endpoint":{"browseEndpoint":{"browseId":"MPTRsong-related","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_TRACK_RELATED"}}}}}}
-]}}}}}`
-
-const songRelatedResponse = `{"contents":{"sectionListRenderer":{"contents":[{"musicCarouselShelfRenderer":{
-	"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"You might also like"}]}}},
-	"contents":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Related Song"}]},"subtitle":{"runs":[{"text":"Some Artist"}]},
-		"navigationEndpoint":{"watchEndpoint":{"videoId":"rel-song"}}}}]
-}},{"musicCarouselShelfRenderer":{
-	"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Recommended playlists"}]}}},
-	"contents":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Related Playlist"}]},"subtitle":{"runs":[{"text":"Playlist"}]},
-		"navigationEndpoint":{"browseEndpoint":{"browseId":"VLPL_songs","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_PLAYLIST"}}}}}}]
-}}]}}}`
 
 func albumPage() string {
 	return `{"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"Deep Focus"}]},"buttons":[` + libraryToggleButton(fakeAlbumPlaylist) + `]}},` +

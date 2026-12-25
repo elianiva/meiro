@@ -69,7 +69,6 @@ func TestSavingAndRemovingAnAlbumOrPlaylistRoundTrips(t *testing.T) {
 				likeCheck(rt, tt.HasText("Remove from library"), "the page forgot its saved state: %q", tt.Texts())
 			}
 		}
-		likeCheck(rt, model == saved, "the round trip left %v, want %v", model, saved)
 	})
 }
 

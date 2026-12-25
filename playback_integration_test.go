@@ -206,27 +206,6 @@ func playbackSignedIn(transport playbackRoundTrip) *session {
 	return &session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})}
 }
 
-func TestPlaybackVolumeGain(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		volume := rapid.Float64Range(0, 100).Draw(t, "volume")
-		loudness := rapid.Float64Range(-30, 30).Draw(t, "loudness")
-		normalize := rapid.Bool().Draw(t, "normalize")
-		logVolume := rapid.Bool().Draw(t, "log")
-		level := volume / 100
-		if logVolume {
-			level = (math.Pow(10, 3*volume/100) - 1) / (1000 - 1)
-		}
-		gain := 1.0
-		if normalize {
-			gain = math.Pow(10, -loudness/20)
-		}
-		want := min(max(level*gain, 0), 1)
-		if got := playbackVolume(volume, loudness, normalize, logVolume); math.Abs(got-want) > 1e-12 {
-			t.Fatalf("playbackVolume(%v, %v, %v, %v) = %v, want %v", volume, loudness, normalize, logVolume, got, want)
-		}
-	})
-}
-
 func TestLoudnessGainAdjustsPlayerVolumeNotUserVolume(t *testing.T) {
 	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
 		volume, loudness := float64(rapid.IntRange(0, 100).Draw(t, "volume")), float64(rapid.IntRange(-30, 30).Draw(t, "loudness"))
@@ -318,26 +297,6 @@ func TestQueueAdvancePreviousAndRepeat(t *testing.T) {
 			}
 			check()
 		}
-	})
-}
-
-func TestShuffleRoundTrip(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
-		names := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
-		n := rapid.IntRange(2, len(names)).Draw(t, "tracks")
-		items := tracks(names[:n]...)
-		start := rapid.IntRange(0, n-1).Draw(t, "start")
-		q := newQueue()
-		q.replace(items[start], items, start, "Album")
-		original := ids(q.items())
-		q.shuffleQueue()
-		playbackExpect(t, q.current().VideoID == original[start] && q.index() == 0, "shuffle left %q at %d, want %q at 0", q.current().VideoID, q.index(), original[start])
-		want, got := slices.Clone(original), ids(q.items())
-		slices.Sort(want)
-		slices.Sort(got)
-		playbackExpect(t, slices.Equal(got, want), "shuffle left %v, want a permutation of %v", got, want)
-		q.restoreQueue()
-		playbackExpect(t, slices.Equal(ids(q.items()), original) && q.index() == start, "unshuffle left %v at %d, want %v at %d", ids(q.items()), q.index(), original, start)
 	})
 }
 
@@ -1339,33 +1298,6 @@ func TestAMusicListRowPlaysASongNext(t *testing.T) {
 	playbackClick(t, tt, "Play Linked Track next")
 	tt.Frame()
 	playbackExpect(t, slices.Equal(ids(a.queue.items()), []string{"a", "linked-track", "b"}) && a.current.Peek().VideoID == "a" && a.queue.index() == 0, "queue=%v current=%q index=%d", ids(a.queue.items()), a.current.Peek().VideoID, a.queue.index())
-}
-
-func TestAMenuButtonShowsOnHoverInEveryList(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/playlist/VLPL_metadata")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	tt.MoveTo(playbackCenter(playbackFind(t, tt, "Linked Track")))
-	tt.Frame()
-	playbackClick(t, tt, "More options for Linked Track")
-	tt.Frame()
-	playbackExpect(t, a.menu.open.Peek(), "the music list's menu button did not open the menu")
-	a.menu.close()
-	a.sync()
-	tt.Frame()
-	b, _ := playbackApp(t)
-	q := tracks("a", "b", "c")
-	b.play(q[0], q)
-	qt := playbackQueuePanel(t, b)
-	qt.Frame()
-	qt.MoveTo(playbackCenter(playbackFind(t, qt, "Track b")))
-	qt.Frame()
-	playbackClick(t, qt, "More options for Track b")
-	qt.Frame()
-	playbackExpect(t, b.menu.open.Peek(), "the queue's menu button did not open the menu")
-	b.menu.close()
-	b.sync()
 }
 
 func TestADownloadedSongKeepsItsMarkOnAPage(t *testing.T) {

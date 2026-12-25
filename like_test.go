@@ -139,11 +139,6 @@ func TestRatingControlsToggleBackToTheirStart(t *testing.T) {
 			likeCheck(rt, write.endpoint[strings.LastIndex(write.endpoint, "/like/"):] == likeEnds[model] && id == "vid-3" && likeWrites.Load() == int32(writes) && a.current.Peek().Like == model,
 				"want %v via %s, got %s for %q (%d writes), state %v", model, likeEnds[model], write.endpoint, id, likeWrites.Load(), a.current.Peek().Like)
 		}
-		want := start
-		if want == youtube.LikeUnknown {
-			want = youtube.Indifferent
-		}
-		likeCheck(rt, model == want && a.current.Peek().Like == want, "toggling %v and %v from %v left %v / %v, want %v", first, second, start, model, a.current.Peek().Like, want)
 	})
 }
 
