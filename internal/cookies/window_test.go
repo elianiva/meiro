@@ -889,7 +889,7 @@ func TestWindowsDefaultKindReadsTheBrowserFromTheCommand(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := windowsDefaultKind("firefox", commandExecutable(tc.output)); got != tc.want {
+			if got := windowsDefaultKind(commandExecutable(tc.output)); got != tc.want {
 				t.Errorf("kind = %q, want %q", got, tc.want)
 			}
 		})

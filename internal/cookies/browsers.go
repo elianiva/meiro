@@ -18,9 +18,6 @@ type Source struct {
 }
 
 func Find(sources []Source, label string) (Source, bool) {
-	if label == "" {
-		return Source{}, false
-	}
 	for _, source := range sources {
 		if source.Label == label {
 			return source, true
@@ -88,30 +85,28 @@ func heliumDir() string {
 	return ""
 }
 
-func ytDlpKeyring(env func(string) string) string {
-	if kdeSession(env) {
+func sessionKeyring() string {
+	if kdeSession() {
 		return ""
 	}
 	return "gnomekeyring"
 }
 
-func kdeSession(env func(string) string) bool {
-	if env("KDE_FULL_SESSION") != "" || env("KDE_SESSION_VERSION") != "" {
+func kdeSession() bool {
+	if os.Getenv("KDE_FULL_SESSION") != "" || os.Getenv("KDE_SESSION_VERSION") != "" {
 		return true
 	}
-	for part := range strings.SplitSeq(env("XDG_CURRENT_DESKTOP"), ":") {
+	for part := range strings.SplitSeq(os.Getenv("XDG_CURRENT_DESKTOP"), ":") {
 		if part == "KDE" {
 			return true
 		}
 	}
-	switch env("DESKTOP_SESSION") {
+	switch os.Getenv("DESKTOP_SESSION") {
 	case "kde", "kde4", "kde-plasma", "plasma":
 		return true
 	}
 	return false
 }
-
-func sessionKeyring() string { return ytDlpKeyring(os.Getenv) }
 
 func chromiumSpec(id, keyring string) string {
 	if keyring == "" {
@@ -137,7 +132,7 @@ func chromiumBrowserSelectors(browser string) []string {
 		return []string{chromiumSpec(browser, sessionKeyring())}
 	}
 	config := userConfigDir(home)
-	root := chromiumProfileRoot(browser, home, config, os.Getenv("LOCALAPPDATA"), runtime.GOOS)
+	root := chromiumProfileRoot(browser, home, config, os.Getenv("LOCALAPPDATA"))
 	return profileSelectors(chromiumSpec(browser, sessionKeyring()), chromiumProfiles(root), true)
 }
 
@@ -147,7 +142,7 @@ func firefoxBrowserSelectors() []string {
 		return []string{"firefox"}
 	}
 	config := userConfigDir(home)
-	return profileSelectors("firefox", firefoxProfiles(firefoxProfileRoots(home, config, runtime.GOOS)), true)
+	return profileSelectors("firefox", firefoxProfiles(firefoxProfileRoots(home, config)), true)
 }
 
 func zenBrowserSelectors() []string {
@@ -170,12 +165,12 @@ func profileSelectors(browser string, profiles []string, fallback bool) []string
 	return uniquePaths(selectors)
 }
 
-func chromiumProfileRoot(browser, home, config, local, goos string) string {
-	if config == "" && goos == "linux" {
+func chromiumProfileRoot(browser, home, config, local string) string {
+	if config == "" && runtime.GOOS == "linux" {
 		config = filepath.Join(home, ".config")
 	}
 	var path string
-	switch goos {
+	switch runtime.GOOS {
 	case "linux":
 		path = map[string]string{
 			"chrome": filepath.Join(config, "google-chrome"),
@@ -201,12 +196,12 @@ func chromiumProfileRoot(browser, home, config, local, goos string) string {
 	return path
 }
 
-func firefoxProfileRoots(home, config, goos string) []string {
-	if config == "" && goos == "linux" {
+func firefoxProfileRoots(home, config string) []string {
+	if config == "" && runtime.GOOS == "linux" {
 		config = filepath.Join(home, ".config")
 	}
 	var roots []string
-	switch goos {
+	switch runtime.GOOS {
 	case "linux":
 		roots = append(roots,
 			filepath.Join(config, "mozilla", "firefox"),

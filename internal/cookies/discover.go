@@ -143,7 +143,7 @@ func defaultBrowserKind(ctx context.Context, id string) string {
 	if runtime.GOOS != "windows" || kind != "firefox" {
 		return kind
 	}
-	return windowsDefaultKind(kind, windowsDefaultExecutable(ctx, id))
+	return windowsDefaultKind(windowsDefaultExecutable(ctx, id))
 }
 
 func defaultBrowserID(ctx context.Context) string {
@@ -181,14 +181,13 @@ func defaultBrowserID(ctx context.Context) string {
 	return ""
 }
 
-func windowsDefaultKind(kind, executable string) string {
-	switch strings.ToLower(executableBase(executable)) {
-	case "zen.exe":
+// windowsDefaultKind names the browser a FirefoxURL ProgID runs. Firefox and
+// its forks share the ProgID, so the executable tells them apart.
+func windowsDefaultKind(executable string) string {
+	if strings.EqualFold(executableBase(executable), "zen.exe") {
 		return "zen"
-	case "firefox.exe":
-		return "firefox"
 	}
-	return kind
+	return "firefox"
 }
 
 func windowsDefaultExecutable(ctx context.Context, id string) string {
@@ -326,10 +325,7 @@ func browserTable() []browserSpec {
 }
 
 func linuxCandidates(table []browserSpec) []candidate {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = ""
-	}
+	home, _ := os.UserHomeDir()
 	userExports := ""
 	if home != "" {
 		userExports = filepath.Join(userDataHome(home), "flatpak", "exports", "bin")
