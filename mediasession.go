@@ -113,11 +113,6 @@ func (a *app) syncDiscordPresence() {
 		a.closeDiscordPresence()
 		return
 	}
-	id, err := discordrpc.ParseApplicationID(discordPresenceApplicationID)
-	if err != nil {
-		a.closeDiscordPresence()
-		return
-	}
 	if a.desktop == nil {
 		return
 	}
@@ -128,7 +123,7 @@ func (a *app) syncDiscordPresence() {
 		return
 	}
 	if a.discord == nil {
-		a.discord = discordrpc.New(id)
+		a.discord = discordrpc.New(discordPresenceApplicationID)
 	}
 	a.discord.Update(discordPresenceState(a.current.Peek(), a.player.Position(), a.total.Peek(), a.seekVersion))
 }

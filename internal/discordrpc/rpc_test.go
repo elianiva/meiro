@@ -12,17 +12,7 @@ import (
 )
 
 func TestSessionSendsListeningActivityAndClearsOnPause(t *testing.T) {
-	id, err := ParseApplicationID("123456789012345678")
-	if err != nil {
-		t.Fatal(err)
-	}
-	connections := make(chan net.Conn, 1)
-	session := newSession(id, func(context.Context) (net.Conn, error) {
-		client, server := net.Pipe()
-		connections <- server
-		return client, nil
-	})
-	defer session.Close()
+	session, connections := startTestSession(t, retryInterval)
 	session.Update(State{
 		VideoID: "track-1", Title: "Song", Artist: "Artist", ArtworkURL: "https://i.ytimg.com/cover.jpg",
 		Position: 42 * time.Second, Playing: true,
@@ -41,7 +31,7 @@ func TestSessionSendsListeningActivityAndClearsOnPause(t *testing.T) {
 	if err := json.Unmarshal(message, &handshake); err != nil {
 		t.Fatal(err)
 	}
-	if handshake.Version != rpcVersion || handshake.ClientID != string(id) {
+	if handshake.Version != rpcVersion || handshake.ClientID != testApplicationID {
 		t.Fatalf("handshake = %+v", handshake)
 	}
 	writeTestMessage(t, server, frameOpcode, `{"cmd":"DISPATCH","evt":"READY","data":{}}`)
@@ -95,17 +85,7 @@ func TestSessionSendsListeningActivityAndClearsOnPause(t *testing.T) {
 }
 
 func TestSessionAddsTrackLengthWhenItBecomesKnown(t *testing.T) {
-	id, err := ParseApplicationID("123456789012345678")
-	if err != nil {
-		t.Fatal(err)
-	}
-	connections := make(chan net.Conn, 1)
-	session := newSession(id, func(context.Context) (net.Conn, error) {
-		client, server := net.Pipe()
-		connections <- server
-		return client, nil
-	})
-	defer session.Close()
+	session, connections := startTestSession(t, retryInterval)
 	session.Update(State{VideoID: "track-1", Title: "Song", Position: 42 * time.Second, Playing: true})
 
 	server := <-connections
@@ -130,27 +110,12 @@ func TestSessionAddsTrackLengthWhenItBecomesKnown(t *testing.T) {
 }
 
 func TestSessionAnswersPingWhileIdle(t *testing.T) {
-	id, err := ParseApplicationID("123456789012345678")
-	if err != nil {
-		t.Fatal(err)
-	}
-	connections := make(chan net.Conn, 1)
-	session := newSession(id, func(context.Context) (net.Conn, error) {
-		client, server := net.Pipe()
-		connections <- server
-		return client, nil
-	})
-	defer session.Close()
+	session, connections := startTestSession(t, retryInterval)
 	session.Update(State{VideoID: "track-1", Playing: true})
 
 	server := <-connections
 	defer server.Close()
-	if _, opcode := readTestMessage(t, server); opcode != handshakeCode {
-		t.Fatalf("handshake opcode = %d, want %d", opcode, handshakeCode)
-	}
-	if err := writeTestPacket(server, frameOpcode, []byte(`{"evt":"READY"}`)); err != nil {
-		t.Fatal(err)
-	}
+	acceptTestHandshake(t, server)
 	request := readActivityRequest(t, server)
 	if err := replyToActivity(server, request.Nonce); err != nil {
 		t.Fatal(err)
@@ -176,17 +141,7 @@ func TestSessionAnswersPingWhileIdle(t *testing.T) {
 }
 
 func TestSessionReconnectsAfterDiscordClosesIPC(t *testing.T) {
-	id, err := ParseApplicationID("123456789012345678")
-	if err != nil {
-		t.Fatal(err)
-	}
-	connections := make(chan net.Conn, 2)
-	session := newSessionWithRetryInterval(id, func(context.Context) (net.Conn, error) {
-		client, server := net.Pipe()
-		connections <- server
-		return client, nil
-	}, 10*time.Millisecond)
-	defer session.Close()
+	session, connections := startTestSession(t, 10*time.Millisecond)
 	session.Update(State{VideoID: "track-1", Title: "Song", Playing: true})
 
 	first := <-connections
@@ -237,6 +192,22 @@ func TestSessionReconnectsAfterDiscordClosesIPC(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("session did not close after clearing activity")
 	}
+}
+
+const testApplicationID = "123456789012345678"
+
+// startTestSession starts a session whose every dial puts the server end of a
+// new pipe on the returned channel.
+func startTestSession(t *testing.T, retry time.Duration) (*Session, <-chan net.Conn) {
+	t.Helper()
+	connections := make(chan net.Conn, 2)
+	session := newSession(testApplicationID, func(context.Context) (net.Conn, error) {
+		client, server := net.Pipe()
+		connections <- server
+		return client, nil
+	}, retry)
+	t.Cleanup(session.Close)
+	return session, connections
 }
 
 func acceptTestHandshake(t *testing.T, server net.Conn) {
@@ -308,14 +279,7 @@ func replyToActivity(conn net.Conn, nonce string) error {
 	if err != nil {
 		return err
 	}
-	var header [8]byte
-	binary.LittleEndian.PutUint32(header[:4], frameOpcode)
-	binary.LittleEndian.PutUint32(header[4:], uint32(len(body)))
-	if _, err := conn.Write(header[:]); err != nil {
-		return err
-	}
-	_, err = conn.Write(body)
-	return err
+	return writeTestPacket(conn, frameOpcode, body)
 }
 
 func writeTestMessage(t *testing.T, conn net.Conn, opcode uint32, body string) {
