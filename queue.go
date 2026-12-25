@@ -65,7 +65,6 @@ func (q *queue) setRecStart(recStart int) { q.edit(func(d *queueData) { d.recSta
 
 func (q *queue) setPlaylistMore(token string) { q.edit(func(d *queueData) { d.playlistMore = token }) }
 
-func (q *queue) hasDivider() bool               { d := q.data(); return d.hasDivider() }
 func (q *queue) current() youtube.MusicItem     { d := q.data(); return d.current() }
 func (q *queue) at(index int) youtube.MusicItem { d := q.data(); return d.at(index) }
 func (q *queue) remaining() int                 { d := q.data(); return d.remaining() }
