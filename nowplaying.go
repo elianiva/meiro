@@ -485,10 +485,7 @@ func (a *app) nowPlayingTabs(compact bool) {
 			if !compact {
 				button.Style(s.Background(s.Transparent), s.Dynamic(func() s.Attr {
 					container, content := colors()
-					return s.Of(s.Background(m3.StateFill(container, content, false, false, button.FocusVisible())),
-						s.Hover(s.Background(m3.StateFill(container, content, true, false, false))),
-						s.Pressed(s.Background(m3.StateFill(container, content, false, true, false))),
-						s.FocusVisible(s.Background(m3.StateFill(container, content, false, false, true))))
+					return stateFills(button, container, content)
 				}))
 				button.Children(text)
 				continue
