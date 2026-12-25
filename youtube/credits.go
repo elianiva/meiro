@@ -79,7 +79,7 @@ func artistBrowseEndpoint(value any) string {
 		}
 	case *jsonObject:
 		if endpoint, ok := node.get("browseEndpoint").(*jsonObject); ok {
-			if id, _ := endpoint.get("browseId").(string); strings.HasPrefix(id, "UC") || strings.Contains(id, "privately_owned_artist") {
+			if id, _ := endpoint.get("browseId").(string); isArtistID(id) {
 				return id
 			}
 		}

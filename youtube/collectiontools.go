@@ -125,21 +125,12 @@ func (c *Client) CollectionSaveState(ctx context.Context, id string, album bool)
 	var state LibraryState
 	for _, name := range libraryToggles {
 		for _, toggle := range findRenderers(header, name) {
-			var target [2]string
-			var defaultStatus string
-			for index, name := range []string{"defaultServiceEndpoint", "toggledServiceEndpoint"} {
-				like, _ := nestedObject(toggle.get(name), "likeEndpoint")
-				endpoint, _ := nestedObject(like, "target")
-				target[index], _ = endpoint.get("playlistId").(string)
-				target[index] = strings.TrimPrefix(target[index], browsePlaylistPrefix)
-				if index == 0 {
-					defaultStatus, _ = like.get("status").(string)
-				}
-			}
-			if target[0] == "" && target[1] == "" {
+			target, defaultStatus := toggleTarget(toggle, "defaultServiceEndpoint")
+			toggled, _ := toggleTarget(toggle, "toggledServiceEndpoint")
+			if target == "" && toggled == "" {
 				continue
 			}
-			if target[0] != "" && target[1] != "" && target[0] != target[1] {
+			if target != "" && toggled != "" && target != toggled {
 				return title, LibraryState{}, nil
 			}
 			if _, explicit := toggle.get("isToggled").(bool); !explicit && defaultStatus != "LIKE" && defaultStatus != "INDIFFERENT" {
@@ -335,7 +326,7 @@ func collectionTrackRows(rows []any) []MusicItem {
 		for _, member := range row.members {
 			switch member.key {
 			case "musicResponsiveListItemRenderer", "playlistVideoRenderer", "playlistPanelVideoRenderer":
-				if item, _, ok := parseMusicRenderer(member.key, member.value); ok && item.VideoID != "" && item.Kind != KindEpisode {
+				if item, ok := parseMusicRenderer(member.key, member.value); ok && item.VideoID != "" && item.Kind != KindEpisode {
 					items = append(items, item)
 				}
 			}

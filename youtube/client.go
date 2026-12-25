@@ -161,31 +161,25 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	if private && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	var clientName, clientID, clientVersion string
+	requestContext := c.context()
+	device := &requestContext.Client
+	clientID, userAgent := "", browserUserAgent
 	switch client {
 	case musicClient:
-		clientName, clientID, clientVersion = defaultMusicContext, defaultMusicClientID, defaultMusicVersion
+		device.ClientName, clientID, device.ClientVersion = defaultMusicContext, defaultMusicClientID, defaultMusicVersion
 	case webClient:
-		clientName, clientID, clientVersion = "WEB", "1", defaultWebVersion
+		device.ClientName, clientID, device.ClientVersion = "WEB", "1", defaultWebVersion
 	case androidMusicClient:
-		clientName, clientID, clientVersion = "ANDROID_MUSIC", "21", androidMusicVersion
+		device.ClientName, clientID, device.ClientVersion = "ANDROID_MUSIC", "21", androidMusicVersion
+		userAgent = androidMusicUserAgent
 	case visionOSClient:
-		clientName, clientID, clientVersion = "VISIONOS", "101", visionOSVersion
+		device.ClientName, clientID, device.ClientVersion = "VISIONOS", "101", visionOSVersion
+		device.DeviceMake, device.DeviceModel, device.OSName, device.OSVersion = "Apple", "RealityDevice17,1", "visionOS", "26.5.23O471"
+		userAgent, device.UserAgent = visionOSUserAgent, visionOSUserAgent
 	case tvClient:
-		clientName, clientID, clientVersion = "TVHTML5", "7", tvVersion
-	}
-	requestContext := c.context()
-	requestContext.Client.ClientName = clientName
-	requestContext.Client.ClientVersion = clientVersion
-	if client == visionOSClient {
-		device := &requestContext.Client
-		device.DeviceMake, device.DeviceModel, device.UserAgent = "Apple", "RealityDevice17,1", visionOSUserAgent
-		device.OSName, device.OSVersion = "visionOS", "26.5.23O471"
-	}
-	if client == tvClient {
-		device := &requestContext.Client
-		device.DeviceMake, device.DeviceModel, device.UserAgent = "Samsung", "UKS9800", tvUserAgent
-		device.OSName, device.OSVersion = "Tizen", "2.4.0"
+		device.ClientName, clientID, device.ClientVersion = "TVHTML5", "7", tvVersion
+		device.DeviceMake, device.DeviceModel, device.OSName, device.OSVersion = "Samsung", "UKS9800", "Tizen", "2.4.0"
+		userAgent, device.UserAgent = tvUserAgent, tvUserAgent
 	}
 	if c.cookieAuth != nil {
 		requestContext.User = &clientUserContext{OnBehalfOfUser: c.cookieAuth.onBehalfOfUser}
@@ -212,16 +206,7 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", browserUserAgent)
-	if client == androidMusicClient {
-		req.Header.Set("User-Agent", androidMusicUserAgent)
-	}
-	if client == visionOSClient {
-		req.Header.Set("User-Agent", visionOSUserAgent)
-	}
-	if client == tvClient {
-		req.Header.Set("User-Agent", tvUserAgent)
-	}
+	req.Header.Set("User-Agent", userAgent)
 	origin := parsedURL.Scheme + "://" + parsedURL.Host
 	req.Header.Set("Origin", origin)
 	req.Header.Set("Referer", origin+"/")
@@ -229,7 +214,7 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 		req.Header.Set("X-Origin", origin)
 	}
 	req.Header.Set("X-YouTube-Client-Name", clientID)
-	req.Header.Set("X-YouTube-Client-Version", clientVersion)
+	req.Header.Set("X-YouTube-Client-Version", device.ClientVersion)
 	c.setIdentity(req, requestContext.Client.VisitorData)
 	if private && ctx.Err() != nil {
 		return nil, ctx.Err()

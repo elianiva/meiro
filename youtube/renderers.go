@@ -62,15 +62,15 @@ func browseParts(root any, search bool) ([]MusicItem, []MusicSection, MusicItem)
 						continue
 					}
 				}
-				if item, renderer, ok := parseMusicRenderer(member.key, member.value); ok {
+				if item, ok := parseMusicRenderer(member.key, member.value); ok {
 					if search && member.key == "musicCardShelfRenderer" {
 						if top.Title == "" {
 							top = item
 						}
 					} else {
-						appendMusicItem(&items, seen, item, renderer)
+						appendMusicItem(&items, seen, item)
 						if section != nil {
-							appendMusicItem(&section.items, section.seen, item, renderer)
+							appendMusicItem(&section.items, section.seen, item)
 						}
 					}
 				}
@@ -89,18 +89,17 @@ type sectionItems struct {
 
 const audioTrackVideoType = "MUSIC_VIDEO_TYPE_ATV"
 
-func parseMusicRenderer(key string, value any) (MusicItem, *jsonObject, bool) {
+func parseMusicRenderer(key string, value any) (MusicItem, bool) {
 	renderer, ok := value.(*jsonObject)
 	if !ok {
-		return MusicItem{}, nil, false
+		return MusicItem{}, false
 	}
 	if key == "musicCardShelfRenderer" {
-		item, ok := parseMusicCardShelf(renderer)
-		return item, renderer, ok
+		return parseMusicCardShelf(renderer)
 	}
 	kind, ok := rendererKind(key)
 	if !ok {
-		return MusicItem{}, nil, false
+		return MusicItem{}, false
 	}
 	item := parseMusicItem(kind, renderer)
 	if key == "playlistPanelVideoRenderer" {
@@ -108,7 +107,7 @@ func parseMusicRenderer(key string, value any) (MusicItem, *jsonObject, bool) {
 			item.Kind = KindTrack
 		}
 	}
-	return item, renderer, true
+	return item, true
 }
 
 func isSectionRenderer(key string) bool {
@@ -120,10 +119,10 @@ func isSectionRenderer(key string) bool {
 	}
 }
 
-func appendMusicItem(items *[]MusicItem, seen map[itemIdentity]struct{}, item MusicItem, renderer *jsonObject) {
+func appendMusicItem(items *[]MusicItem, seen map[itemIdentity]struct{}, item MusicItem) {
 	identity := itemIdentity{
 		videoID: item.VideoID, browseID: item.BrowseID, playlistID: item.PlaylistID, title: item.Title,
-		setVideoID: nestedString(renderer.get("playlistItemData"), "playlistSetVideoId"),
+		setVideoID: item.PlaylistSetID,
 	}
 	if identity == (itemIdentity{}) {
 		return
