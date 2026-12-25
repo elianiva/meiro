@@ -291,9 +291,6 @@ func (a *app) sheet(bar ui.Reader[ui.TitleBar]) {
 			case pageOnly:
 				a.nowPlaying.playerShown = false
 				a.sheetContents()
-			default:
-				a.nowPlaying.playerShown = false
-				a.sheetContents()
 			}
 		})
 		sheetCorners(tint)

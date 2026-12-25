@@ -132,7 +132,6 @@ func (a *app) reportProblem() {
 		if err != nil {
 			log.Printf("report: %v", err)
 			a.reportError = "Could not open the browser: " + err.Error()
-			a.touch(a.t.tools)
 		}
 	})
 }
@@ -152,9 +151,6 @@ func (a *app) logsCard() {
 
 func (a *app) openLogs() {
 	dir := a.logsDir
-	if dir == "" {
-		return
-	}
 	spawn(a, func() error { return a.openPath(dir) }, func(err error) {
 		if err != nil {
 			a.say("Could not open the logs folder: " + err.Error())
