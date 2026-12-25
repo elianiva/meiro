@@ -76,20 +76,6 @@ func (c *Client) GetAccountDetails(ctx context.Context) (*AccountDetails, error)
 	return details, nil
 }
 
-func (c *Client) GetAccounts(ctx context.Context) (*AccountList, error) {
-	if c.cookieAuth == nil {
-		return nil, errors.New("youtube: GetAccounts requires cookie authentication")
-	}
-	raw, err := c.executeAs(ctx, webClient, false, "account/accounts_list", map[string]any{
-		"requestType":      "ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER",
-		"callCircumstance": "SWITCHING_USERS_FULL",
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &AccountList{Items: extractAccountChannels(decodeResponse(raw), c.cookieAuth.accountIndex)}, nil
-}
-
 func (c *Client) GetSignInAccounts(ctx context.Context) (*AccountList, error) {
 	if c.cookieAuth == nil {
 		return nil, errors.New("youtube: GetSignInAccounts requires cookie authentication")
