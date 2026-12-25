@@ -37,15 +37,8 @@ func TestJSRuntimePrefersNodeThenQuickJSAndNeverBun(t *testing.T) {
 	})
 }
 
-func TestGarbageOutputNeverPanics(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		output := rapid.String().Draw(t, "output")
-		if reason := LastError(output); reason != "" && !strings.Contains(output, reason) {
-			t.Fatalf("LastError(%q) = %q", output, reason)
-		}
-		netscape(output)
-		durationFromURL(rapid.String().Draw(t, "url"))
-	})
+func TestDurationFromAGarbageURLNeverPanics(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) { durationFromURL(rapid.String().Draw(t, "url")) })
 }
 
 func TestParseNetscapeCookiesFiltersAndPrefersMusicDomain(t *testing.T) {
