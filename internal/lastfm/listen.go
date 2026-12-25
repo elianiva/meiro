@@ -58,16 +58,14 @@ func (l *Listen) Observe(at time.Time, position, total time.Duration) Event {
 	}
 	if !l.begun {
 		l.begun, l.started = true, at
-		l.setLast(at, position)
-	} else {
-		if l.haveLast {
-			wait, moved := at.Sub(l.lastAt), position-l.lastPos
-			if wait > 0 && wait <= maxGap && moved >= 0 && moved <= wait+slack {
-				l.listened += moved
-			}
-		}
-		l.setLast(at, position)
 	}
+	if l.haveLast {
+		wait, moved := at.Sub(l.lastAt), position-l.lastPos
+		if wait > 0 && wait <= maxGap && moved >= 0 && moved <= wait+slack {
+			l.listened += moved
+		}
+	}
+	l.setLast(at, position)
 	if !l.Track.Valid() {
 		return Nothing
 	}

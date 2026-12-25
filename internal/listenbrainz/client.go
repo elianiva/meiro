@@ -59,7 +59,6 @@ type Client struct {
 	// Root is the API root that Root returns; empty means DefaultRoot.
 	Root    string
 	Version string
-	HTTP    *http.Client
 }
 
 // Error is an answer other than 200 from the server.
@@ -114,17 +113,11 @@ func (c *Client) PlayingNow(ctx context.Context, token string, t lastfm.Track) e
 	return c.submit(ctx, token, "playing_now", []listen{{TrackMetadata: c.metadata(t)}})
 }
 
-// MaxBatch is how many listens Submit takes at a time. The server takes
-// 1000; the outbox hands out fewer.
-const MaxBatch = 1000
-
 // Submit sends finished plays: one as a single listen, more as an import.
+// The server takes 1000 at a time; the outbox hands out at most 50.
 func (c *Client) Submit(ctx context.Context, token string, plays []lastfm.Scrobble) error {
 	if len(plays) == 0 {
 		return nil
-	}
-	if len(plays) > MaxBatch {
-		return fmt.Errorf("listenbrainz takes %d listens at a time, not %d", MaxBatch, len(plays))
 	}
 	kind := "import"
 	if len(plays) == 1 {
@@ -200,10 +193,7 @@ func (c *Client) call(ctx context.Context, method, endpoint, token string, body 
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	client := c.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
+	client := &http.Client{Timeout: 30 * time.Second}
 	response, err := client.Do(request)
 	if err != nil {
 		return err
