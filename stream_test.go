@@ -109,7 +109,7 @@ func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 		if banned {
 			bans.ban("vid")
 		}
-		var traces resolveTraces
+		traces := newResolveTraces()
 		resolve := resolveAudio(client, js, &auth, &traces, &bans)
 		got, _, err := resolve(context.Background(), "vid")
 		trace, _ := traces.get("vid")
@@ -190,7 +190,7 @@ func TestAnonymousTracksYouTubeGatesAreRetriedAsTheAccount(t *testing.T) {
 			}
 			auth.setAccount(signedInCookie, youtube.NewClient(youtube.Options{HTTPClient: httpClient, CookieAuth: cookieAuth}))
 		}
-		var traces resolveTraces
+		traces := newResolveTraces()
 		var bans visionOSBans
 		bans.ban("vid")
 		resolve := resolveAudio(youtube.NewClient(youtube.Options{HTTPClient: httpClient}), js, &auth, &traces, &bans)

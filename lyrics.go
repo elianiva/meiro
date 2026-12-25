@@ -214,7 +214,7 @@ func (a *app) lyricsView(follow *lyricFollow) {
 			a.message(m3.IconLyrics, k.err, "", "", nil)
 		default:
 			if k.timed {
-				a.lyricsModes(k.synced)
+				a.lyricsModes()
 			}
 			if k.synced {
 				a.syncedLyrics(follow)
@@ -232,23 +232,18 @@ func (a *app) lyricsView(follow *lyricFollow) {
 	})
 }
 
-func (a *app) lyricsModes(synced bool) {
+func (a *app) lyricsModes() {
 	sc := m3.Live()
 	l := &a.nowPlaying.lyrics
 	ui.Row().Style(s.Padding(0, 16, 0), s.Gap(18), s.Align(s.Center)).Children(func() {
 		ui.Icon(m3.IconSchedule).Style(s.FontSize(18), s.TextColor(sc.OnSurfaceVariant))
-		on := ui.NewSignal(synced)
-		ui.Watch(on.Get, func(v, _ bool) {
-			if v == !a.settings.StaticLyrics {
-				return
-			}
+		on := settingSignal(a, func() bool { return !a.settings.StaticLyrics }, func(v bool) {
 			a.settings.StaticLyrics = !v
-			if !a.settings.StaticLyrics {
+			if v {
 				a.nowPlaying.lyricsFollow.refollow()
 				a.nowPlaying.miniLyricsFollow.refollow()
 			}
 			a.saveSettings()
-			a.sync()
 		})
 		m3.CompactSwitch(on, "Synced lyrics").Tooltip("Synced lyrics")
 		ui.Box().Style(s.Grow(1))

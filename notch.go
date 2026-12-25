@@ -75,14 +75,10 @@ func (n *notchState) resetLyrics() {
 }
 
 func (a *app) notchSetting() {
-	on := ui.NewSignal(a.settings.ShowNotch)
-	ui.Watch(on.Get, func(v, _ bool) {
-		if v != a.settings.ShowNotch {
-			a.settings.ShowNotch = v
-			a.syncDesktop()
-			a.saveSettings()
-			a.sync()
-		}
+	on := settingSignal(a, func() bool { return a.settings.ShowNotch }, func(v bool) {
+		a.settings.ShowNotch = v
+		a.syncDesktop()
+		a.saveSettings()
 	})
 	ui.Row().Key("notch-setting").Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
 		region(a, "the notch setting's description", func() string {

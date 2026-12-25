@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/elianiva/meiro/internal/lru"
 	"github.com/elianiva/meiro/internal/ytdlp"
 	"github.com/elianiva/meiro/m3"
 	"github.com/elianiva/meiro/player"
@@ -35,33 +36,23 @@ const traceLimit = 16
 
 type resolveTraces struct {
 	mu    sync.Mutex
-	items []resolveTrace
+	cache *lru.Cache[string, resolveTrace]
+}
+
+func newResolveTraces() resolveTraces {
+	return resolveTraces{cache: lru.New[string, resolveTrace](traceLimit)}
 }
 
 func (t *resolveTraces) put(trace resolveTrace) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for i, old := range t.items {
-		if old.VideoID == trace.VideoID {
-			t.items = append(t.items[:i], t.items[i+1:]...)
-			break
-		}
-	}
-	t.items = append(t.items, trace)
-	if len(t.items) > traceLimit {
-		t.items = t.items[1:]
-	}
+	t.cache.Put(trace.VideoID, trace)
 }
 
 func (t *resolveTraces) get(videoID string) (resolveTrace, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, trace := range t.items {
-		if trace.VideoID == videoID {
-			return trace, true
-		}
-	}
-	return resolveTrace{}, false
+	return t.cache.Get(videoID)
 }
 
 type playingAudio struct {

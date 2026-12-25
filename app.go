@@ -246,6 +246,7 @@ func newApp() *app {
 	a.playerJS = playerjs.New(playerjs.Origin)
 	a.playback = newPlayback(audio.NewURLs(resolveAudio(youtube.NewClient(youtube.Options{}), a.playerJS, &a.audioAuth, &a.traces, &a.visionOSBans)), a.settings.Volume)
 	a.aiFilter = newAIFilter()
+	a.traces = newResolveTraces()
 	a.cacheSongsText = strconv.Itoa(a.settings.CacheSongs)
 	a.run = func(work func()) {
 		go func() {
