@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,14 +15,17 @@ import (
 )
 
 func TestAIDisclosureTrustsOnlyThePrimaryBadge(t *testing.T) {
+	// Each text says whether it marks a track as AI.
+	labels := map[string]bool{"AI": true, " ai ": true, "AI generated": false, "": false}
+	accessLabels := map[string]bool{"AI: made with AI": true, "ai: made with AI": true, "Album: AI": false, "AI made": false, "Other": false, "": false}
 	rapid.Check(t, func(t *rapid.T) {
 		marked := false
 		badges := []string{`{"metadataBadgeRenderer":{"label":"AI"}}`}
 		for range rapid.IntRange(0, 3).Draw(t, "badges") {
 			icon := rapid.SampledFrom([]string{"INFO", "OTHER", ""}).Draw(t, "icon")
-			label := rapid.SampledFrom([]string{"AI", " ai ", "AI generated", ""}).Draw(t, "label")
-			access := rapid.SampledFrom([]string{"AI: made with AI", "ai: made with AI", "Other", ""}).Draw(t, "access")
-			hit := icon == "INFO" && (strings.EqualFold(strings.TrimSpace(label), "AI") || strings.HasPrefix(strings.ToUpper(access), "AI:"))
+			label := rapid.SampledFrom(slices.Sorted(maps.Keys(labels))).Draw(t, "label")
+			access := rapid.SampledFrom(slices.Sorted(maps.Keys(accessLabels))).Draw(t, "access")
+			hit := icon == "INFO" && (labels[label] || accessLabels[access])
 			marked = marked || hit
 			badges = append(badges, fmt.Sprintf(`{"metadataBadgeRenderer":{"icon":{"iconType":%q},"label":%q,"accessibilityData":{"label":%q}}}`, icon, label, access))
 		}
