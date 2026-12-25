@@ -83,7 +83,7 @@ func TestPlayCanceledThenPauseResumeAndHTTPToEnd(t *testing.T) {
 	p, wav := newTestPlayerWithDuration(t, 3)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := p.PlayContext(ctx, wav); !errors.Is(err, context.Canceled) {
+	if err := p.PlayAtContext(ctx, wav, 0, false); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Play with a canceled context = %v", err)
 	}
 	if err := p.Play(wav); err != nil || !p.Active() {
@@ -97,7 +97,7 @@ func TestPlayCanceledThenPauseResumeAndHTTPToEnd(t *testing.T) {
 	if p.Position() != held || p.Ended() || !p.Paused() || p.Playing() {
 		t.Fatalf("a paused stream moved: %v -> %v", held, p.Position())
 	}
-	p.Toggle()
+	p.Resume()
 	waitFor(t, "the resumed track to end", p.Ended)
 	if pos := p.Position(); pos < 2700*time.Millisecond || pos > 3300*time.Millisecond || p.Playing() || p.Failure() != "" {
 		t.Fatalf("ended: position %v, playing %v, failure %q", pos, p.Playing(), p.Failure())

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,10 +68,6 @@ func WithFFmpeg(path string) Option {
 	return func(p *Player) { p.ffmpegPath = path }
 }
 
-func withAudio(audio *sharedAudio) Option {
-	return func(p *Player) { p.audio = audio }
-}
-
 func New(options ...Option) *Player {
 	p := &Player{volume: 1, speed: 1, audio: processAudio}
 	for _, option := range options {
@@ -82,17 +78,7 @@ func New(options ...Option) *Player {
 }
 
 func (p *Player) Play(url string) error {
-	return p.PlayContext(context.Background(), url)
-}
-
-func (p *Player) PlayContext(ctx context.Context, url string) error {
-	p.ctl.Lock()
-	defer p.ctl.Unlock()
-	return p.start(ctx, url, 0, false)
-}
-
-func (p *Player) PlayAt(url string, at time.Duration, paused bool) error {
-	return p.PlayAtContext(context.Background(), url, at, paused)
+	return p.PlayAtContext(context.Background(), url, 0, false)
 }
 
 func (p *Player) PlayAtContext(ctx context.Context, url string, at time.Duration, paused bool) error {
@@ -192,22 +178,6 @@ func (p *Player) Pause() {
 	}
 }
 
-func (p *Player) Toggle() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	s := p.session
-	if s == nil {
-		return
-	}
-	if s.paused {
-		s.paused = false
-		s.out.Play()
-		return
-	}
-	s.paused = true
-	s.out.Pause()
-}
-
 func (p *Player) Seek(at time.Duration) {
 	p.SeekContext(context.Background(), at)
 }
@@ -245,17 +215,9 @@ func (p *Player) SetVolume(volume float64) {
 }
 
 func (p *Player) SetEQ(gains []float64) {
-	if gains != nil && len(gains) != EQBandCount {
-		return
-	}
-	for _, g := range gains {
-		if math.IsNaN(g) || math.IsInf(g, 0) {
-			return
-		}
-	}
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
-	if equalGains(p.eqBands, gains) {
+	if slices.Equal(p.eqBands, gains) {
 		return
 	}
 	p.eqBands = append([]float64(nil), gains...)
@@ -269,10 +231,7 @@ func (p *Player) SetEQ(gains []float64) {
 	p.mu.Unlock()
 }
 
-const MaxCrossfade = 12 * time.Second
-
 func (p *Player) SetCrossfade(d time.Duration) {
-	d = min(max(d, 0), MaxCrossfade)
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
 	p.crossfade = d
@@ -292,27 +251,7 @@ func (p *Player) Crossfade() time.Duration {
 	return p.crossfade
 }
 
-func equalGains(a, b []float64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-const (
-	MinSpeed = 0.5
-	MaxSpeed = 4.0
-)
-
 func (p *Player) SetSpeed(ctx context.Context, speed float64) error {
-	if math.IsNaN(speed) || speed < MinSpeed || speed > MaxSpeed {
-		return nil
-	}
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -362,7 +301,7 @@ func (p *Player) Playing() bool {
 	if s == nil || s.paused || p.endedLocked(s) {
 		return false
 	}
-	return s.out == nil || s.out.Err() == nil
+	return s.out.Err() == nil
 }
 
 func (p *Player) Buffering() bool {
@@ -410,20 +349,33 @@ func (s *session) played() time.Duration {
 	return s.offset + time.Duration(float64(played)*s.speed*float64(time.Second)/bytesPerSecond)
 }
 
-func (p *Player) Failure() string {
+// exited is the session whose process has exited without a stop, if any, or
+// the error of the audio device.
+func (p *Player) exited() (*session, error) {
 	p.mu.Lock()
 	s := p.session
 	stopped := s != nil && s.stopped
 	p.mu.Unlock()
 	if s == nil || stopped {
-		return ""
+		return nil, nil
 	}
 	if err := p.audioFailure(s); err != nil {
-		return "audio device: " + err.Error()
+		return nil, err
 	}
 	select {
 	case <-s.done:
 	default:
+		return nil, nil
+	}
+	return s, nil
+}
+
+func (p *Player) Failure() string {
+	s, err := p.exited()
+	if err != nil {
+		return "audio device: " + err.Error()
+	}
+	if s == nil {
 		return ""
 	}
 	message := strings.TrimSpace(s.stderr.String())
@@ -440,30 +392,12 @@ func (p *Player) Failure() string {
 }
 
 func (p *Player) StreamFailed() bool {
-	p.mu.Lock()
-	s := p.session
-	stopped := s != nil && s.stopped
-	p.mu.Unlock()
-	if s == nil || stopped {
-		return false
-	}
-	if err := p.audioFailure(s); err != nil {
-		return false
-	}
-	select {
-	case <-s.done:
-	default:
-		return false
-	}
-	return strings.TrimSpace(s.stderr.String()) != ""
-}
-
-func endOfStream(read int64, eof, devicePlaying, paused bool) bool {
-	return read > 0 && eof && !devicePlaying && !paused
+	s, _ := p.exited()
+	return s != nil && strings.TrimSpace(s.stderr.String()) != ""
 }
 
 func (p *Player) endedLocked(s *session) bool {
-	return endOfStream(s.source.read.Load(), s.source.eof.Load(), s.out.IsPlaying(), s.paused)
+	return s.source.read.Load() > 0 && s.source.eof.Load() && !s.out.IsPlaying() && !s.paused
 }
 
 func (p *Player) start(ctx context.Context, url string, at time.Duration, paused bool) error {
@@ -660,19 +594,13 @@ func (p *Player) stop() {
 	if s == nil {
 		return
 	}
-	close(s.quit)
-	if s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
-	}
-	_ = s.pipe.Close()
+	s.discard()
 	s.out.PauseAndStopReading()
 }
 
 func (s *session) discard() {
 	close(s.quit)
-	if s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
-	}
+	_ = s.cmd.Process.Kill()
 	_ = s.pipe.Close()
 }
 
@@ -703,9 +631,6 @@ func (p *Player) resolveFFmpeg(ctx context.Context) (string, error) {
 	}
 	ranged, err := supportsRanges(ctx, path)
 	if err != nil {
-		return "", err
-	}
-	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	p.ffmpegPath = path
@@ -783,13 +708,13 @@ func (a *sharedAudio) context() (device, error) {
 }
 
 func (p *Player) audioFailure(s *session) error {
-	if s == nil || s.out == nil {
+	if s.out == nil {
 		return nil
 	}
 	if err := s.out.Err(); err != nil {
 		return err
 	}
-	if dev, err := p.audio.context(); err == nil && dev != nil {
+	if dev, err := p.audio.context(); err == nil {
 		return dev.Err()
 	}
 	return nil
