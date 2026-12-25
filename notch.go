@@ -546,8 +546,8 @@ func (a *app) notchTransport() {
 }
 
 // notchProgress is the position slider and the times under it. The
-// position follows the playback (as it did in 0.11.1, the position of the
-// player, not the scrub value); dragging it seeks on release.
+// position follows the playback (the position of the player, not the scrub
+// value); dragging it seeks on release.
 func (a *app) notchProgress() {
 	n := &a.notch
 	white := s.RGB(255, 255, 255)
