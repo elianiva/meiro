@@ -34,27 +34,6 @@ type songOptions struct {
 	place func() (position, row int)
 }
 
-type rowCalls struct {
-	key        string
-	menu       string
-	menuLabel  string
-	queue      string
-	queueLabel string
-}
-
-func newRowCalls(item youtube.MusicItem, key, list string) rowCalls {
-	calls := rowCalls{
-		key:       key,
-		menu:      key + "-menu",
-		menuLabel: "More options for " + item.Title,
-	}
-	if list == queueList {
-		calls.queue = key + "-remove"
-		calls.queueLabel = "Remove " + item.Title + " from queue"
-	}
-	return calls
-}
-
 func songKey(item youtube.MusicItem, o songOptions) string {
 	return itemKey("song", item) + "\x00" + strconv.Itoa(o.number) + "\x00" + o.list + "#" + strconv.Itoa(o.position)
 }
@@ -74,11 +53,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 	sc := m3.Live()
 	isSong := item.IsTrack()
 	rowKey := o.rowKey
-	if o.list == queueList && rowKey == "" {
-		rowKey = queueRowKey(&a.queue, o.row)
-	}
-	calls := newRowCalls(item, songKey(item, o), o.list)
-	key := calls.key
+	key := songKey(item, o)
 	// What changes while the row stays: it is bound, not remade.
 	now := func() songOptions {
 		cur := o
@@ -306,7 +281,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 			duration := func() {
 				m3.Text(m3.BodyMedium, item.Duration).Style(s.SingleLine(true), s.TextColor(subColour), s.Shrink(0), s.FontFeatures("tnum"),
 					s.Opacity(func() float32 {
-						if rightAlignedLength && menuShown() {
+						if menuShown() {
 							return 0
 						}
 						return 1
@@ -325,13 +300,13 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 					if o.list != queueList {
 						ui.Row().Style(s.Width(40), s.NoShrink(true)).Children(func() {
 							ui.Show(hov, func() {
-								a.playNextRowButton(calls, item).OnClick(a.on(func() { a.enqueue(item, true) }))
+								a.playNextRowButton(key, item).OnClick(a.on(func() { a.enqueue(item, true) }))
 							})
 						})
 					}
 					ui.Row().Style(s.Width(40), s.NoShrink(true)).Children(func() {
 						ui.Show(hov, func() {
-							a.queueRowButton(calls, o.list == queueList, item).OnClick(a.on(func() { a.queueRowAction(item, now()) }))
+							a.queueRowButton(key, o.list == queueList, item).OnClick(a.on(func() { a.queueRowAction(item, now()) }))
 						})
 					})
 				})
@@ -342,13 +317,8 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 					rowActions()
 					ui.Row().Style(s.NoShrink(true), s.MinWidth(40), s.Justify(s.End), s.Align(s.Center)).Children(duration)
 				})
-			case item.Duration != "" || buttons:
-				ui.Row().Style(s.NoShrink(true), s.Gap(rowActionGap), s.Align(s.Center)).Children(func() {
-					rowActions()
-					if item.Duration != "" {
-						duration()
-					}
-				})
+			case buttons:
+				ui.Row().Style(s.NoShrink(true), s.Gap(rowActionGap), s.Align(s.Center)).Children(rowActions)
 			case !isSong:
 				ui.Icon(m3.IconChevronRight).Style(s.FontSize(24), s.TextColor(sc.OnSurfaceVariant))
 			}
@@ -371,7 +341,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		})
 
 		menuButton = m3.IconButton(m3.IconButtonSpec{
-			Icon: m3.IconMore, Label: calls.menuLabel, Key: calls.menu,
+			Icon: m3.IconMore, Label: "More options for " + item.Title, Key: key + "-menu",
 			Size:    m3.Small40,
 			OnClick: a.on(func() { a.menu.show(key, false, 0, 0) }),
 		})
@@ -495,24 +465,20 @@ func (a *app) queueRowAction(item youtube.MusicItem, o songOptions) {
 	a.enqueue(item, false)
 }
 
-func (a *app) playNextRowButton(calls rowCalls, item youtube.MusicItem) ui.Element {
+func (a *app) playNextRowButton(key string, item youtube.MusicItem) ui.Element {
 	return m3.IconButton(m3.IconButtonSpec{
-		Icon: m3.IconNext, Label: "Play " + item.Title + " next", Key: calls.key + "-play-next",
+		Icon: m3.IconNext, Label: "Play " + item.Title + " next", Key: key + "-play-next",
 		Size: m3.Small40,
 	})
 }
 
-func (a *app) queueRowButton(calls rowCalls, remove bool, item youtube.MusicItem) ui.Element {
+func (a *app) queueRowButton(key string, remove bool, item youtube.MusicItem) ui.Element {
 	if remove {
 		return m3.IconButton(m3.IconButtonSpec{
-			Icon: m3.IconClose, Label: calls.queueLabel, Key: calls.queue, Size: m3.Small40,
+			Icon: m3.IconClose, Label: "Remove " + item.Title + " from queue", Key: key + "-remove", Size: m3.Small40,
 		})
 	}
-	label, queueKey := calls.queueLabel, calls.queue
-	if queueKey == "" {
-		label, queueKey = "Add "+item.Title+" to queue", calls.key+"-queue"
-	}
 	return m3.IconButton(m3.IconButtonSpec{
-		Icon: m3.IconQueue, Label: label, Key: queueKey, Size: m3.Small40,
+		Icon: m3.IconQueue, Label: "Add " + item.Title + " to queue", Key: key + "-queue", Size: m3.Small40,
 	})
 }
