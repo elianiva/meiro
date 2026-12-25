@@ -185,7 +185,6 @@ type PlaylistBatchResult struct {
 	Duplicates *int
 }
 
-// playlistBatchPayload is the request shape to verify in a live mixed batch.
 func playlistBatchPayload(id string, videos []string) map[string]any {
 	actions := make([]map[string]string, 0, len(videos))
 	for _, video := range videos {
@@ -213,9 +212,6 @@ func collectionWriteRefused(raw json.RawMessage) bool {
 }
 
 func playlistBatchResult(raw json.RawMessage, videos []string) (PlaylistBatchResult, error) {
-	if collectionWriteRefused(raw) {
-		return PlaylistBatchResult{}, ErrCollectionWriteRefused
-	}
 	var reply struct {
 		Status  string `json:"status"`
 		Results []struct {

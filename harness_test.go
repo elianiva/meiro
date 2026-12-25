@@ -375,7 +375,6 @@ func newTestApp(t testing.TB) *app {
 
 func newFakeClient(auth *youtube.CookieAuth) *youtube.Client {
 	return youtube.NewClient(youtube.Options{
-		APIKey:     "test",
 		HTTPClient: &http.Client{Transport: fakeMusic{}},
 		CookieAuth: auth,
 	})

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -332,7 +333,7 @@ func (c *Client) reportPlayback(ctx context.Context, videoID string, position, d
 }
 
 func (s *PlaybackSession) ReportWatchtime(ctx context.Context, from, to, duration time.Duration, state string, final bool) error {
-	if s == nil || s.client == nil || s.watchtimeURL == nil {
+	if s == nil {
 		return nil
 	}
 	params := url.Values{
@@ -366,16 +367,11 @@ func trackingURL(root any, key string) (*url.URL, error) {
 }
 
 func (c *Client) pingTracking(ctx context.Context, target *url.URL, params url.Values, operation string) error {
-	if !c.allowInsecureCookieAuth && !isYouTubeURL(target) {
+	if !isYouTubeURL(target) {
 		return errors.New("youtube: refusing to send cookie authentication to a non-YouTube or non-HTTPS URL")
 	}
 	query := target.Query()
-	for key, values := range params {
-		query.Del(key)
-		for _, value := range values {
-			query.Add(key, value)
-		}
-	}
+	maps.Copy(query, params)
 	requestURL := *target
 	requestURL.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL.String(), nil)

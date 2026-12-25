@@ -266,7 +266,7 @@ func TestArtistsAreLookedUpAndRemembered(t *testing.T) {
 			asked.Add(1)
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(panel)), Request: r}, nil
 		}
-		client := youtube.NewClient(youtube.Options{APIKey: "k", HTTPClient: &http.Client{Transport: playbackRoundTrip(serve)}})
+		client := youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: playbackRoundTrip(serve)}})
 		a, f, _ := scrobbleApp(t)
 		a.account.public = client
 		bare := youtube.MusicItem{VideoID: id, Title: "Searched song", Subtitle: "Song"}

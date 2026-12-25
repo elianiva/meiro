@@ -11,27 +11,26 @@ import (
 )
 
 type AccountDetails struct {
-	Name      string `json:"name,omitempty"`
-	Email     string `json:"email,omitempty"`
-	ChannelID string `json:"channelId,omitempty"`
-	Thumbnail string `json:"thumbnail,omitempty"`
+	Name      string
+	Email     string
+	ChannelID string
+	Thumbnail string
 }
 
 type AccountChannel struct {
-	AccountIndex int    `json:"accountIndex"`
-	Name         string `json:"name,omitempty"`
-	Email        string `json:"email,omitempty"`
-	Byline       string `json:"byline,omitempty"`
-	Handle       string `json:"handle,omitempty"`
-	ChannelID    string `json:"channelId,omitempty"`
-	Thumbnail    string `json:"thumbnail,omitempty"`
-	Selected     bool   `json:"selected,omitempty"`
-	Disabled     bool   `json:"disabled,omitempty"`
-	HasChannel   bool   `json:"hasChannel,omitempty"`
+	AccountIndex int
+	Name         string
+	Email        string
+	Byline       string
+	Handle       string
+	ChannelID    string
+	Thumbnail    string
+	Selected     bool
+	Disabled     bool
 }
 
 type AccountList struct {
-	Items []AccountChannel `json:"items"`
+	Items []AccountChannel
 }
 
 func (c *Client) GetAccountDetails(ctx context.Context) (*AccountDetails, error) {
@@ -103,7 +102,7 @@ func (c *Client) GetSignInAccounts(ctx context.Context) (*AccountList, error) {
 	if err != nil {
 		return nil, errors.New("youtube: invalid account switcher URL")
 	}
-	if !c.allowInsecureCookieAuth && !isYouTubeURL(endpoint) {
+	if !isYouTubeURL(endpoint) {
 		return nil, errors.New("youtube: refusing to send cookie authentication to a non-YouTube or non-HTTPS URL")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
@@ -180,10 +179,6 @@ func extractAccountChannels(root any, defaultIndex int) []AccountChannel {
 					appendChannel(parseAccountChannel(child, defaultIndex), email)
 					continue
 				}
-				if hasAccountChannelFields(child) {
-					appendChannel(parseAccountChannel(child, defaultIndex), email)
-					continue
-				}
 				walk(child, email)
 			}
 		}
@@ -194,20 +189,13 @@ func extractAccountChannels(root any, defaultIndex int) []AccountChannel {
 
 func parseAccountChannel(renderer *jsonObject, defaultIndex int) AccountChannel {
 	channel := AccountChannel{
-		Name:       rendererText(renderer.get("accountName")),
-		Byline:     rendererText(renderer.get("accountByline")),
-		Handle:     rendererText(renderer.get("channelHandle")),
-		Thumbnail:  rendererThumbnail(renderer.get("accountPhoto")),
-		Selected:   rendererBool(renderer.get("isSelected")),
-		Disabled:   rendererBool(renderer.get("isDisabled")),
-		HasChannel: rendererBool(renderer.get("hasChannel")),
-		ChannelID:  navigationID(renderer.get("endpoint")),
-	}
-	if channel.Name == "" {
-		channel.Name = rendererText(renderer.get("account_name"))
-	}
-	if channel.Name == "" {
-		channel.Name = rendererText(renderer.get("name"))
+		Name:      rendererText(renderer.get("accountName")),
+		Byline:    rendererText(renderer.get("accountByline")),
+		Handle:    rendererText(renderer.get("channelHandle")),
+		Thumbnail: rendererThumbnail(renderer.get("accountPhoto")),
+		Selected:  rendererBool(renderer.get("isSelected")),
+		Disabled:  rendererBool(renderer.get("isDisabled")),
+		ChannelID: navigationID(renderer.get("endpoint")),
 	}
 	if channel.ChannelID == "" {
 		channel.ChannelID, _ = renderer.get("channelId").(string)
@@ -217,15 +205,6 @@ func parseAccountChannel(renderer *jsonObject, defaultIndex int) AccountChannel 
 	}
 	if channel.Handle == "" {
 		channel.Handle, _ = renderer.get("handle").(string)
-	}
-	if channel.Handle == "" {
-		channel.Handle, _ = renderer.get("channel_handle").(string)
-	}
-	if channel.Byline == "" {
-		channel.Byline = rendererText(renderer.get("account_byline"))
-	}
-	if channel.Thumbnail == "" {
-		channel.Thumbnail = rendererThumbnail(renderer.get("account_photo"))
 	}
 	channel.AccountIndex = accountChannelIndex(renderer.get("serviceEndpoint"), defaultIndex)
 	if channel.AccountIndex < 0 {
@@ -296,7 +275,7 @@ func accountChannelPageID(serviceEndpoint any) string {
 }
 
 func hasAccountChannelFields(value *jsonObject) bool {
-	for _, key := range []string{"channelId", "accountName", "account_name", "channelHandle", "channel_handle"} {
+	for _, key := range []string{"channelId", "accountName", "channelHandle"} {
 		if value.get(key) != nil {
 			return true
 		}

@@ -15,7 +15,6 @@ import (
 type CookieOptions struct {
 	AccountIndex   int
 	OnBehalfOfUser string
-	OnCookies      func(string)
 }
 
 type cookieState struct {
@@ -58,7 +57,6 @@ func NewCookieAuth(cookie string, options CookieOptions) (*CookieAuth, error) {
 			sapisid:   sapisid,
 			sapisid1p: sapisid1p,
 			sapisid3p: sapisid3p,
-			onCookies: options.OnCookies,
 		},
 		accountIndex:   options.AccountIndex,
 		onBehalfOfUser: options.OnBehalfOfUser,
@@ -66,18 +64,12 @@ func NewCookieAuth(cookie string, options CookieOptions) (*CookieAuth, error) {
 }
 
 func (auth *CookieAuth) Cookie() string {
-	if auth == nil || auth.state == nil {
-		return ""
-	}
 	auth.state.mu.RLock()
 	defer auth.state.mu.RUnlock()
 	return auth.state.cookie
 }
 
 func (auth *CookieAuth) SetOnCookies(fn func(string)) {
-	if auth == nil || auth.state == nil {
-		return
-	}
 	auth.state.mu.Lock()
 	auth.state.onCookies = fn
 	auth.state.mu.Unlock()
@@ -113,10 +105,7 @@ func isMusicCookieHost(host string) bool {
 	return host == "youtube.com" || host == "music.youtube.com"
 }
 
-func (auth *CookieAuth) absorb(resp *http.Response, now time.Time) bool {
-	if auth == nil || auth.state == nil || resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false
-	}
+func (auth *CookieAuth) absorb(resp *http.Response, now time.Time) {
 	reqHost := ""
 	if resp.Request != nil && resp.Request.URL != nil {
 		reqHost = strings.ToLower(resp.Request.URL.Hostname())
@@ -141,25 +130,22 @@ func (auth *CookieAuth) absorb(resp *http.Response, now time.Time) bool {
 		}
 		updates = append(updates, cookiePair{name: c.Name, value: c.Value})
 	}
-	return auth.mergePairs(updates)
+	auth.mergePairs(updates)
 }
 
-func (auth *CookieAuth) MergeHeader(header string) bool {
-	if auth == nil || auth.state == nil {
-		return false
-	}
+func (auth *CookieAuth) MergeHeader(header string) {
 	var updates []cookiePair
 	for _, pair := range parseCookiePairs(header) {
 		if validCookieUpdate(pair.name, pair.value) {
 			updates = append(updates, pair)
 		}
 	}
-	return auth.mergePairs(updates)
+	auth.mergePairs(updates)
 }
 
-func (auth *CookieAuth) mergePairs(updates []cookiePair) bool {
-	if auth == nil || auth.state == nil || len(updates) == 0 {
-		return false
+func (auth *CookieAuth) mergePairs(updates []cookiePair) {
+	if len(updates) == 0 {
+		return
 	}
 	st := auth.state
 	st.mu.Lock()
@@ -183,7 +169,7 @@ func (auth *CookieAuth) mergePairs(updates []cookiePair) bool {
 	}
 	if !changed {
 		st.mu.Unlock()
-		return false
+		return
 	}
 	parts := make([]string, len(pairs))
 	for i, pair := range pairs {
@@ -199,7 +185,6 @@ func (auth *CookieAuth) mergePairs(updates []cookiePair) bool {
 	if cb != nil {
 		cb(updated)
 	}
-	return true
 }
 
 func cookieValue(cookie, name string) string {
@@ -212,9 +197,6 @@ func cookieValue(cookie, name string) string {
 }
 
 func (auth *CookieAuth) authorization(at time.Time, origin string) string {
-	if auth == nil || auth.state == nil {
-		return ""
-	}
 	auth.state.mu.RLock()
 	sapisid, sapisid1p, sapisid3p := auth.state.sapisid, auth.state.sapisid1p, auth.state.sapisid3p
 	auth.state.mu.RUnlock()

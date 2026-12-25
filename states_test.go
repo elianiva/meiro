@@ -36,7 +36,7 @@ func (s *switchable) RoundTrip(request *http.Request) (*http.Response, error) {
 func stateApp(t *testing.T, s *switchable, signedIn bool) *app {
 	a := newTestApp(t)
 	make := func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: s}, CookieAuth: auth})
+		return youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: s}, CookieAuth: auth})
 	}
 	a.account.newClient, a.account.public = make, make(nil)
 	if signedIn {

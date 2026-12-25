@@ -120,16 +120,15 @@ func TestSetCookieRotationUpdatesRequestsAndFiresCallback(t *testing.T) {
 
 		var mu sync.Mutex
 		var callbacks []string
-		auth, err := NewCookieAuth("SAPISID=old; SIDCC=oldsidcc", CookieOptions{
-			OnCookies: func(updated string) {
-				mu.Lock()
-				callbacks = append(callbacks, updated)
-				mu.Unlock()
-			},
-		})
+		auth, err := NewCookieAuth("SAPISID=old; SIDCC=oldsidcc", CookieOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
+		auth.SetOnCookies(func(updated string) {
+			mu.Lock()
+			callbacks = append(callbacks, updated)
+			mu.Unlock()
+		})
 		var secondCookie, secondAuth string
 		call := 0
 		base := "https://" + reqHost

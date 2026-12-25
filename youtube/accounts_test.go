@@ -54,7 +54,7 @@ func TestAccountChannelsReadIdentityTokensAndDeduplicate(t *testing.T) {
 				continue
 			}
 			seen[identity] = true
-			want = append(want, AccountChannel{AccountIndex: expectedIndex, Name: name, ChannelID: pageID, Disabled: expectedIndex < 0, HasChannel: true})
+			want = append(want, AccountChannel{AccountIndex: expectedIndex, Name: name, ChannelID: pageID, Disabled: expectedIndex < 0})
 		}
 		page := fmt.Sprintf(`{"contents":[%s]}`, strings.Join(accounts, ","))
 		got := extractAccountChannels(decodeResponse([]byte(page)), defaultIndex)
