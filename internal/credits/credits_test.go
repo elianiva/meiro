@@ -15,12 +15,12 @@ func TestBadFileReadsEmptyAndEntriesRoundTrip(t *testing.T) {
 		if err := os.WriteFile(path, []byte("{"+rapid.String().Draw(rt, "bad")), 0o600); err != nil {
 			rt.Fatal(err)
 		}
-		if c := Open(path); c.Len() != 0 {
-			rt.Fatalf("bad file opened with Len %d", c.Len())
+		if c := Open(path); len(c.known) != 0 {
+			rt.Fatalf("bad file opened with Len %d", len(c.known))
 		}
 		got := func() *Cache { c := Open(path); c.Put(id, crd); c.Wait(); return Open(path) }()
-		if v, ok := got.Get(id); !ok || v != crd || got.Len() != 1 {
-			rt.Fatalf("Get(%q) = %+v, %v; Len = %d, want %+v", id, v, ok, got.Len(), crd)
+		if v, ok := got.Get(id); !ok || v != crd || len(got.known) != 1 {
+			rt.Fatalf("Get(%q) = %+v, %v; Len = %d, want %+v", id, v, ok, len(got.known), crd)
 		}
 	})
 }
@@ -39,8 +39,8 @@ func TestOldestEntriesGoFirstAndUpdatesRenew(t *testing.T) {
 		if renew == "0" {
 			dropped = "1"
 		}
-		if _, droppedOK := c.Get(dropped); droppedOK || !renewedOK || v.Artist != "renewed" || c.Len() != MaxEntries {
-			t.Fatalf("renew=%s: dropped stayed = %v, renewed = %+v, %v, Len = %d", renew, droppedOK, v, renewedOK, c.Len())
+		if _, droppedOK := c.Get(dropped); droppedOK || !renewedOK || v.Artist != "renewed" || len(c.known) != MaxEntries {
+			t.Fatalf("renew=%s: dropped stayed = %v, renewed = %+v, %v, Len = %d", renew, droppedOK, v, renewedOK, len(c.known))
 		}
 	})
 }

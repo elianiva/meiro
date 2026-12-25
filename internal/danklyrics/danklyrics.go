@@ -40,18 +40,13 @@ type attempt struct {
 // tested without the engine's cache and rate limiter.
 type Fetcher func(ctx context.Context, request dux.Request) (*dux.Result, error)
 
-// New returns a fetcher backed by the engine's disk cache and rate limiter.
-func New(cacheDir string) Fetcher {
-	client := dux.New(dux.Options{CacheDir: cacheDir, UserAgent: userAgent})
-	return client.Lookup
-}
-
 // Source returns a lyrics source that asks the fast providers without the
-// track's length, then with it, and only then the slow provider.
+// track's length, then with it, and only then the slow provider. The engine
+// keeps a disk cache and limits its request rate.
 func Source(cacheDir string) lyrics.Source {
-	fetch := New(cacheDir)
+	client := dux.New(dux.Options{CacheDir: cacheDir, UserAgent: userAgent})
 	return func(ctx context.Context, q lyrics.Query) (lyrics.Result, error) {
-		return Lookup(ctx, fetch, q)
+		return Lookup(ctx, client.Lookup, q)
 	}
 }
 
@@ -66,38 +61,27 @@ func Lookup(ctx context.Context, fetch Fetcher, q lyrics.Query) (lyrics.Result, 
 }
 
 func lookup(ctx context.Context, fetch Fetcher, q lyrics.Query, p policy) (lyrics.Result, error) {
-	var attempts [8]attempt
-	count := 0
-	attempts[count] = attempt{duration: 0, providers: p.fast, cacheOnly: true}
-	count++
+	attempts := []attempt{{duration: 0, providers: p.fast, cacheOnly: true}}
 	if q.Duration > 0 {
-		attempts[count] = attempt{duration: q.Duration, providers: p.fast, cacheOnly: true}
-		count++
+		attempts = append(attempts, attempt{duration: q.Duration, providers: p.fast, cacheOnly: true})
 	}
-	attempts[count] = attempt{duration: 0, providers: p.slow, cacheOnly: true}
-	count++
+	attempts = append(attempts, attempt{duration: 0, providers: p.slow, cacheOnly: true})
 	if q.Duration > 0 {
-		attempts[count] = attempt{duration: q.Duration, providers: p.slow, cacheOnly: true}
-		count++
+		attempts = append(attempts, attempt{duration: q.Duration, providers: p.slow, cacheOnly: true})
 	}
-	attempts[count] = attempt{duration: 0, providers: p.fast, timeout: p.fastTimeout}
-	count++
+	attempts = append(attempts, attempt{duration: 0, providers: p.fast, timeout: p.fastTimeout})
 	if q.Duration > 0 {
-		attempts[count] = attempt{duration: q.Duration, providers: p.fast, timeout: p.fastTimeout}
-		count++
+		// KuGou's length-keyed cache answers much faster when it has the track,
+		// so the slow tier tries the length before the broad search.
+		attempts = append(attempts,
+			attempt{duration: q.Duration, providers: p.fast, timeout: p.fastTimeout},
+			attempt{duration: q.Duration, providers: p.slow, timeout: p.slowTimeout})
 	}
-	// KuGou's length-keyed cache answers much faster when it has the track, so
-	// the slow tier tries the length before the broad search.
-	if q.Duration > 0 {
-		attempts[count] = attempt{duration: q.Duration, providers: p.slow, timeout: p.slowTimeout}
-		count++
-	}
-	attempts[count] = attempt{duration: 0, providers: p.slow, timeout: p.slowTimeout}
-	count++
+	attempts = append(attempts, attempt{duration: 0, providers: p.slow, timeout: p.slowTimeout})
 	var best lyrics.Result
 	bestRank := rankNone
 	var lastErr error
-	for _, a := range attempts[:count] {
+	for _, a := range attempts {
 		attemptCtx, cancel := ctx, context.CancelFunc(func() {})
 		if a.timeout > 0 {
 			attemptCtx, cancel = context.WithTimeout(ctx, a.timeout)

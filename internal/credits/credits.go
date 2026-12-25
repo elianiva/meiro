@@ -80,12 +80,6 @@ func (c *Cache) Put(id string, credits Credits) {
 	c.changedLocked()
 }
 
-func (c *Cache) Len() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.known)
-}
-
 func (c *Cache) putLocked(id string, credits Credits) {
 	if _, ok := c.known[id]; ok {
 		c.order = slices.DeleteFunc(c.order, func(have string) bool { return have == id })
