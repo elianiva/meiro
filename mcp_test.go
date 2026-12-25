@@ -220,7 +220,7 @@ func TestMCPQueue(t *testing.T) {
 		base, manual := tracks("base0", "base1", "base2", "base3"), 2
 		a.queue.replace(base[0], base, 0, "test")
 		a.current.Set(base[0])
-		a.queue.setRecStart(manual)
+		a.queue.edit(func(d *queueData) { d.recStart = manual })
 		for _, item := range base[manual:] {
 			a.queue.edit(func(d *queueData) { d.generated[item.VideoID] = struct{}{} })
 		}
@@ -421,7 +421,7 @@ func TestMCPLikeAndRadio(t *testing.T) {
 		signed := signedInApp(r)
 		signed.settings.MCPControl = true
 		signed.current.Set(seed)
-		signed.queue.setItems([]youtube.MusicItem{seed})
+		signed.queue.edit(func(d *queueData) { d.items = []youtube.MusicItem{seed} })
 		checkRating := func(want string) {
 			state, e1 := signed.mcpCall(rt.Context(), "now_playing", nil)
 			page, e2 := signed.mcpCall(rt.Context(), "queue_list", nil)

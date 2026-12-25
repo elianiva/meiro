@@ -120,7 +120,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 		check := func(t *rapid.T) {
 			got := ids(q.items())
 			queueFail(t, !slices.Equal(got, m.items) || q.index() != m.index || q.current().VideoID != m.items[m.index], "queue %v at %d (%q); model %v at %d", got, q.index(), q.current().VideoID, m.items, m.index)
-			queueFail(t, q.recStart() != recStartAt(m.index) || !maps.Equal(q.generated(), m.generated) || len(q.generated()) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(q.generated()), recStartAt(m.index), len(m.generated))
+			queueFail(t, q.recStart() != recStartAt(m.index) || !maps.Equal(q.data().generated, m.generated) || len(q.data().generated) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(q.data().generated), recStartAt(m.index), len(m.generated))
 			for row := range q.rows() {
 				want := "queue-recommendations"
 				if index, ok := q.trackAt(row); ok {
@@ -394,7 +394,7 @@ func TestAppendGeneratedSkipsVersionsVideosAndDuplicates(t *testing.T) {
 		if len(current) > len(existing) {
 			wantRec = len(existing)
 		}
-		queueFail(t, q.recStart() != wantRec || len(q.generated()) != len(current)-len(existing), "recStart=%d generated=%d, want %d and %d", q.recStart(), len(q.generated()), wantRec, len(current)-len(existing))
+		queueFail(t, q.recStart() != wantRec || len(q.data().generated) != len(current)-len(existing), "recStart=%d generated=%d, want %d and %d", q.recStart(), len(q.data().generated), wantRec, len(current)-len(existing))
 	})
 }
 
@@ -415,9 +415,7 @@ func TestNextEligibleMatchesTheModel(t *testing.T) {
 		autoPlay, skip := rapid.Bool().Draw(t, "autoPlay"), rapid.Bool().Draw(t, "skip")
 		repeat := rapid.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
 		q := newQueue()
-		q.setItems(items)
-		q.setIndex(index)
-		q.setRecStart(recStart)
+		q.edit(func(d *queueData) { d.items, d.index, d.recStart = items, index, recStart })
 		q.edit(func(d *queueData) { d.playNext = playNext })
 		got, ok := q.nextEligible(autoPlay, repeat, skip)
 		eligible := func(i int) bool { return !skip || items[i].Like != youtube.Disliked }

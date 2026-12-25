@@ -74,7 +74,7 @@ func TestRestoringDropsUpcomingVideosAndStaysPaused(tb *testing.T) {
 		if len(want) > chosen {
 			wantRec = chosen
 		}
-		if !slices.Equal(ids(a.queue.items()), ids(want)) || a.queue.index() != index || a.current.Peek().VideoID != items[index].VideoID || a.queue.recStart() != wantRec || a.queue.source() != "Mix" || !maps.Equal(a.queue.generated(), gen) || a.player.Active() || a.stream.busy() || r.count(items[index].VideoID) != 0 || a.playbackPosition() != position {
+		if !slices.Equal(ids(a.queue.items()), ids(want)) || a.queue.index() != index || a.current.Peek().VideoID != items[index].VideoID || a.queue.recStart() != wantRec || a.queue.source() != "Mix" || !maps.Equal(a.queue.data().generated, gen) || a.player.Active() || a.stream.busy() || r.count(items[index].VideoID) != 0 || a.playbackPosition() != position {
 			t.Fatalf("restored %v at %d, boundary %d, position %v; want %v at %d, boundary %d, position %v", ids(a.queue.items()), a.queue.index(), a.queue.recStart(), a.playbackPosition(), ids(want), index, wantRec, position)
 		}
 	})

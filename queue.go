@@ -47,22 +47,12 @@ func (q *queue) edit(fn func(d *queueData)) {
 // its slices and maps with the queue.
 func (q *queue) data() queueData { return q.st.Peek() }
 
-func (q *queue) len() int                         { return len(q.st.Peek().items) }
-func (q *queue) index() int                       { return q.st.Peek().index }
-func (q *queue) recStart() int                    { return q.st.Peek().recStart }
-func (q *queue) source() string                   { return q.st.Peek().source }
-func (q *queue) items() []youtube.MusicItem       { return q.st.Peek().items }
-func (q *queue) generated() map[string]struct{}   { return q.st.Peek().generated }
-func (q *queue) playNext() string                 { return q.st.Peek().playNext }
-func (q *queue) playlistMore() string             { return q.st.Peek().playlistMore }
-func (q *queue) shuffleKept() []youtube.MusicItem { return q.st.Peek().shuffleKept }
-
-func (q *queue) setItems(items []youtube.MusicItem) { q.edit(func(d *queueData) { d.items = items }) }
-
-func (q *queue) setIndex(index int) { q.edit(func(d *queueData) { d.index = index }) }
-
-func (q *queue) setRecStart(recStart int) { q.edit(func(d *queueData) { d.recStart = recStart }) }
-
+func (q *queue) len() int                     { return len(q.st.Peek().items) }
+func (q *queue) index() int                   { return q.st.Peek().index }
+func (q *queue) recStart() int                { return q.st.Peek().recStart }
+func (q *queue) source() string               { return q.st.Peek().source }
+func (q *queue) items() []youtube.MusicItem   { return q.st.Peek().items }
+func (q *queue) playlistMore() string         { return q.st.Peek().playlistMore }
 func (q *queue) setPlaylistMore(token string) { q.edit(func(d *queueData) { d.playlistMore = token }) }
 
 func (q *queue) current() youtube.MusicItem     { d := q.data(); return d.current() }
