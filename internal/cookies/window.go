@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/elianiva/meiro/internal/proc"
+	"github.com/elianiva/meiro/internal/ytdlp"
 )
 
 var ErrNoBrowser = errors.New("no Chrome, Edge, Brave, Helium, Vivaldi, Chromium, Firefox or Zen browser was found")
@@ -136,7 +137,7 @@ func (o WindowOptions) browser(ctx context.Context, canReadFirefox bool) (candid
 }
 
 func firefoxProfileCookie(ctx context.Context, profile string) (string, error) {
-	return ytDlpCookie(ctx, "firefox:"+profile)
+	return ytdlp.BrowserCookie(ctx, "firefox:"+profile)
 }
 
 func ytDlpAvailable() bool {
@@ -371,7 +372,7 @@ func waitSignIn(ctx context.Context, read func(context.Context) (string, error),
 
 func hasSession(all []devtoolsCookie) bool {
 	for _, c := range all {
-		if c.Name == "SAPISID" && c.Value != "" && musicCookieSpecificity(c.Domain) > 0 && isRootCookiePath(c.Path) {
+		if c.Name == "SAPISID" && c.Value != "" && ytdlp.IsMusicCookie(c.Domain, c.Path) {
 			return true
 		}
 	}

@@ -2,7 +2,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "ytdlp",
-    srcs = ["ytdlp.go"],
+    srcs = [
+        "cookies.go",
+        "ytdlp.go",
+    ],
     importpath = "github.com/elianiva/meiro/internal/ytdlp",
     visibility = ["//:__subpackages__"],
     deps = [
