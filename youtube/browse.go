@@ -469,38 +469,20 @@ func appendedContinuationToken(root any) string {
 }
 
 func continuationToken(root any) string {
-	var walk func(any) string
-	walk = func(value any) string {
-		switch node := value.(type) {
-		case []any:
-			for _, child := range node {
-				if token := walk(child); token != "" {
-					return token
-				}
-			}
-		case *jsonObject:
-			if command, ok := node.get("continuationCommand").(*jsonObject); ok {
-				if token, ok := command.get("token").(string); ok && token != "" {
-					return token
-				}
-			}
-			if next, ok := node.get("nextContinuationData").(*jsonObject); ok {
-				if token, ok := next.get("continuation").(string); ok && token != "" {
-					return token
-				}
-			}
-			if token, ok := node.get("continuation").(string); ok && token != "" {
+	return firstMatch(root, func(node *jsonObject) string {
+		if command, ok := node.get("continuationCommand").(*jsonObject); ok {
+			if token, ok := command.get("token").(string); ok && token != "" {
 				return token
 			}
-			for _, member := range node.members {
-				if token := walk(member.value); token != "" {
-					return token
-				}
+		}
+		if next, ok := node.get("nextContinuationData").(*jsonObject); ok {
+			if token, ok := next.get("continuation").(string); ok && token != "" {
+				return token
 			}
 		}
-		return ""
-	}
-	return walk(root)
+		token, _ := node.get("continuation").(string)
+		return token
+	})
 }
 
 func (c *Client) browse(ctx context.Context, browseID string) (*BrowseResult, error) {

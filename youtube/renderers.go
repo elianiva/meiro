@@ -2,29 +2,38 @@ package youtube
 
 import "strings"
 
-func findRenderer(root any, rendererName string) *jsonObject {
-	var walk func(any) *jsonObject
-	walk = func(value any) *jsonObject {
-		switch node := value.(type) {
-		case []any:
-			for _, child := range node {
-				if renderer := walk(child); renderer != nil {
-					return renderer
-				}
-			}
-		case *jsonObject:
-			if renderer, ok := node.get(rendererName).(*jsonObject); ok {
-				return renderer
-			}
-			for _, member := range node.members {
-				if renderer := walk(member.value); renderer != nil {
-					return renderer
-				}
+// firstMatch returns the first non-zero result of match over the objects of
+// root, in document order. A nil object holds nothing.
+func firstMatch[T comparable](root any, match func(*jsonObject) T) T {
+	var none T
+	switch node := root.(type) {
+	case []any:
+		for _, child := range node {
+			if found := firstMatch(child, match); found != none {
+				return found
 			}
 		}
-		return nil
+	case *jsonObject:
+		if node == nil {
+			return none
+		}
+		if found := match(node); found != none {
+			return found
+		}
+		for _, member := range node.members {
+			if found := firstMatch(member.value, match); found != none {
+				return found
+			}
+		}
 	}
-	return walk(root)
+	return none
+}
+
+func findRenderer(root any, rendererName string) *jsonObject {
+	return firstMatch(root, func(node *jsonObject) *jsonObject {
+		renderer, _ := node.get(rendererName).(*jsonObject)
+		return renderer
+	})
 }
 
 func browseParts(root any, search bool) ([]MusicItem, []MusicSection, MusicItem) {
@@ -178,7 +187,7 @@ func cardTarget(renderer *jsonObject) (browseID, videoID string) {
 		videoID = rendererVideoID(renderer)
 	}
 	if browseID == "" && videoID == "" {
-		browseID = cardArtistBrowseID(renderer)
+		browseID = nestedString(renderer.get("subtitle"), "browseId")
 	}
 	return browseID, videoID
 }
@@ -407,29 +416,10 @@ func rendererTitle(renderer *jsonObject) string {
 }
 
 func nestedString(value any, name string) string {
-	var result string
-	var walk func(any)
-	walk = func(current any) {
-		if result != "" {
-			return
-		}
-		switch node := current.(type) {
-		case []any:
-			for _, child := range node {
-				walk(child)
-			}
-		case *jsonObject:
-			if text, ok := node.get(name).(string); ok && text != "" {
-				result = text
-				return
-			}
-			for _, member := range node.members {
-				walk(member.value)
-			}
-		}
-	}
-	walk(value)
-	return result
+	return firstMatch(value, func(node *jsonObject) string {
+		text, _ := node.get(name).(string)
+		return text
+	})
 }
 
 func rendererFlexDuration(renderer *jsonObject) string {
@@ -523,30 +513,15 @@ func navigationID(value any) string {
 }
 
 func rendererThumbnail(value any) string {
-	var result string
-	var walk func(any)
-	walk = func(current any) {
-		if result != "" {
-			return
-		}
-		switch node := current.(type) {
-		case []any:
-			for _, child := range node {
-				walk(child)
-			}
-		case *jsonObject:
-			if thumbnails, ok := node.get("thumbnails").([]any); ok && len(thumbnails) > 0 {
-				if thumbnail, ok := thumbnails[len(thumbnails)-1].(*jsonObject); ok {
-					result, _ = thumbnail.get("url").(string)
-				}
-			}
-			for _, member := range node.members {
-				walk(member.value)
+	return firstMatch(value, func(node *jsonObject) string {
+		if thumbnails, ok := node.get("thumbnails").([]any); ok && len(thumbnails) > 0 {
+			if thumbnail, ok := thumbnails[len(thumbnails)-1].(*jsonObject); ok {
+				url, _ := thumbnail.get("url").(string)
+				return url
 			}
 		}
-	}
-	walk(value)
-	return result
+		return ""
+	})
 }
 
 func sectionMoreID(kind string, renderer *jsonObject) string {
