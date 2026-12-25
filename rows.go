@@ -153,7 +153,7 @@ func (a *app) syncRows() {
 		// The page list holds on to the rows and the tracks it was given, so
 		// they are made anew, not written over.
 		p := a.page.Peek()
-		p.rows, p.playable = buildRows(make([]row, 0, len(p.rows)), make([]youtube.MusicItem, 0, len(p.playable)), r, s, p.detail, key.top, key, exclude)
+		p.rows, p.playable = buildRows(make([]row, 0, len(p.rows)), make([]youtube.MusicItem, 0, len(p.playable)), r, s, p.detail, key, exclude)
 		p.built++
 	}
 }
@@ -177,7 +177,7 @@ func shelfShape(sections []youtube.MusicSection) uint64 {
 	return shape
 }
 
-func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState, heading detail, top youtube.MusicItem, key rowsKey, exclude func(youtube.MusicItem) bool) ([]row, []youtube.MusicItem) {
+func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState, heading detail, key rowsKey, exclude func(youtube.MusicItem) bool) ([]row, []youtube.MusicItem) {
 	if r.isDetail() {
 		rows = append(rows, row{kind: rowHero, title: heading.title, track: noTrack})
 	}
@@ -195,7 +195,7 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 		}
 		return true
 	}
-	if top.Title != "" && keep(top) {
+	if top := key.top; top.Title != "" && keep(top) {
 		rows = append(rows, row{kind: rowTopResult, items: []youtube.MusicItem{top}, track: noTrack})
 	}
 

@@ -223,9 +223,6 @@ func (a *app) volumeControl(sliderWidth float32) {
 		a.hinted(func() {
 			a.muteButton()
 		}, keymap.Mute)
-		if sliderWidth <= 0 {
-			return
-		}
 		a.hinted(func() {
 			ui.Row().Style(s.Width(sliderWidth)).Children(func() {
 				a.volumeSlider(false)
@@ -266,12 +263,6 @@ func (a *app) compactVolumeControl() {
 				}
 			}
 		}
-		ui.Watch(open.Get, func(o, _ bool) {
-			if a.nowPlaying.volumePopup.Peek() != o {
-				a.nowPlaying.volumePopup.Set(o)
-				a.sync()
-			}
-		})
 		anchor.OnHover(follow(anchorIn))
 		ui.Watch(anchor.FocusVisible, func(v, _ bool) { follow(anchorFocus)(v) })
 		ui.PopoverBase(anchor, open, func(panel ui.Element) {
@@ -299,12 +290,6 @@ func (a *app) speedButton(key string) {
 	speed := derive(func() float64 { return a.speedFor(a.current.Get()) }, a.t.settings)
 	open, choices := ui.NewSignal(false), ui.NewSignal(false)
 	ui.Watch(open.Get, func(o, _ bool) {
-		switch {
-		case o:
-			a.nowPlaying.speedMenu.Set(key)
-		case a.nowPlaying.speedMenu.Peek() == key:
-			a.nowPlaying.speedMenu.Set("")
-		}
 		if !o {
 			choices.Set(false)
 		}
@@ -386,14 +371,6 @@ type bylineKey struct {
 	byline                    *youtube.TrackByline
 }
 
-func (a *app) playerByline() []youtube.BylinePart {
-	key := bylineKey{a.current.Peek().VideoID, a.current.Peek().Artist, a.current.Peek().Subtitle, a.current.Peek().Byline}
-	if key != a.bylineFor || a.bylineParts == nil {
-		a.bylineFor, a.bylineParts = key, a.current.Peek().PlayerByline()
-	}
-	return a.bylineParts
-}
-
 // lineKey is what decides the structure of the line under the title: links
 // of the artist and the album, or one plain line.
 type lineKey struct {
@@ -427,7 +404,7 @@ func (a *app) trackLine(title, subtitle m3.Role, links bool) ui.Element {
 				})).ContentTransition(ui.ContentTransition{})
 				return
 			}
-			parts := a.playerByline()
+			parts := a.current.Peek().PlayerByline()
 			closing := a.nowPlaying.closing
 			subtitle.Style(ui.RichText(func() {
 				for i, part := range parts {

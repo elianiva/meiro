@@ -20,8 +20,7 @@ type signInState struct {
 	open         *ui.Signal[bool]
 	err          *ui.Signal[string]
 	attempt      uint64
-	cookie       string
-	cookieSig    *ui.Signal[string]
+	cookie       *ui.Signal[string]
 	importFailed *ui.Signal[string]
 	try          task
 	busy         *ui.Signal[bool]
@@ -37,14 +36,15 @@ func newSignInState() signInState {
 	return signInState{
 		open: ui.NewSignal(false), err: ui.NewSignal(""), importFailed: ui.NewSignal(""), busy: ui.NewSignal(false),
 		inWindow: ui.NewSignal(false), hostAccess: ui.NewSignal(false), advanced: ui.NewSignal(false),
-		accounts: ui.NewSignalFunc[[]youtube.AccountChannel](nil, nil), source: ui.NewSignal(""),
+		accounts: ui.NewSignalFunc[[]youtube.AccountChannel](nil, nil), source: ui.NewSignal(""), cookie: ui.NewSignal(""),
 	}
 }
 
 func (s *signInState) reset() {
 	s.open.Set(false)
 	s.err.Set("")
-	s.attempt, s.cookie, s.imported = 0, "", ""
+	s.attempt, s.imported = 0, ""
+	s.cookie.Set("")
 	s.importFailed.Set("")
 	s.busy.Set(false)
 	s.inWindow.Set(false)
@@ -52,18 +52,6 @@ func (s *signInState) reset() {
 	s.advanced.Set(false)
 	s.accounts.Set(nil)
 	s.source.Set("")
-	if s.cookieSig != nil {
-		s.cookieSig.Set("")
-	}
-}
-
-// cookieSignal holds the pasted Cookie header the input edits; cookie
-// follows it.
-func (s *signInState) cookieSignal() *ui.Signal[string] {
-	if s.cookieSig == nil {
-		s.cookieSig = ui.NewSignal(s.cookie)
-	}
-	return s.cookieSig
 }
 
 func (a *app) openSignIn() {
@@ -84,7 +72,7 @@ func (a *app) openSignIn() {
 // closed any way (Escape, a press outside) drops what it held.
 func (a *app) syncSignInDialog(open bool) {
 	s := &a.account.signIn
-	if !open && (s.attempt != 0 || s.try.busy() || s.cookie != "") {
+	if !open && (s.attempt != 0 || s.try.busy() || s.cookie.Peek() != "") {
 		a.dismissSignIn()
 	}
 }
@@ -110,7 +98,7 @@ func (a *app) submitSignIn() {
 	if s.try.busy() {
 		return
 	}
-	cookie := cookies.Header(s.cookie)
+	cookie := cookies.Header(s.cookie.Peek())
 	if _, err := youtube.NewCookieAuth(cookie, youtube.CookieOptions{}); err != nil {
 		s.err.Set("That is not the cookie of a signed-in session: it has no SAPISID. Copy the whole value of the Cookie header.")
 		return
@@ -236,7 +224,7 @@ func (a *app) signInDialog() {
 		})
 		region(a, "the sign in dialog's buttons", func() [4]bool {
 			k := a.signInKey()
-			return [4]bool{k.picker, k.busy, k.advanced, strings.TrimSpace(s.cookieSignal().Get()) == ""}
+			return [4]bool{k.picker, k.busy, k.advanced, strings.TrimSpace(s.cookie.Get()) == ""}
 		}, func(k [4]bool) {
 			picker, busy, advanced, empty := k[0], k[1], k[2], k[3]
 			ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Align(style.Center)).Children(func() {
@@ -292,10 +280,8 @@ func (a *app) signInForm(k signInKey) {
 			m3.EmphasizedText(m3.TitleSmall, "Importing from "+k.importFailed+" did not work. Paste the Cookie header instead.").Style(style.TextColor(sc.Primary))
 		}
 		m3.Text(m3.BodyMedium, "To paste it: open music.youtube.com while signed in, open your browser's developer tools (F12) and go to the Network tab, reload, pick a request to music.youtube.com, and copy the value of its Cookie request header.").Style(style.TextColor(sc.OnSurfaceVariant))
-		cookie := s.cookieSignal()
-		ui.Watch(cookie.Get, func(v, _ string) { s.cookie = v })
 		m3.TextField(m3.TextFieldSpec{
-			Value: cookie, Label: "Cookie header", Lines: 3, Key: "cookie", AutoFocus: true,
+			Value: s.cookie, Label: "Cookie header", Lines: 3, Key: "cookie", AutoFocus: true,
 			Container: sc.SurfaceContainerHigh,
 		})
 	}

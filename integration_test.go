@@ -1601,7 +1601,7 @@ func TestFailedBrowserImportOffersPastingTheCookieHeader(t *testing.T) {
 	u.click("Fakefox")
 	tt.Frame()
 	mustShow(t, tt, "Importing from Fakefox did not work. Paste the Cookie header instead.", "no profile found")
-	a.account.signIn.cookie = "SAPISID=pasted; other=1"
+	a.account.signIn.cookie.Set("SAPISID=pasted; other=1")
 	a.submitSignIn()
 	tt.Frame()
 	u.must(a.signedIn() && !a.account.signIn.open.Peek(), "the pasted header did not sign in: signedIn=%v open=%v err=%q", a.signedIn(), a.account.signIn.open.Peek(), a.account.signIn.err.Peek())
@@ -1776,7 +1776,7 @@ func TestTheCurrentTabPutsThePlayerAway(t *testing.T) {
 	u.click("Home")
 	tt.Frame()
 	route, _ := a.route()
-	u.must(route.nav == routeHome && (!a.nowPlaying.open.Peek() || a.nowPlaying.closing.Peek()), "the current tab moved to %q and left the player open", route.title)
+	u.must(route.nav == routeHome && (!a.nowPlaying.open.Peek() || a.nowPlaying.closing.Peek()), "the current tab moved to %q and left the player open", route.pattern)
 }
 
 func TestAPlaylistShowsItsNextPageLoading(t *testing.T) {

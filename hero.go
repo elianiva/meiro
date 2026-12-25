@@ -154,7 +154,7 @@ func (a *app) playlistSort() {
 				label, icon = "Sort ascending", m3.IconArrowDown
 			}
 			m3.IconButton(m3.IconButtonSpec{Icon: icon, Label: label, Kind: m3.StandardIcon, Size: m3.Small40, Key: "playlist-sort-direction", OnClick: a.on(func() {
-				a.detailSort.flip()
+				a.detailSort.desc = !a.detailSort.desc
 				a.page.Peek().touch()
 			})})
 		})
@@ -177,7 +177,7 @@ func (a *app) playlistSortField() {
 		m3.Menu(anchor, open, 220, func() {
 			for _, field := range []playlistSortField{playlistSortOriginal, playlistSortTitle, playlistSortArtist, playlistSortDuration} {
 				m3.MenuItem(playlistSort{field: field}.label(), nil).OnClick(a.on(func() {
-					a.detailSort.choose(field)
+					a.detailSort.field = field
 					open.Set(false)
 					a.detailSortOpen = false // the field is made anew as the sort changes
 					a.page.Peek().touch()
