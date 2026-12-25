@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	mygostyle "github.com/egoist/mygo/style"
@@ -255,79 +254,16 @@ func (s *Settings) save(path string) error {
 const writeDelay = 400 * time.Millisecond
 
 type Writer struct {
+	fsutil.Writer
 	Path string
-
-	mu      sync.Mutex
-	next    *Settings
-	running bool
-	done    chan struct{}
-	flush   chan struct{}
 }
 
 func (w *Writer) Save(s *Settings) {
 	if w.Path == "" {
 		return
 	}
-	c := s.clone()
-	w.mu.Lock()
-	w.next = &c
-	if w.running {
-		w.mu.Unlock()
-		return
-	}
-	w.running = true
-	w.done = make(chan struct{})
-	w.flush = make(chan struct{}, 1)
-	done := w.done
-	w.mu.Unlock()
-	go w.drain(done)
-}
-
-func (w *Writer) drain(done chan struct{}) {
-	defer close(done)
-	for {
-		w.mu.Lock()
-		if w.next == nil {
-			w.running = false
-			w.mu.Unlock()
-			return
-		}
-		flush := w.flush
-		w.mu.Unlock()
-		select {
-		case <-time.After(writeDelay):
-		case <-flush:
-		}
-
-		w.mu.Lock()
-		s := w.next
-		w.next = nil
-		w.mu.Unlock()
-		if err := s.save(w.Path); err != nil {
-			log.Printf("saving settings: %v", err)
-		}
-	}
-}
-
-func (w *Writer) Pending() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.running
-}
-
-func (w *Writer) Wait() {
-	w.mu.Lock()
-	if !w.running {
-		w.mu.Unlock()
-		return
-	}
-	done := w.done
-	select {
-	case w.flush <- struct{}{}:
-	default:
-	}
-	w.mu.Unlock()
-	<-done
+	c, path := s.clone(), w.Path
+	w.Writer.Save(writeDelay, "saving settings", func() error { return c.save(path) })
 }
 
 func ParseColors(data []byte) (*m3.Colors, error) {

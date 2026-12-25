@@ -26,12 +26,10 @@ type entry struct {
 type Cache struct {
 	path string
 
-	mu      sync.Mutex
-	known   map[string]Credits
-	order   []string
-	dirty   bool
-	running bool
-	done    chan struct{}
+	mu     sync.Mutex
+	known  map[string]Credits
+	order  []string
+	writer fsutil.Writer
 }
 
 func Open(path string) *Cache {
@@ -93,47 +91,23 @@ func (c *Cache) putLocked(id string, credits Credits) {
 }
 
 func (c *Cache) changedLocked() {
-	if c.path == "" {
-		return
-	}
-	c.dirty = true
-	if c.running {
-		return
-	}
-	c.running, c.done = true, make(chan struct{})
-	go c.drain(c.done)
-}
-
-func (c *Cache) drain(done chan struct{}) {
-	defer close(done)
-	for {
-		c.mu.Lock()
-		if !c.dirty {
-			c.running = false
-			c.mu.Unlock()
-			return
-		}
-		entries := make([]entry, 0, len(c.order))
-		for _, id := range c.order {
-			entries = append(entries, entry{id, c.known[id]})
-		}
-		c.dirty = false
-		c.mu.Unlock()
-		data, err := json.Marshal(entries)
-		if err == nil {
-			err = fsutil.WriteFileAtomic(c.path, data, 0o600)
-		}
-		if err != nil {
-			log.Printf("credits: saving: %v", err)
-		}
+	if c.path != "" {
+		c.writer.Save(0, "credits: saving", c.save)
 	}
 }
 
-func (c *Cache) Wait() {
+func (c *Cache) save() error {
 	c.mu.Lock()
-	done, running := c.done, c.running
-	c.mu.Unlock()
-	if running {
-		<-done
+	entries := make([]entry, 0, len(c.order))
+	for _, id := range c.order {
+		entries = append(entries, entry{id, c.known[id]})
 	}
+	c.mu.Unlock()
+	data, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(c.path, data, 0o600)
 }
+
+func (c *Cache) Wait() { c.writer.Wait() }

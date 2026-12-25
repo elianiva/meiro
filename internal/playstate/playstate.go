@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/elianiva/meiro/internal/fsutil"
@@ -121,13 +120,8 @@ func (s State) save(path string) error {
 const writeDelay = 2 * time.Second
 
 type Writer struct {
+	fsutil.Writer
 	Path string
-
-	mu      sync.Mutex
-	next    *State
-	running bool
-	done    chan struct{}
-	flush   chan struct{}
 }
 
 func (w *Writer) Save(s State) {
@@ -135,57 +129,6 @@ func (w *Writer) Save(s State) {
 		return
 	}
 	s.Items, s.Episodes = slices.Clone(s.Items), slices.Clone(s.Episodes)
-	w.mu.Lock()
-	w.next = &s
-	if w.running {
-		w.mu.Unlock()
-		return
-	}
-	w.running = true
-	w.done = make(chan struct{})
-	w.flush = make(chan struct{}, 1)
-	done := w.done
-	w.mu.Unlock()
-	go w.drain(done)
-}
-
-func (w *Writer) drain(done chan struct{}) {
-	defer close(done)
-	for {
-		w.mu.Lock()
-		if w.next == nil {
-			w.running = false
-			w.mu.Unlock()
-			return
-		}
-		flush := w.flush
-		w.mu.Unlock()
-		select {
-		case <-time.After(writeDelay):
-		case <-flush:
-		}
-
-		w.mu.Lock()
-		s := w.next
-		w.next = nil
-		w.mu.Unlock()
-		if err := s.save(w.Path); err != nil {
-			log.Printf("saving playback state: %v", err)
-		}
-	}
-}
-
-func (w *Writer) Wait() {
-	w.mu.Lock()
-	if !w.running {
-		w.mu.Unlock()
-		return
-	}
-	done := w.done
-	select {
-	case w.flush <- struct{}{}:
-	default:
-	}
-	w.mu.Unlock()
-	<-done
+	path := w.Path
+	w.Writer.Save(writeDelay, "saving playback state", func() error { return s.save(path) })
 }

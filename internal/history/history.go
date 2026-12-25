@@ -7,7 +7,6 @@ import (
 	"os"
 	"slices"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/elianiva/meiro/internal/fsutil"
@@ -83,9 +82,6 @@ func Read(path string) []Entry {
 }
 
 func Write(path string, entries []Entry) error {
-	if entries == nil {
-		entries = []Entry{}
-	}
 	data, err := json.Marshal(entries)
 	if err != nil {
 		return err
@@ -93,60 +89,14 @@ func Write(path string, entries []Entry) error {
 	return fsutil.WriteFileAtomic(path, data, 0o600)
 }
 
-type Writer struct {
-	mu      sync.Mutex
-	path    string
-	next    []Entry
-	pending bool
-	running bool
-	done    chan struct{}
-}
+type Writer struct{ fsutil.Writer }
 
 func (w *Writer) Save(path string, entries []Entry) {
 	if path == "" {
 		return
 	}
 	entries = slices.Clone(entries)
-	w.mu.Lock()
-	w.path, w.next, w.pending = path, entries, true
-	if w.running {
-		w.mu.Unlock()
-		return
-	}
-	w.running = true
-	w.done = make(chan struct{})
-	done := w.done
-	w.mu.Unlock()
-	go w.drain(done)
-}
-
-func (w *Writer) drain(done chan struct{}) {
-	defer close(done)
-	for {
-		w.mu.Lock()
-		if !w.pending {
-			w.running = false
-			w.mu.Unlock()
-			return
-		}
-		path, entries := w.path, w.next
-		w.next, w.pending = nil, false
-		w.mu.Unlock()
-		if err := Write(path, entries); err != nil {
-			log.Printf("saving listening history: %v", err)
-		}
-	}
-}
-
-func (w *Writer) Wait() {
-	w.mu.Lock()
-	if !w.running {
-		w.mu.Unlock()
-		return
-	}
-	done := w.done
-	w.mu.Unlock()
-	<-done
+	w.Writer.Save(0, "saving listening history", func() error { return Write(path, entries) })
 }
 
 type Day struct {
