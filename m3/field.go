@@ -187,9 +187,6 @@ func SearchBar(spec SearchSpec) (bar, field ui.Element) {
 	if height == 0 {
 		height = 56
 	}
-	if spec.Key == nil {
-		spec.Key = "search-bar"
-	}
 	bar = ui.Row().Key(spec.Key).Style(s.Height(height), s.Gap(12), s.Align(s.Center), s.Grow(1))
 	if spec.MaxWidth > 0 {
 		bar.Style(s.MaxWidth(spec.MaxWidth))

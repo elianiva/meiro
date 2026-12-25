@@ -204,7 +204,7 @@ func (a *app) nowPlayingView() {
 	case np.playerShown:
 		from = target
 	}
-	np.lift = m3.Rise(from, target, true, m3.SpatialDefault)
+	np.lift = m3.Rise(from, target, m3.SpatialDefault)
 	np.playerShown = true
 	lift := np.lift
 	if np.closing.Peek() {

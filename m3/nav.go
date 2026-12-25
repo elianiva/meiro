@@ -58,11 +58,7 @@ func Rail(spec RailSpec) ui.Element {
 		menu := railMenu(progress, expanded, sc)
 		reachBy := slop(32)
 		menu.Style(s.Margin(-reachBy, -reachBy, -reachBy, RailCollapsed/2-MinTarget/2))
-		menu.OnClick(func() {
-			if spec.OnToggle != nil {
-				spec.OnToggle()
-			}
-		})
+		menu.OnClick(spec.OnToggle)
 		ui.Box().Style(s.Height(16))
 		for _, item := range spec.Items {
 			navItem(item, spec, progress, expanded, fade, width, sc)
@@ -98,11 +94,7 @@ func railMenu(open func() float32, expanded func() bool, sc pal) ui.Element {
 func navItem(item NavItem, spec RailSpec, progress func() float32, expanded func() bool, fade, railWidth func() float32, sc pal) {
 	selected := func() bool { return spec.Selected.Get() == item.ID }
 	b := ui.ButtonBase().Key(item.ID).Group()
-	b.OnClick(func() {
-		if spec.OnSelect != nil {
-			spec.OnSelect(item.ID)
-		}
-	})
+	b.OnClick(func() { spec.OnSelect(item.ID) })
 	b.Style(s.Direction(s.Vertical), s.Width(railWidth), s.Height(navRowHeight), s.Justify(s.Start), s.Align(s.Start), s.Cursor(s.CursorPointer)).Label(item.Label)
 	b.Children(func() {
 		selAnim := Animate(func() float32 { return pick(selected(), float32(1), 0) }, SpatialDefault)

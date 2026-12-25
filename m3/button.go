@@ -14,7 +14,6 @@ type ButtonKind int
 const (
 	Filled ButtonKind = iota
 	Tonal
-	Elevated
 	Outlined
 	TextOnly
 )
@@ -26,8 +25,6 @@ const (
 	Compact32
 	Small40
 	Medium56
-	Large96
-	ExtraLarge136
 )
 
 type buttonDims struct {
@@ -44,24 +41,18 @@ func (s ButtonSize) dims() buttonDims {
 		return buttonDims{32, 12, 18, 4, LabelMedium, Medium, Small}
 	case Medium56:
 		return buttonDims{56, 24, 24, 8, TitleMedium, Large, Medium}
-	case Large96:
-		return buttonDims{96, 48, 32, 12, HeadlineSmall, ExtraLarge, Large}
-	case ExtraLarge136:
-		return buttonDims{136, 64, 40, 16, HeadlineLarge, ExtraLarge, Large}
 	}
 	return buttonDims{40, 16, 20, 8, LabelLarge, Medium, Small}
 }
 
 type ButtonSpec struct {
-	Label        string
-	Icon         *ui.SVG
-	IconRotation float32
-	// IconTurn is IconRotation as a function reading signals, for an icon
+	Label string
+	Icon  *ui.SVG
+	// IconTurn is the icon's rotation in degrees, reading signals, for an icon
 	// that turns as the button's state changes.
 	IconTurn         func() float32
 	Kind             ButtonKind
 	Size             ButtonSize
-	Square           bool
 	Padding          float32
 	Toggle, Selected bool
 	Disabled         bool
@@ -79,11 +70,6 @@ func containerColors(s *Scheme, kind ButtonKind, toggle, selected bool) (contain
 			return s.Secondary, s.OnSecondary, style.Transparent
 		}
 		return s.SecondaryContainer, s.OnSecondaryContainer, style.Transparent
-	case Elevated:
-		if toggle && selected {
-			return s.Primary, s.OnPrimary, style.Transparent
-		}
-		return s.SurfaceContainerLow, s.Primary, style.Transparent
 	case Outlined:
 		if toggle && selected {
 			return s.InverseSurface, s.InverseOnSurface, style.Transparent
@@ -290,20 +276,17 @@ func ownStateFill(owner ui.Element, p pal, colors func(*Scheme) (container, cont
 
 const labelMeasureSlack = 4
 
-func buttonLabel(role Role, label string, emphasized bool, size float32) ui.Element {
-	if size <= 0 {
-		size = role.Size
-	}
+func buttonLabel(role Role, label string, emphasized bool) ui.Element {
 	weight := role.Weight
 	if emphasized {
 		weight = role.Emphasis
 	}
-	st := style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight)), style.LetterSpacing(role.Tracking))
+	st := style.Of(style.FontSize(role.Size), style.FontWeight(style.Weight(weight)), style.LetterSpacing(role.Tracking))
 	if font := ui.Untrack(source()).Font; font != "" {
 		st = style.Of(st, style.Font(font))
 	}
 	width := ui.ShapeText(label, st, 0).Width
-	return role.Style(ui.Text(label), emphasized).Style(style.FontSize(size), style.MinWidth(width+labelMeasureSlack))
+	return role.Style(ui.Text(label), emphasized).Style(style.MinWidth(width + labelMeasureSlack))
 }
 
 func Button(spec ButtonSpec) ui.Element {
@@ -339,9 +322,8 @@ func Button(spec ButtonSpec) ui.Element {
 		b.OnClick(spec.OnClick)
 	}
 
-	round := spec.Square == (spec.Toggle && spec.Selected)
 	rest := d.height / 2
-	if !round {
+	if spec.Toggle && spec.Selected {
 		rest = d.square
 	}
 	radius := pressSpring(b, spec.Key, fixed(rest), d.pressed)
@@ -363,28 +345,15 @@ func Button(spec ButtonSpec) ui.Element {
 		if outline.A != 0 {
 			shape.Style(style.BorderWidth(1), style.BorderColor(func() style.Color { _, _, o := colors(p()); return o }))
 		}
-		if spec.Kind == Elevated {
-			th := source()
-			shape.Style(style.Dynamic(func() style.Attr {
-				if disabled() {
-					return style.Attr{}
-				}
-				return shadowAt(th(), 1)
-			}))
-		}
 		shape.Children(func() {
 			if spec.Icon != nil {
 				icon := ui.Icon(spec.Icon).Style(style.FontSize(d.icon), style.TextColor(content))
-				turn := spec.IconTurn
-				if turn == nil {
-					turn = fixed(spec.IconRotation)
-				}
-				if _, again := recall("rotate", spec.Key, ui.Current().Now()); spec.IconTurn != nil || spec.IconRotation != 0 || again {
-					icon.Style(ui.LivePose(ui.AnimatedPose{Rotate: follow("rotate", spec.Key, turn)}))
+				if spec.IconTurn != nil {
+					icon.Style(ui.LivePose(ui.AnimatedPose{Rotate: follow("rotate", spec.Key, spec.IconTurn)}))
 				}
 			}
 			if spec.Label != "" {
-				buttonLabel(d.label, spec.Label, true, 0).Style(style.TextColor(content), style.SingleLine(true))
+				buttonLabel(d.label, spec.Label, true).Style(style.TextColor(content), style.SingleLine(true))
 			}
 		})
 	})
@@ -531,54 +500,20 @@ func IconButton(spec IconButtonSpec) ui.Element {
 
 type FABSpec struct {
 	Icon    *ui.SVG
-	Label   string
-	Size    FABSize
-	Tone    FABTone
 	Key     any
 	Radius  float32
 	OnClick func()
 }
-
-type FABSize int
-
-const (
-	FABMedium FABSize = iota
-	FABSmall
-	FABLarge
-)
-
-type FABTone int
-
-const (
-	FABPrimaryContainer FABTone = iota
-	FABSecondaryContainer
-	FABTertiaryContainer
-	FABPrimary
-)
 
 func FAB(spec FABSpec) ui.Element {
 	th := source()
 	p := palette()
 	b := newButtonBase(spec.Key)
 	colors := func(sc *Scheme) (container, content style.Color) {
-		switch spec.Tone {
-		case FABSecondaryContainer:
-			return sc.SecondaryContainer, sc.OnSecondaryContainer
-		case FABTertiaryContainer:
-			return sc.TertiaryContainer, sc.OnTertiaryContainer
-		case FABPrimary:
-			return sc.Primary, sc.OnPrimary
-		}
-		return sc.PrimaryContainer, sc.OnPrimaryContainer
+		return sc.Primary, sc.OnPrimary
 	}
 	content := func() style.Color { _, c := colors(p()); return c }
-	size, radius, icon := float32(56), Large, float32(24)
-	switch spec.Size {
-	case FABSmall:
-		size, radius, icon = 40, Medium, 24
-	case FABLarge:
-		size, radius, icon = 96, ExtraLarge, 36
-	}
+	size, radius, icon := float32(40), Medium, float32(24)
 	if spec.Radius > 0 {
 		radius = spec.Radius
 	}
@@ -598,19 +533,9 @@ func FAB(spec FABSpec) ui.Element {
 		style.Justify(style.Center), style.Align(style.Center), style.Gap(8), style.Shrink(0),
 		style.TextColor(content), style.Cursor(style.CursorPointer), Fade(EffectsFast))
 	focusRing(b, b, r, p)
-	if spec.Label == "" {
-		b.Style(style.Width(size))
-		if spec.Icon != nil {
-			b.Label("Action")
-		}
-	} else {
-		b.Style(style.PaddingX(16)).Label(spec.Label)
-	}
+	b.Style(style.Width(size))
 	b.Children(func() {
 		ui.Icon(spec.Icon).Style(style.FontSize(icon), style.TextColor(content))
-		if spec.Label != "" {
-			buttonLabel(LabelLarge, spec.Label, true, 16).Style(style.TextColor(content), style.SingleLine(true))
-		}
 	})
 	return b
 }
@@ -641,7 +566,7 @@ func Chip(label string, selected bool, key any) ui.Element {
 			if selected {
 				ui.Icon(IconCheck).Style(style.FontSize(18), style.TextColor(content))
 			}
-			buttonLabel(LabelLarge, label, false, 0).Style(style.TextColor(content), style.SingleLine(true))
+			buttonLabel(LabelLarge, label, false).Style(style.TextColor(content), style.SingleLine(true))
 		})
 	})
 	return b
@@ -705,7 +630,7 @@ func ButtonGroup(key any, selected *ui.Signal[int], labels []string, icons []*ui
 						ui.Icon(icons[i]).Style(style.FontSize(18), style.TextColor(content))
 					}
 					weight := func() style.Weight { return style.Weight(pick(on(), LabelLarge.Emphasis, LabelLarge.Weight)) }
-					buttonLabel(LabelLarge, label, true, 0).Style(style.TextColor(content), style.FontWeight(weight), style.SingleLine(true))
+					buttonLabel(LabelLarge, label, true).Style(style.TextColor(content), style.FontWeight(weight), style.SingleLine(true))
 				})
 			})
 		}

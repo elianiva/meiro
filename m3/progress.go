@@ -108,7 +108,7 @@ func Equalizer(size float32, playing bool, color Source) ui.Element {
 				h = float32(0.35 + 0.65*(0.5+0.5*math.Sin(now*(5+float64(i)*1.7)+float64(i)*1.9)))
 			}
 			bh := r.H * h
-			x := r.X + bar*float32(2*i) + bar*0.0
+			x := r.X + bar*float32(2*i)
 			y := r.Y + r.H - bh
 			if !playing {
 				y = r.Y + (r.H-bh)/2

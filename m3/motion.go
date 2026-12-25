@@ -15,7 +15,6 @@ type Spring struct {
 var (
 	SpatialFast    = Spring{800, 0.6}
 	SpatialDefault = Spring{380, 0.8}
-	SpatialSlow    = Spring{200, 0.8}
 	EffectsFast    = Spring{3800, 1}
 	EffectsDefault = Spring{1600, 1}
 	EffectsSlow    = Spring{800, 1}
@@ -51,11 +50,8 @@ func Fade(s Spring) style.Attr {
 	return ui.Animate(&ui.Transition{Colors: true, Animation: s.animation()})
 }
 
-// Rise returns a value heading to `to`, starting from `from` when entering.
-func Rise(from, to float32, entering bool, s Spring) *ui.Animated {
-	if !entering {
-		from = to
-	}
+// Rise returns a value heading from `from` to `to`.
+func Rise(from, to float32, s Spring) *ui.Animated {
 	a := ui.NewAnimated(from, s.animation())
 	a.Set(to)
 	return a

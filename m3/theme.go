@@ -40,12 +40,10 @@ var DefaultSeed = style.Hex("#6750a4")
 type Theme struct {
 	Config
 	Dark     bool
-	Palettes Palettes
 	Scheme   Scheme
 	ui       *ui.Theme
 	uiBase   ui.Theme
 	uiScheme Scheme
-	uiSet    bool
 }
 
 func New(cfg Config, systemDark bool) *Theme {
@@ -64,7 +62,7 @@ func New(cfg Config, systemDark bool) *Theme {
 	if cfg.Colors != nil {
 		cfg.Colors.apply(&scheme)
 	}
-	return &Theme{Config: cfg, Dark: dark, Palettes: p, Scheme: scheme}
+	return &Theme{Config: cfg, Dark: dark, Scheme: scheme}
 }
 
 var baseline = sync.OnceValue(func() *Theme { return New(Config{}, false) })
@@ -150,7 +148,7 @@ func repaintOnTheme(e ui.Element, p pal) {
 
 func (t *Theme) UI(base *ui.Theme) *ui.Theme {
 	s := t.Scheme
-	if t.uiSet && t.uiScheme == s && t.uiBase == *base {
+	if t.ui != nil && t.uiScheme == s && t.uiBase == *base {
 		return t.ui
 	}
 	u := *base
@@ -177,7 +175,7 @@ func (t *Theme) UI(base *ui.Theme) *ui.Theme {
 	u.Spacing = 4
 	u.FontSize = 14
 	u.Font = t.Font
-	t.ui, t.uiScheme, t.uiBase, t.uiSet = &u, s, *base, true
+	t.ui, t.uiScheme, t.uiBase = &u, s, *base
 	return t.ui
 }
 
@@ -185,21 +183,18 @@ const (
 	StateHover   float32 = 0.08
 	StateFocus   float32 = 0.10
 	StatePress   float32 = 0.10
-	StateDrag    float32 = 0.16
 	StateDisable float32 = 0.38
 )
 
 const (
-	None            float32 = 0
-	ExtraSmall      float32 = 4
-	Small           float32 = 8
-	Medium          float32 = 12
-	Large           float32 = 16
-	LargeIncreased  float32 = 20
-	ExtraLarge      float32 = 28
-	ExtraLargeInc   float32 = 32
-	ExtraExtraLarge float32 = 48
-	Full            float32 = 9999
+	ExtraSmall     float32 = 4
+	Small          float32 = 8
+	Medium         float32 = 12
+	Large          float32 = 16
+	LargeIncreased float32 = 20
+	ExtraLarge     float32 = 28
+	ExtraLargeInc  float32 = 32
+	Full           float32 = 9999
 )
 
 // shadowAt is the shadow of an elevation in theme t, a constant.
@@ -216,27 +211,20 @@ func shadowAt(t *Theme, level int) style.Attr {
 		return style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: shadow.Alpha(0.30 * k)})
 	case 4:
 		return style.Shadow(style.BoxShadow{Y: 2, Blur: 3, Color: shadow.Alpha(0.30 * k)})
-	case 5:
-		return style.Shadow(style.BoxShadow{Y: 4, Blur: 4, Color: shadow.Alpha(0.30 * k)})
 	}
 	return style.Attr{}
 }
 
 func shadowFor(th func() *Theme, level int) style.Attr {
-	if level < 1 || level > 5 {
-		return style.Attr{}
-	}
 	return style.Dynamic(func() style.Attr { return shadowAt(th(), level) })
 }
-
-func shadowOf(level int) style.Attr { return shadowFor(source(), level) }
 
 // ElevationOf is the shadow of an elevation, for a binding: it follows the
 // theme.
 func ElevationOf(level int) style.Attr { return shadowAt(source()(), level) }
 
-func Elevation(e ui.Element, level int) ui.Element {
-	return e.Style(shadowOf(level))
+func Elevation(e ui.Element, level int) {
+	e.Style(shadowFor(source(), level))
 }
 
 type Role struct {
@@ -248,10 +236,7 @@ type Role struct {
 }
 
 var (
-	DisplayLarge   = Role{57, 64, 400, 500, -0.25}
-	DisplayMedium  = Role{45, 52, 400, 500, 0}
 	DisplaySmall   = Role{36, 44, 400, 500, 0}
-	HeadlineLarge  = Role{32, 40, 400, 600, 0}
 	HeadlineMedium = Role{28, 36, 400, 600, 0}
 	HeadlineSmall  = Role{24, 32, 400, 600, 0}
 	TitleLarge     = Role{22, 28, 400, 600, 0}
@@ -279,14 +264,6 @@ func Text(r Role, s string) ui.Element {
 
 func EmphasizedText(r Role, s string) ui.Element {
 	return r.Style(ui.Text(s), true).Style(style.TextColor(onSurface()))
-}
-
-func RichText(r Role, spans ...ui.Span) ui.Element {
-	return r.Style(ui.Spans(spans), false).Style(style.TextColor(onSurface()))
-}
-
-func EmphasizedRichText(r Role, spans ...ui.Span) ui.Element {
-	return r.Style(ui.Spans(spans), true).Style(style.TextColor(onSurface()))
 }
 
 func onSurface() func() style.Color {

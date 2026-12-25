@@ -320,7 +320,7 @@ func (a *app) shelfItems(st *m3.CarouselState, count int, width func() float32, 
 	rng := ui.NewMemo(func() [2]int {
 		st.X()
 		st.Width()
-		first, last := st.VisibleRange(count, width(), gap, pageGutter-8, 1)
+		first, last := st.VisibleRange(count, width(), gap, pageGutter-8)
 		return [2]int{first, last}
 	})
 	indexes := ui.NewMemoFunc(func() []int {
@@ -723,7 +723,7 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicI
 			}
 			if kind == youtube.TargetTrack || kind == youtube.TargetAlbum || kind == youtube.TargetPlaylist || kind == youtube.TargetArtist {
 				m3.FAB(m3.FABSpec{
-					Icon: m3.IconPlay, Size: m3.FABSmall, Tone: m3.FABPrimary, Radius: 16, Key: "play",
+					Icon: m3.IconPlay, Radius: 16, Key: "play",
 					OnClick: a.on(func() { a.playCollection(item, key, kind == youtube.TargetArtist) }),
 				}).
 					Label(view.playLabel).
