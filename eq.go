@@ -43,10 +43,7 @@ func (a *app) applyEQ() {
 func (a *app) scheduleEQ() {
 	startTask(a, &a.eqDebounce, noTimeout,
 		func(ctx context.Context) (struct{}, error) {
-			if err := a.sleep(ctx, 250*time.Millisecond); err != nil {
-				return struct{}{}, err
-			}
-			return struct{}{}, nil
+			return struct{}{}, a.sleep(ctx, 250*time.Millisecond)
 		},
 		func(_ struct{}, err error) {
 			if err != nil {

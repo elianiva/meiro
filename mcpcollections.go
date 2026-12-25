@@ -444,9 +444,6 @@ func (a *app) runMCPLibrary(op *mcpLibraryOp) mcpLibraryResult {
 
 // mcpPlaylistMissing returns the wanted videos that the page does not hold.
 func mcpPlaylistMissing(page *youtube.BrowseResult, wanted []string) []string {
-	if len(wanted) == 0 {
-		return nil
-	}
 	present := make(map[string]bool, len(page.Items))
 	for _, item := range page.Items {
 		present[item.VideoID] = true

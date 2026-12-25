@@ -53,7 +53,6 @@ func (a *app) mcpSetting() {
 		a.mcpLibrarySettingsChanged()
 		a.saveSettings()
 		a.syncMCP()
-		a.touch(a.t.mcp)
 	})
 	ui.Column().Key("ai-control").Style(s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
@@ -80,10 +79,7 @@ func (a *app) mcpStatus() {
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		if problem != "" {
 			m3.Text(m3.BodySmall, "Could not listen for MCP clients. "+firstLine(problem)).Style(s.TextColor(sc.Error), s.MaxLines(3))
-			m3.Button(m3.ButtonSpec{Label: "Retry", Kind: m3.TextOnly, Key: "mcp-retry", OnClick: a.on(func() {
-				a.syncMCP()
-				a.touch(a.t.mcp)
-			})})
+			m3.Button(m3.ButtonSpec{Label: "Retry", Kind: m3.TextOnly, Key: "mcp-retry", OnClick: a.on(a.syncMCP)})
 		} else if a.mcp != nil {
 			clients := a.mcp.Clients()
 			label := "clients"

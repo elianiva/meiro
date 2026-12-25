@@ -58,7 +58,7 @@ func (a *app) loadLyrics() {
 	if id == "" || (sameTrack && lookupIsFinal) {
 		return
 	}
-	if again := l.videoID == id; !again {
+	if !sameTrack {
 		l.text, l.footer, l.err, l.synced = "", "", "", nil
 		a.nowPlaying.lyricsFollow.reset()
 		a.nowPlaying.miniLyricsFollow.reset()
@@ -107,13 +107,6 @@ func (a *app) prefetchNextLyrics() {
 	}
 	item := a.queue.at(index)
 	if item.VideoID == "" || item.VideoID == a.current.Peek().VideoID || item.IsEpisode() {
-		return
-	}
-	a.prefetchLyrics(item)
-}
-
-func (a *app) prefetchLyrics(item youtube.MusicItem) {
-	if a.lyricsSource == nil || item.VideoID == "" || item.IsEpisode() {
 		return
 	}
 	if item.Artist == "" {

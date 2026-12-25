@@ -98,9 +98,6 @@ type credentials struct {
 const credentialTimeout = 30 * time.Second
 
 func (c *credentials) load(ctx context.Context) (string, error) {
-	if c.store == nil {
-		return "", secretfile.ErrNotSaved
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.store.Load(ctx)
@@ -134,7 +131,7 @@ func (c *credentials) saveForDialog(ctx context.Context, cookie string, attempt 
 func (c *credentials) deleteForDialog(attempt uint64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.store == nil || c.owner != attempt {
+	if c.owner != attempt {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), credentialTimeout)
@@ -163,9 +160,6 @@ func (c *credentials) saveRestored(ctx context.Context, cookie string, attempt u
 }
 
 func (c *credentials) delete(ctx context.Context) error {
-	if c.store == nil {
-		return nil
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.store.Delete(ctx); err != nil {
