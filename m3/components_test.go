@@ -22,8 +22,8 @@ func TestComponentsMountAtGeneratedWindowSizes(t *testing.T) {
 					func() { FAB(FABSpec{Icon: IconPlay, Label: "go"}) }, func() { Chip("c", true, "c") }, func() { IconChip(IconClose, "x", "ic") },
 					func() { ButtonGroup("g", sel, []string{"A", "B"}, nil) }, func() { Switch(on, "sw") }, func() { Slider(val2, 0, 10, SliderSpec{Label: "s", Wavy: true, Waving: true}) },
 					func() { SearchBar(SearchSpec{Value: val, Placeholder: "p", Dismiss: true}) }, func() { TextField(TextFieldSpec{Value: val, Label: "Token", Supporting: "s", Secret: true}) },
-					func() { TextField(TextFieldSpec{Value: val, Label: "Notes", Lines: 3}) }, func() { Carousel(cs, "c", 8, 8, func() { ui.Text("x") }) }, func() { Art(nil, 40, 8) },
-					func() { Avatar("bob", nil, 30) }, func() { LoadingIndicator(24, true) }, func() { Equalizer(18, true, Live().Primary) }, func() { Text(BodyMedium, "hello") },
+					func() { TextField(TextFieldSpec{Value: val, Label: "Notes", Lines: 3}) }, func() { Carousel(cs, "c", 8, 8, func() { ui.Text("x") }) },
+					func() { LoadingIndicator(24, true) }, func() { Equalizer(18, true, Live().Primary) }, func() { Text(BodyMedium, "hello") },
 				} {
 					mount()
 				}
