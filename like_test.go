@@ -23,22 +23,13 @@ func (b likeRapidTB) Helper()                           { b.rt.Helper() }
 func (b likeRapidTB) Fatal(args ...any)                 { b.rt.Fatal(args...) }
 func (b likeRapidTB) Fatalf(format string, args ...any) { b.rt.Fatalf(format, args...) }
 func (b likeRapidTB) Errorf(format string, args ...any) { b.rt.Errorf(format, args...) }
-func likeCheck(rt *rapid.T, ok bool, format string, args ...any) {
-	if !ok {
-		rt.Fatalf(format, args...)
-	}
-}
 
 func likeApp(t testing.TB, signedIn bool) *app {
 	a := newTestApp(t)
 	a.settings.AutoPlay = false
 	t.Cleanup(a.player.Stop)
 	if signedIn {
-		auth, err := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		a.account.session.Set(&session{client: a.account.newClient(auth)})
+		signIn(t, a)
 	}
 	return a
 }
@@ -125,7 +116,7 @@ func TestRatingControlsToggleBackToTheirStart(t *testing.T) {
 			default:
 				label += " Album Track One"
 			}
-			likeCheck(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
+			must(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
 			tt.Frame()
 			on := model == want
 			model = want
@@ -136,7 +127,7 @@ func TestRatingControlsToggleBackToTheirStart(t *testing.T) {
 			target, _ := write.body["target"].(map[string]any)
 			id, _ := target["videoId"].(string)
 			writes++
-			likeCheck(rt, write.endpoint[strings.LastIndex(write.endpoint, "/like/"):] == likeEnds[model] && id == "vid-3" && likeWrites.Load() == int32(writes) && a.current.Peek().Like == model,
+			must(rt, write.endpoint[strings.LastIndex(write.endpoint, "/like/"):] == likeEnds[model] && id == "vid-3" && likeWrites.Load() == int32(writes) && a.current.Peek().Like == model,
 				"want %v via %s, got %s for %q (%d writes), state %v", model, likeEnds[model], write.endpoint, id, likeWrites.Load(), a.current.Peek().Like)
 		}
 	})
@@ -164,29 +155,29 @@ func TestARejectedRatingChangeIsTakenBack(t *testing.T) {
 		if start == rating {
 			label = likeActions[rating][1]
 		}
-		likeCheck(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
+		must(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
 		tt.Frame()
 		after := rating
 		if start == rating {
 			after = youtube.Indifferent
 		}
 		item := func() youtube.LikeStatus { return a.page.Peek().feed.sections[0].Items[0].Like }
-		likeCheck(rt, item() == after, "%s left %v before the write answered, want %v", label, item(), after)
+		must(rt, item() == after, "%s left %v before the write answered, want %v", label, item(), after)
 		openTrackMenu(bt, tt, "Album Track One")
 		label = likeActions[rating][0]
 		if after == rating {
 			label = likeActions[rating][1]
 		}
-		likeCheck(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
+		must(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
 		tt.Frame()
-		likeCheck(rt, len(held) == 1 && item() == after, "a press while the write was out changed %v with %d writes held", item(), len(held))
+		must(rt, len(held) == 1 && item() == after, "a press while the write was out changed %v with %d writes held", item(), len(held))
 		a.run = run
 		for _, work := range held {
 			work()
 		}
 		tt.Frame()
 		verb := likeVerbs[[2]youtube.LikeStatus{rating, after}]
-		likeCheck(rt, likeWrites.Load() == 1 && item() == start && tt.HasText("Could not "+verb+" “Album Track One”"), "rejected %s left %v, %d writes, texts %q", label, item(), likeWrites.Load(), tt.Texts())
+		must(rt, likeWrites.Load() == 1 && item() == start && tt.HasText("Could not "+verb+" “Album Track One”"), "rejected %s left %v, %d writes, texts %q", label, item(), likeWrites.Load(), tt.Texts())
 	})
 }
 
@@ -208,7 +199,7 @@ func TestThePlayerHeartShowsWhatYouTubeReported(t *testing.T) {
 		a.ensureUpNext()
 		tt.Frame()
 		labels := likePlayer[want]
-		likeCheck(rt, a.current.Peek().Like == want && tt.HasText(labels[0]) && tt.HasText(labels[1]), "YouTube said %s, the player shows %v and %q", likeReported[i], a.current.Peek().Like, tt.Texts())
+		must(rt, a.current.Peek().Like == want && tt.HasText(labels[0]) && tt.HasText(labels[1]), "YouTube said %s, the player shows %v and %q", likeReported[i], a.current.Peek().Like, tt.Texts())
 	})
 }
 
@@ -223,9 +214,9 @@ func TestDislikingTheCurrentSongSkipsToTheNext(t *testing.T) {
 		other := rapid.IntRange(2, len(q)-1).Draw(rt, "other")
 		a.play(q[0], q)
 		a.toggleRating(q[other], youtube.Disliked)
-		likeCheck(rt, a.current.Peek().VideoID == q[0].VideoID, "disliking %q moved playback to %q", q[other].VideoID, a.current.Peek().VideoID)
+		must(rt, a.current.Peek().VideoID == q[0].VideoID, "disliking %q moved playback to %q", q[other].VideoID, a.current.Peek().VideoID)
 		a.toggleRating(a.current.Peek(), youtube.Disliked)
-		likeCheck(rt, a.current.Peek().VideoID == q[1].VideoID && a.queue.at(0).Like == youtube.Disliked, "disliking %q left %q playing with %v", q[0].VideoID, a.current.Peek().VideoID, a.queue.at(0).Like)
+		must(rt, a.current.Peek().VideoID == q[1].VideoID && a.queue.at(0).Like == youtube.Disliked, "disliking %q left %q playing with %v", q[0].VideoID, a.current.Peek().VideoID, a.queue.at(0).Like)
 	})
 }
 
@@ -259,14 +250,14 @@ func TestRatingsSurviveARestartAndSigningInAgain(t *testing.T) {
 			}
 			return out
 		}
-		likeCheck(rt, second.current.Peek().Like == want[0] && slices.Equal(statuses(), want), "restored ratings %v (current %v), want %v", statuses(), second.current.Peek().Like, want)
+		must(rt, second.current.Peek().Like == want[0] && slices.Equal(statuses(), want), "restored ratings %v (current %v), want %v", statuses(), second.current.Peek().Like, want)
 		firstSignIn := likeApp(bt, true).account.session.Peek()
 		secondSignIn := likeApp(bt, true).account.session.Peek()
 		second.useSession(firstSignIn, sessionSource{})
-		likeCheck(rt, slices.Equal(statuses(), want) && second.current.Peek().Like == want[0], "signing in again forgot restored ratings: %v want %v", statuses(), want)
+		must(rt, slices.Equal(statuses(), want) && second.current.Peek().Like == want[0], "signing in again forgot restored ratings: %v want %v", statuses(), want)
 		second.useSession(secondSignIn, sessionSource{})
 		got := statuses()
-		likeCheck(rt, slices.Equal(got, make([]youtube.LikeStatus, n)) && second.current.Peek().Like == youtube.LikeUnknown, "switching account kept ratings %v", got)
+		must(rt, slices.Equal(got, make([]youtube.LikeStatus, n)) && second.current.Peek().Like == youtube.LikeUnknown, "switching account kept ratings %v", got)
 	})
 }
 
@@ -288,18 +279,18 @@ func TestASignedOutUserHasNoLikeControls(t *testing.T) {
 		if surface == "menu" {
 			openTrackMenu(bt, tt, "Album Track One")
 			for _, label := range []string{"Like", "Unlike", "Dislike", "Remove dislike"} {
-				likeCheck(rt, !tt.HasText(label), "a signed-out menu offers %q: %q", label, tt.Texts())
+				must(rt, !tt.HasText(label), "a signed-out menu offers %q: %q", label, tt.Texts())
 			}
-			likeCheck(rt, tt.HasText("Add to playlist"), "the signed-out menu lost its other entries: %q", tt.Texts())
+			must(rt, tt.HasText("Add to playlist"), "the signed-out menu lost its other entries: %q", tt.Texts())
 		} else {
 			for _, text := range tt.Texts() {
 				for _, prefix := range []string{"Like ", "Unlike ", "Dislike ", "Remove dislike "} {
-					likeCheck(rt, !strings.HasPrefix(text, prefix), "a signed-out %s shows %q", surface, text)
+					must(rt, !strings.HasPrefix(text, prefix), "a signed-out %s shows %q", surface, text)
 				}
 			}
 		}
 		a.toggleLike(likeSong)
-		likeCheck(rt, likeWrites.Load() == 0, "a signed-out like wrote %d times", likeWrites.Load())
+		must(rt, likeWrites.Load() == 0, "a signed-out like wrote %d times", likeWrites.Load())
 	})
 }
 

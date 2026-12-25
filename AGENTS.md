@@ -36,7 +36,7 @@ tests and CI changes need no entry.
 - Tests are property-based with `pgregory.net/rapid`: draw the input from a
   generator and check an invariant computed independently of the code under
   test, not another example. A test that builds an app per case collects its
-  cleanups per check (`mcpRapidTB`, `rootUIRapidTB`, ...) and clears
+  cleanups per check (as `rootUICheck` does) and clears
   `m3.active` and `m3.springs` through the test-only linkname in
   `accountview_test.go`, or the many cases keep a window each. The root package
   is slow at the default 100 checks; pass `-rapid.checks=15` while iterating.

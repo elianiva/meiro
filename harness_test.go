@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"pgregory.net/rapid"
+
 	"github.com/elianiva/meiro/internal/artwork"
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/lyrics"
@@ -26,9 +28,32 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-type artworkTransport func(*http.Request) (*http.Response, error)
+type roundTripFunc func(*http.Request) (*http.Response, error)
 
-func (f artworkTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func must(t rapid.TB, ok bool, format string, args ...any) {
+	t.Helper()
+	if !ok {
+		t.Fatalf(format, args...)
+	}
+}
+
+func click(t rapid.TB, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("clicking %q: %v: %q", label, err, tt.Texts())
+	}
+}
+
+func signIn(t testing.TB, a *app) {
+	t.Helper()
+	auth, err := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.account.session.Set(&session{client: a.account.newClient(auth)})
+}
 
 var (
 	searches          atomic.Int32
@@ -1149,32 +1174,25 @@ func newTester(t testing.TB, view func(), width, height float32) *ui.Tester {
 // result is posted to the next frame.
 func answerSuggestions(t testing.TB, a *app, tt *ui.Tester) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		tt.Frame()
-		if ask := a.search.suggestAsk.Peek(); ask.query == "" || a.search.suggestAnswered == ask {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the suggestions were never answered")
-		}
-		runtime.Gosched()
-		time.Sleep(time.Millisecond)
-	}
+	frameUntil(t, tt, "the suggestions were never answered", func() bool {
+		ask := a.search.suggestAsk.Peek()
+		return ask.query == "" || a.search.suggestAnswered == ask
+	})
 }
 
 // answerSearch runs frames until the search asked for has landed, as
 // answerSuggestions does for the suggestions.
 func answerSearch(t testing.TB, a *app, tt *ui.Tester) {
 	t.Helper()
+	frameUntil(t, tt, "the search was never answered", func() bool { return a.search.ask.Peek().query == "" || !a.search.loading })
+}
+
+func frameUntil(t testing.TB, tt *ui.Tester, timeout string, done func() bool) {
+	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		tt.Frame()
-		if a.search.ask.Peek().query == "" || !a.search.loading {
-			return
-		}
+	for tt.Frame(); !done(); tt.Frame() {
 		if time.Now().After(deadline) {
-			t.Fatal("the search was never answered")
+			t.Fatal(timeout)
 		}
 		runtime.Gosched()
 		time.Sleep(time.Millisecond)

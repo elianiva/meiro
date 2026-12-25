@@ -15,7 +15,7 @@ func TestSubscribeThenUnsubscribeReturnsToStart(tb *testing.T) {
 		resetFakes()
 		channel := rapid.SampledFrom([]string{fakeArtist, "UCguest"}).Draw(t, "channel")
 		name := map[string]string{fakeArtist: "Aurora Vale", "UCguest": "Guest Artist"}[channel]
-		a := r.signedIn()
+		a := signedInApp(r)
 		a.router.Push("/artist/" + channel)
 		tt := newTester(r, a.view, 1000, 700)
 		check := func(verb, toast, button string, writes int32, subscribed bool) {
@@ -45,7 +45,7 @@ func TestFailedSubscriptionsLeaveNoTrace(tb *testing.T) {
 		channel, initial, signedIn := rapid.SampledFrom([]string{fakeArtist, "UCguest"}).Draw(t, "channel"), rapid.Bool().Draw(t, "subscribed"), rapid.Bool().Draw(t, "signedIn")
 		fakeLibrary.Store(fakeArtist, initial)
 		name := map[string]string{fakeArtist: "Aurora Vale", "UCguest": "Guest Artist"}[channel]
-		a := r.signedIn()
+		a := signedInApp(r)
 		if !signedIn {
 			a.account.session.Set(nil)
 		}

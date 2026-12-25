@@ -29,48 +29,6 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-type integrationsRapidTB struct {
-	*testing.T
-	rt       *rapid.T
-	cleanups []func()
-}
-
-func (r *integrationsRapidTB) Cleanup(f func())                  { r.cleanups = append(r.cleanups, f) }
-func (r *integrationsRapidTB) Fatalf(format string, args ...any) { r.rt.Fatalf(format, args...) }
-func (r *integrationsRapidTB) Fatal(args ...any)                 { r.rt.Fatal(args...) }
-func (r *integrationsRapidTB) Errorf(format string, args ...any) { r.rt.Errorf(format, args...) }
-func (r *integrationsRapidTB) Error(args ...any)                 { r.rt.Error(args...) }
-func (r *integrationsRapidTB) FailNow()                          { r.rt.FailNow() }
-func (r *integrationsRapidTB) Fail()                             { r.rt.Fail() }
-func (r *integrationsRapidTB) must(ok bool, format string, args ...any) {
-	if !ok {
-		r.rt.Fatalf(format, args...)
-	}
-}
-
-func (r *integrationsRapidTB) done() {
-	for i := len(r.cleanups) - 1; i >= 0; i-- {
-		r.cleanups[i]()
-	}
-	r.cleanups = nil
-	integrationsClearM3()
-}
-
-func integrationsClearM3() {
-	clear(testM3Active)
-	testM3Springs.m = nil
-}
-
-func (r *integrationsRapidTB) playback() *app {
-	a := newTestApp(r)
-	a.settings.AutoPlay = false
-	a.streams = audio.NewURLs(func(context.Context, string) (string, time.Duration, error) {
-		return "/nonexistent/track.m4a", 3 * time.Minute, nil
-	})
-	r.Cleanup(a.player.Stop)
-	return a
-}
-
 type integrationUI struct {
 	t  rapid.TB
 	tt *ui.Tester
@@ -78,9 +36,7 @@ type integrationUI struct {
 
 func (u integrationUI) click(s string) {
 	u.t.Helper()
-	if err := u.tt.Click(s); err != nil {
-		u.t.Fatal(err)
-	}
+	click(u.t, u.tt, s)
 }
 
 func (u integrationUI) rightClick(s string) {
@@ -98,9 +54,7 @@ func (u integrationUI) frames(n int) {
 
 func (u integrationUI) must(ok bool, format string, args ...any) {
 	u.t.Helper()
-	if !ok {
-		u.t.Fatalf(format, args...)
-	}
+	must(u.t, ok, format, args...)
 }
 
 func (u integrationUI) find(s string) ui.Rect {
@@ -126,18 +80,9 @@ func (u integrationUI) noFind(s string) {
 	u.must(!ok, "unexpected %q in %q", s, u.tt.Texts())
 }
 
-func (u integrationUI) has(s string) bool {
-	_, ok := u.tt.Find(s)
-	return ok
-}
-
 func signedInApp(t testing.TB) *app {
 	a := newTestApp(t)
-	auth, err := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.account.session.Set(&session{client: a.account.newClient(auth)})
+	signIn(t, a)
 	return a
 }
 
@@ -428,8 +373,8 @@ func TestSettingsSearch(tb *testing.T) {
 	})
 }
 
-func (r *integrationsRapidTB) openPlaylist(m integrationsPlaylistMusic) (*app, *ui.Tester) {
-	a := r.playback()
+func (r *rootUIRapidTB) openPlaylist(m integrationsPlaylistMusic) (*app, *ui.Tester) {
+	a, _ := playbackApp(r)
 	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: m}})
 	a.router.Push("/playlist/VLPL_rapid")
 	tt := newTester(r, a.view, 1000, 800)
@@ -439,7 +384,7 @@ func (r *integrationsRapidTB) openPlaylist(m integrationsPlaylistMusic) (*app, *
 
 func TestEveryPageDraws(tb *testing.T) {
 	resetFakes()
-	tb.Cleanup(integrationsClearM3)
+	tb.Cleanup(clearM3)
 	pages := []struct{ path, want string }{
 		{"/library", "Your library lives here"},
 		{"/search", "Find your next favourite"},
@@ -467,7 +412,7 @@ func TestEveryPageDraws(tb *testing.T) {
 
 func TestHomeSongColumns(tb *testing.T) {
 	resetFakes()
-	tb.Cleanup(integrationsClearM3)
+	tb.Cleanup(clearM3)
 	a := newTestApp(tb)
 	a.router.Push("/home")
 	tt := newTester(tb, a.view, 1200, 800)
@@ -504,7 +449,7 @@ func TestHomeSongColumns(tb *testing.T) {
 
 func TestPlaylistSorting(tb *testing.T) {
 	fields := []playlistSortField{playlistSortOriginal, playlistSortTitle, playlistSortArtist, playlistSortDuration}
-	rapid.Check(tb, func(t *rapid.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		n := rapid.IntRange(1, 8).Draw(t, "tracks")
 		tracks := make([]youtube.MusicItem, n)
 		artists := map[string]string{}
@@ -517,8 +462,6 @@ func TestPlaylistSorting(tb *testing.T) {
 			artists[tracks[i].VideoID], seconds[tracks[i].VideoID] = artist, sec
 		}
 		actions := rapid.SliceOfN(rapid.IntRange(0, 4), 1, 4).Draw(t, "actions")
-		r := &integrationsRapidTB{T: tb, rt: t}
-		defer r.done()
 		a, tt := r.openPlaylist(integrationsPlaylistMusic{tracks: tracks, pageSize: n})
 		u := integrationUI{t, tt}
 		u.click("Sort: Original order")
@@ -587,7 +530,7 @@ func TestPlaylistSorting(tb *testing.T) {
 
 func TestPlaylistSearch(tb *testing.T) {
 	words := []string{"Ameiro", "Nova", "Meteorite", "Kaori"}
-	rapid.Check(tb, func(t *rapid.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		n := rapid.IntRange(1, 7).Draw(t, "tracks")
 		tracks := make([]youtube.MusicItem, n)
 		titleWords, artists, allTitles := make([]string, n), make([]string, n), make([]string, n)
@@ -617,8 +560,6 @@ func TestPlaylistSearch(tb *testing.T) {
 				matched = append(matched, i)
 			}
 		}
-		r := &integrationsRapidTB{T: tb, rt: t}
-		defer r.done()
 		a, tt := r.openPlaylist(integrationsPlaylistMusic{tracks: tracks, pageSize: n})
 		u := integrationUI{t, tt}
 		rowTitles := func() []string {
@@ -664,7 +605,7 @@ func TestPlaylistSearch(tb *testing.T) {
 }
 
 func TestPlaylistSuggestions(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		total, count := rapid.IntRange(1, 4).Draw(t, "tracks"), rapid.IntRange(1, 12).Draw(t, "suggestions")
 		tracks, suggestions := make([]youtube.MusicItem, total), make([]youtube.MusicItem, count)
 		for i := range tracks {
@@ -673,9 +614,7 @@ func TestPlaylistSuggestions(tb *testing.T) {
 		for i := range suggestions {
 			suggestions[i] = youtube.MusicItem{VideoID: fmt.Sprintf("pick-%d", i), Title: fmt.Sprintf("Pick %d", i), Subtitle: "Someone"}
 		}
-		r := &integrationsRapidTB{T: tb, rt: t}
-		defer r.done()
-		a := r.playback()
+		a, _ := playbackApp(r)
 		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: integrationsPlaylistMusic{
 			tracks: tracks, suggestions: suggestions, pageSize: total,
 		}}})
@@ -708,7 +647,7 @@ func TestPlaylistSuggestions(tb *testing.T) {
 }
 
 func TestPlaylistPages(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		total, count := rapid.IntRange(1, 90).Draw(t, "tracks"), rapid.IntRange(0, 8).Draw(t, "suggestions")
 		tracks, suggestions := make([]youtube.MusicItem, total), make([]youtube.MusicItem, count)
 		for i := range tracks {
@@ -717,8 +656,6 @@ func TestPlaylistPages(tb *testing.T) {
 		for i := range suggestions {
 			suggestions[i] = youtube.MusicItem{VideoID: fmt.Sprintf("rapid-pick-%d", i), Title: fmt.Sprintf("Rapid Pick %d", i), Subtitle: "Someone"}
 		}
-		r := &integrationsRapidTB{T: tb, rt: t}
-		defer r.done()
 		a, _ := r.openPlaylist(integrationsPlaylistMusic{
 			tracks: tracks, suggestions: suggestions,
 			pageSize: rapid.IntRange(1, 25).Draw(t, "page size"),
@@ -729,14 +666,12 @@ func TestPlaylistPages(tb *testing.T) {
 }
 
 func TestPlaylistDownloads(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		total := rapid.IntRange(1, 80).Draw(t, "tracks")
 		tracks := make([]youtube.MusicItem, total)
 		for i := range tracks {
 			tracks[i] = youtube.MusicItem{VideoID: fmt.Sprintf("rapid-track-%d", i), Title: fmt.Sprintf("Rapid Track %d", i), Subtitle: "Someone"}
 		}
-		r := &integrationsRapidTB{T: tb, rt: t}
-		defer r.done()
 		a := newTestApp(r)
 		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: integrationsPlaylistMusic{
 			tracks: tracks, pageSize: rapid.IntRange(1, 20).Draw(t, "page size"),
@@ -750,11 +685,9 @@ func TestPlaylistDownloads(tb *testing.T) {
 }
 
 func TestPlayingBeforePlaylistLoads(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		resetFakes()
-		r := &integrationsRapidTB{T: tb, rt: t}
-		defer r.done()
-		a := r.playback()
+		a, _ := playbackApp(r)
 		var pending []func()
 		heldPage, heldQueue := false, false
 		a.run = func(work func()) {
@@ -808,13 +741,11 @@ func TestPlayingBeforePlaylistLoads(tb *testing.T) {
 }
 
 func TestSearchSuggestionChoices(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		resetFakes()
 		searches.Store(0)
 		start := rapid.SampledFrom([]string{"/search", "/explore"}).Draw(t, "page")
 		chooseSong := rapid.Bool().Draw(t, "song")
-		r := &integrationsRapidTB{T: tb, rt: t}
-		defer r.done()
 		a := newTestApp(r)
 		a.router.Push(start)
 		tt := newTester(r, a.view, 1000, 700)
@@ -880,7 +811,7 @@ func TestSettingsSearchUI(t *testing.T) {
 	a.router.Push("/settings")
 	u.frames(3)
 	u.noFind(searchPlaceholder)
-	u.must(!u.has("Account") || u.find("Account") != account, "Settings shows the account in its top bar")
+	u.must(!hasLink(u.tt, "Account") || u.find("Account") != account, "Settings shows the account in its top bar")
 	u.find("Search settings")
 	u.text("Sign in")
 	u.click("Search settings")
@@ -907,11 +838,11 @@ func TestSettingsSearchUI(t *testing.T) {
 	a.router.Push("/stats")
 	u.frames(3)
 	u.noFind("Search settings")
-	u.must(!u.has("Account") || u.find("Account") != account, "Stats shows the account in its top bar")
+	u.must(!hasLink(u.tt, "Account") || u.find("Account") != account, "Stats shows the account in its top bar")
 	a.router.Push("/home")
 	u.frames(3)
 	u.find(searchPlaceholder)
-	u.must(u.has("Account") && u.find("Account") == account, "the home page account button moved")
+	u.must(hasLink(u.tt, "Account") && u.find("Account") == account, "the home page account button moved")
 }
 
 func TestHomeShowMoreAppendsContinuationSections(t *testing.T) {
@@ -1861,7 +1792,7 @@ func TestPlaylistRadioOnlyReadsTheFirstPage(t *testing.T) {
 	resetFakes()
 	a, _ := playbackApp(t)
 	var continuations int
-	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: playbackRoundTrip(func(request *http.Request) (*http.Response, error) {
+	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
 			return nil, err
@@ -1881,7 +1812,7 @@ func TestPlaylistRadioOnlyReadsTheFirstPage(t *testing.T) {
 func TestPlaylistCardStillPlaysWhenItsContinuationFails(t *testing.T) {
 	resetFakes()
 	a, r := playbackApp(t)
-	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: playbackRoundTrip(func(request *http.Request) (*http.Response, error) {
+	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
 			return nil, err

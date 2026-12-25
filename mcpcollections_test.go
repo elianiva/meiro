@@ -27,8 +27,8 @@ func mcpLibraryResponse(body string) *http.Response {
 
 func setMCPLibraryTransport(t rapid.TB, a *app, route func(*http.Request, map[string]any) *http.Response) {
 	auth, err := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
-	mcpRequire(t, err == nil, "%v", err)
-	a.account.session.Peek().client = youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: artworkTransport(func(r *http.Request) (*http.Response, error) {
+	must(t, err == nil, "%v", err)
+	a.account.session.Peek().client = youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		var body map[string]any
 		if r.Body != nil {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -43,8 +43,8 @@ func setMCPLibraryTransport(t rapid.TB, a *app, route func(*http.Request, map[st
 	})}})
 }
 
-func mcpLibraryApp(r *mcpRapidTB, route func(*http.Request, map[string]any) *http.Response) *app {
-	a := r.signedIn()
+func mcpLibraryApp(r *rootUIRapidTB, route func(*http.Request, map[string]any) *http.Response) *app {
+	a := signedInApp(r)
 	a.settings.MCPControl = true
 	setMCPLibraryTransport(r, a, route)
 	return a
@@ -53,7 +53,7 @@ func mcpLibraryApp(r *mcpRapidTB, route func(*http.Request, map[string]any) *htt
 func mcpLibraryCall(t *rapid.T, a *app, name, args string) (map[string]any, error) {
 	value, err := a.mcpCall(t.Context(), name, json.RawMessage(args))
 	if err != nil {
-		mcpRequire(t, value == nil, "failed call returned account data")
+		must(t, value == nil, "failed call returned account data")
 		return nil, err
 	}
 	return value.(map[string]any), nil
@@ -79,16 +79,16 @@ func TestMCPLibraryInputValidation(t *testing.T) {
 		"playlist_add":      {`{"playlist_id":"PLok"}`, `{"playlist_id":"PLok","video_ids":[null]}`, `{"playlist_id":"PLok","video_ids":["aaaaaaaaaaa","aaaaaaaaaaa"]}`, `{"playlist_id":"MPRok","video_ids":["aaaaaaaaaaa"]}`},
 		"library_save":      {`{"collection_id":null}`, `{"collection_id":"PLok","saved":true}`},
 	}
-	mcpCheck(t, func(rt *rapid.T, _ *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, _ *rootUIRapidTB) {
 		tool := rapid.SampledFrom(slices.Sorted(maps.Keys(bad))).Draw(rt, "tool")
 		args := rapid.SampledFrom(bad[tool]).Draw(rt, "bad")
 		_, err := readMCPLibraryInput(tool, json.RawMessage(args))
-		mcpRequire(rt, err != nil, "%s accepted %s", tool, args)
+		must(rt, err != nil, "%s accepted %s", tool, args)
 	})
 }
 
 func TestMCPPlaylistCreatePrivate(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		suffix := rapid.StringOfN(rapid.RuneFrom(mcpTestAlphabet), 1, 12, -1).Draw(rt, "suffix")
 		title := "T" + rapid.StringOfN(rapid.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz ")), 0, 19, -1).Draw(rt, "title")
 		videos := make([]string, rapid.SampledFrom([]int{1, 2, 5, 50}).Draw(rt, "n"))
@@ -98,19 +98,19 @@ func TestMCPPlaylistCreatePrivate(t *testing.T) {
 		calls, seen := 0, map[string]any{}
 		a := mcpLibraryApp(r, func(req *http.Request, body map[string]any) *http.Response {
 			calls, seen = calls+1, body
-			mcpRequire(rt, req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/playlist/create"), "request %s %s", req.Method, req.URL.Path)
+			must(rt, req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/playlist/create"), "request %s %s", req.Method, req.URL.Path)
 			return mcpLibraryResponse(fmt.Sprintf(`{"playlistId":"VLPL%s"}`, suffix))
 		})
 		raw, _ := json.Marshal(map[string]any{"title": " " + title + " ", "video_ids": videos})
 		result, err := mcpLibraryCall(rt, a, "playlist_create", string(raw))
 		wantTitle := strings.TrimSpace(title)
-		mcpRequire(rt, err == nil && calls == 1 && seen["title"] == wantTitle && seen["privacyStatus"] == "PRIVATE" && fmt.Sprint(seen["videoIds"]) == fmt.Sprint(videos), "private create: %v %v %v", result, err, seen)
-		mcpRequire(rt, result["playlist_id"] == "PL"+suffix && result["privacy"] == "PRIVATE" && result["submitted_count"] == len(videos) && result["title"] == wantTitle, "create result: %v", result)
+		must(rt, err == nil && calls == 1 && seen["title"] == wantTitle && seen["privacyStatus"] == "PRIVATE" && fmt.Sprint(seen["videoIds"]) == fmt.Sprint(videos), "private create: %v %v %v", result, err, seen)
+		must(rt, result["playlist_id"] == "PL"+suffix && result["privacy"] == "PRIVATE" && result["submitted_count"] == len(videos) && result["title"] == wantTitle, "create result: %v", result)
 	})
 }
 
 func TestMCPPlaylistAdd(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		n := rapid.SampledFrom([]int{1, 2, 5, 25}).Draw(rt, "n")
 		var first, second, missing, all []string
 		buckets := [3]*[]string{&first, &second, &missing}
@@ -169,13 +169,13 @@ func TestMCPPlaylistAdd(t *testing.T) {
 		if len(missing) == 0 {
 			wantWrites = 0
 		}
-		mcpRequire(rt, err == nil && calls == wantBrowses && writes == wantWrites && (wantWrites == 0 || slices.Equal(sent, missing)), "err %v, %d/%d browses, %d/%d writes, sent %v want %v", err, calls, wantBrowses, writes, wantWrites, sent, missing)
-		mcpRequire(rt, *result["added_count"].(*int) == len(missing) && *result["skipped_duplicates"].(*int) == n-len(missing) && result["submitted_count"] == n, "counts = %v", result)
+		must(rt, err == nil && calls == wantBrowses && writes == wantWrites && (wantWrites == 0 || slices.Equal(sent, missing)), "err %v, %d/%d browses, %d/%d writes, sent %v want %v", err, calls, wantBrowses, writes, wantWrites, sent, missing)
+		must(rt, *result["added_count"].(*int) == len(missing) && *result["skipped_duplicates"].(*int) == n-len(missing) && result["submitted_count"] == n, "counts = %v", result)
 	})
 }
 
 func TestMCPPlaylistBatch(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		scenario := rapid.SampledFrom([]string{"verified", "missing", "partial", "unknown", "unmatched", "refused", "timeout"}).Draw(rt, "scenario")
 		n := rapid.IntRange(1, 4).Draw(rt, "n")
 		ids := make([]string, n)
@@ -191,16 +191,16 @@ func TestMCPPlaylistBatch(t *testing.T) {
 		a := mcpLibraryApp(r, func(req *http.Request, body map[string]any) *http.Response {
 			if strings.HasSuffix(req.URL.Path, "/browse") {
 				browses++
-				mcpRequire(rt, body["browseId"] == "VLPLexample", "browse ID %v", body["browseId"])
+				must(rt, body["browseId"] == "VLPLexample", "browse ID %v", body["browseId"])
 				return mcpLibraryResponse(mcpOwnerHeader("PRIVATE", "PLexample", "PLexample", false))
 			}
 			writes++
-			mcpRequire(rt, req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/browse/edit_playlist") && body["playlistId"] == "PLexample", "batch endpoint or ID: %v", body)
+			must(rt, req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/browse/edit_playlist") && body["playlistId"] == "PLexample", "batch endpoint or ID: %v", body)
 			actions, _ := body["actions"].([]any)
-			mcpRequire(rt, len(actions) == n, "action count = %d, want %d", len(actions), n)
+			must(rt, len(actions) == n, "action count = %d, want %d", len(actions), n)
 			for i, item := range actions {
 				action := item.(map[string]any)
-				mcpRequire(rt, len(action) == 3 && action["action"] == "ACTION_ADD_VIDEO" && action["dedupeOption"] == "DEDUPE_OPTION_SKIP" && action["addedVideoId"] == ids[i], "unexpected action %v", action)
+				must(rt, len(action) == 3 && action["action"] == "ACTION_ADD_VIDEO" && action["dedupeOption"] == "DEDUPE_OPTION_SKIP" && action["addedVideoId"] == ids[i], "unexpected action %v", action)
 			}
 			switch scenario {
 			case "timeout":
@@ -222,24 +222,24 @@ func TestMCPPlaylistBatch(t *testing.T) {
 		})
 		raw, _ := json.Marshal(map[string]any{"playlist_id": "VLPLexample", "video_ids": ids})
 		result, err := a.mcpCall(rt.Context(), "playlist_add", raw)
-		mcpRequire(rt, browses == 1 && writes == 1, "%d browses, %d writes", browses, writes)
+		must(rt, browses == 1 && writes == 1, "%d browses, %d writes", browses, writes)
 		switch scenario {
 		case "verified":
 			batch := result.(map[string]any)
 			wantAdded := len(slices.DeleteFunc(slices.Clone(mask), func(b bool) bool { return !b }))
-			mcpRequire(rt, err == nil && *batch["added_count"].(*int) == wantAdded && *batch["skipped_duplicates"].(*int) == n-wantAdded && batch["submitted_count"] == n, "batch = %v, %v", batch, err)
+			must(rt, err == nil && *batch["added_count"].(*int) == wantAdded && *batch["skipped_duplicates"].(*int) == n-wantAdded && batch["submitted_count"] == n, "batch = %v, %v", batch, err)
 		case "missing":
 			batch := result.(map[string]any)
-			mcpRequire(rt, err == nil && batch["added_count"].(*int) == nil && batch["skipped_duplicates"].(*int) == nil, "missing counts: %v, %v", batch, err)
+			must(rt, err == nil && batch["added_count"].(*int) == nil && batch["skipped_duplicates"].(*int) == nil, "missing counts: %v, %v", batch, err)
 		default:
 			part := map[string]string{"partial": "could not be verified", "unknown": "could not be verified", "unmatched": "could not be verified", "timeout": "could not be verified", "refused": "refused"}[scenario]
-			mcpRequire(rt, err != nil && strings.Contains(err.Error(), part) && result == nil, "expected %q, got %v and %v", part, result, err)
+			must(rt, err != nil && strings.Contains(err.Error(), part) && result == nil, "expected %q, got %v and %v", part, result, err)
 		}
 	})
 }
 
 func TestMCPLibraryLongThrottleRecovery(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		retry, calls := rapid.IntRange(301, 900).Draw(rt, "retry"), 0
 		a := mcpLibraryApp(r, func(_ *http.Request, _ map[string]any) *http.Response {
 			calls++
@@ -249,19 +249,19 @@ func TestMCPLibraryLongThrottleRecovery(t *testing.T) {
 			return mcpLibraryResponse("{}")
 		})
 		_, err := mcpLibraryCall(rt, a, "library_list", "{}")
-		mcpRequire(rt, err != nil && strings.Contains(err.Error(), "turn AI control off and on") && strings.Contains(err.Error(), fmt.Sprintf("wait %d seconds", retry)), "long throttle: %v", err)
+		must(rt, err != nil && strings.Contains(err.Error(), "turn AI control off and on") && strings.Contains(err.Error(), fmt.Sprintf("wait %d seconds", retry)), "long throttle: %v", err)
 		a.mcpLibrary.pauseUntil, a.mcpLibrary.limits[0] = time.Now().Add(-time.Second), mcpcontrol.Limiter{}
 		_, err = mcpLibraryCall(rt, a, "library_list", "{}")
-		mcpRequire(rt, errors.Is(err, errMCPLibraryReenable) && calls == 1, "resumed before toggling: %v, %d", err, calls)
+		must(rt, errors.Is(err, errMCPLibraryReenable) && calls == 1, "resumed before toggling: %v, %d", err, calls)
 		a.reloadSettings([]byte(`{"mcpControl":false}`))
 		a.reloadSettings([]byte(`{"mcpControl":true}`))
 		_, err = mcpLibraryCall(rt, a, "library_list", "{}")
-		mcpRequire(rt, err == nil && calls == 2, "did not resume: %v, %d", err, calls)
+		must(rt, err == nil && calls == 2, "did not resume: %v, %d", err, calls)
 	})
 }
 
 func TestMCPLibrarySave(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		scenario := rapid.SampledFrom([]string{"save", "already", "mismatch", "wrong-album", "refusal", "unverified"}).Draw(rt, "scenario")
 		album, vl := rapid.Bool().Draw(rt, "album"), rapid.Bool().Draw(rt, "vl")
 		suffix := rapid.StringOfN(rapid.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz0123456789")), 1, 10, -1).Draw(rt, "suffix")
@@ -283,11 +283,11 @@ func TestMCPLibrarySave(t *testing.T) {
 				if !album {
 					wantBrowse = "VL" + id
 				}
-				mcpRequire(rt, body["browseId"] == wantBrowse, "browse ID %v, want %q", body["browseId"], wantBrowse)
+				must(rt, body["browseId"] == wantBrowse, "browse ID %v, want %q", body["browseId"], wantBrowse)
 				return mcpLibraryResponse(mcpSaveHeader(target, saved || writes > 0 && scenario != "unverified"))
 			}
 			writes++
-			mcpRequire(rt, strings.HasSuffix(req.URL.Path, "/like/like") && body["target"].(map[string]any)["playlistId"] == target, "write endpoint/target: %s %v", req.URL.Path, body["target"])
+			must(rt, strings.HasSuffix(req.URL.Path, "/like/like") && body["target"].(map[string]any)["playlistId"] == target, "write endpoint/target: %s %v", req.URL.Path, body["target"])
 			if scenario == "refusal" {
 				return mcpLibraryResponse(`{"actions":[{"showEngagementPanelEndpoint":{}}]}`)
 			}
@@ -295,20 +295,20 @@ func TestMCPLibrarySave(t *testing.T) {
 		})
 		result, err := mcpLibraryCall(rt, a, "library_save", fmt.Sprintf(`{"collection_id":%q}`, inputID))
 		want := map[string][2]int{"save": {2, 1}, "already": {1, 0}, "mismatch": {1, 0}, "wrong-album": {1, 0}, "refusal": {1, 1}, "unverified": {2, 1}}[scenario]
-		mcpRequire(rt, browses == want[0] && writes == want[1] && a.account.session.Peek() != nil, "browses %d/%d, writes %d/%d", browses, want[0], writes, want[1])
+		must(rt, browses == want[0] && writes == want[1] && a.account.session.Peek() != nil, "browses %d/%d, writes %d/%d", browses, want[0], writes, want[1])
 		problem := map[string]string{"mismatch": "matching save target", "wrong-album": "matching save target", "refusal": "refused", "unverified": "could not be verified"}[scenario]
 		if problem != "" {
-			mcpRequire(rt, err != nil && strings.Contains(err.Error(), problem), "save = %v, %v", result, err)
+			must(rt, err != nil && strings.Contains(err.Error(), problem), "save = %v, %v", result, err)
 			return
 		}
-		mcpRequire(rt, err == nil && result["saved"] == true && result["changed"] == !saved && result["collection_id"] == id, "save = %v, %v", result, err)
+		must(rt, err == nil && result["saved"] == true && result["changed"] == !saved && result["collection_id"] == id, "save = %v, %v", result, err)
 	})
 }
 
 func mcpPaginate(rt *rapid.T, a *app, tool, idKey string, base map[string]any, limit int) []string {
 	cursor, got := "", []string{}
 	for step := 0; ; step++ {
-		mcpRequire(rt, step <= 60, "pagination did not finish")
+		must(rt, step <= 60, "pagination did not finish")
 		args := maps.Clone(base)
 		args["limit"] = limit
 		if cursor != "" {
@@ -317,15 +317,15 @@ func mcpPaginate(rt *rapid.T, a *app, tool, idKey string, base map[string]any, l
 		raw, _ := json.Marshal(args)
 		a.mcpLibrary.limits[0] = mcpcontrol.Limiter{}
 		reply, err := mcpLibraryCall(rt, a, tool, string(raw))
-		mcpRequire(rt, err == nil && (tool != "collection_tracks" || reply["title"] == "Collection" && reply["collection_id"] == "PLexample" && reply["kind"] == "playlist"), "page %v, %v", reply, err)
+		must(rt, err == nil && (tool != "collection_tracks" || reply["title"] == "Collection" && reply["collection_id"] == "PLexample" && reply["kind"] == "playlist"), "page %v, %v", reply, err)
 		items, _ := reply["items"].([]any)
-		mcpRequire(rt, len(items) <= limit, "page has %d items over limit %d", len(items), limit)
+		must(rt, len(items) <= limit, "page has %d items over limit %d", len(items), limit)
 		for _, item := range items {
 			got = append(got, item.(map[string]string)[idKey])
 		}
 		more, _ := reply["has_more"].(bool)
 		next, _ := reply["next_cursor"].(string)
-		mcpRequire(rt, more == (next != "") && (!more || len(next) <= 128 && next != cursor && !strings.HasPrefix(next, "tok")), "bad cursor %q with has_more %v", next, more)
+		must(rt, more == (next != "") && (!more || len(next) <= 128 && next != cursor && !strings.HasPrefix(next, "tok")), "bad cursor %q with has_more %v", next, more)
 		if !more {
 			return got
 		}
@@ -334,7 +334,7 @@ func mcpPaginate(rt *rapid.T, a *app, tool, idKey string, base map[string]any, l
 }
 
 func TestMCPLibraryPagination(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		kind, limit := rapid.SampledFrom([]string{"playlists", "albums", "all"}).Draw(rt, "kind"), rapid.IntRange(1, 4).Draw(rt, "limit")
 		base := make([]string, rapid.IntRange(1, 8).Draw(rt, "base"))
 		for i := range base {
@@ -361,7 +361,7 @@ func TestMCPLibraryPagination(t *testing.T) {
 			calls++
 			token, _ := body["continuation"].(string)
 			p, atoiErr := strconv.Atoi("0" + strings.TrimPrefix(token, "tok"))
-			mcpRequire(rt, atoiErr == nil && p < pageCount && (p > 0 || token == ""), "unexpected continuation %q", token)
+			must(rt, atoiErr == nil && p < pageCount && (p > 0 || token == ""), "unexpected continuation %q", token)
 			rows := make([]string, len(pages[p]))
 			for i, id := range pages[p] {
 				rows[i] = fmt.Sprintf(`{"musicTwoRowItemRenderer":{"title":{"simpleText":%q},"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}}`, id, id)
@@ -373,12 +373,12 @@ func TestMCPLibraryPagination(t *testing.T) {
 			return mcpLibraryResponse(fmt.Sprintf(`{"contents":{"gridRenderer":{"contents":[%s],"continuations":[{"nextContinuationData":{"continuation":"tok%d"}}]}}}`, joined, p+1))
 		})
 		got := mcpPaginate(rt, a, "library_list", "collection_id", map[string]any{"kind": kind}, limit)
-		mcpRequire(rt, slices.Equal(got, expected) && calls == pageCount, "pages covered %v, want %v in %d calls for %d pages", got, expected, calls, pageCount)
+		must(rt, slices.Equal(got, expected) && calls == pageCount, "pages covered %v, want %v in %d calls for %d pages", got, expected, calls, pageCount)
 	})
 }
 
 func TestMCPCollectionTrackPagination(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		limit, pageCount := rapid.IntRange(1, 4).Draw(rt, "limit"), rapid.IntRange(1, 4).Draw(rt, "pages")
 		pages, styles := make([][]string, pageCount), rapid.SliceOfN(rapid.Bool(), pageCount, pageCount).Draw(rt, "styles")
 		var expected []string
@@ -419,19 +419,19 @@ func TestMCPCollectionTrackPagination(t *testing.T) {
 			calls++
 			token, _ := body["continuation"].(string)
 			p, atoiErr := strconv.Atoi("0" + strings.TrimPrefix(token, "tok"))
-			mcpRequire(rt, atoiErr == nil && p < pageCount && (p > 0 || token == ""), "unexpected continuation %q", token)
+			must(rt, atoiErr == nil && p < pageCount && (p > 0 || token == ""), "unexpected continuation %q", token)
 			if p == 0 {
-				mcpRequire(rt, body["browseId"] == "VLPLexample", "browse ID %v", body["browseId"])
+				must(rt, body["browseId"] == "VLPLexample", "browse ID %v", body["browseId"])
 			}
 			return mcpLibraryResponse(buildPage(p))
 		})
 		got := mcpPaginate(rt, a, "collection_tracks", "video_id", map[string]any{"collection_id": "VLPLexample"}, limit)
-		mcpRequire(rt, slices.Equal(got, expected) && calls == pageCount, "pages covered %v, want %v in %d calls for %d pages", got, expected, calls, pageCount)
+		must(rt, slices.Equal(got, expected) && calls == pageCount, "pages covered %v, want %v in %d calls for %d pages", got, expected, calls, pageCount)
 	})
 }
 
 func TestMCPLibraryCursors(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, _ *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, _ *rootUIRapidTB) {
 		now := time.Unix(rapid.Int64Range(1, 1_000_000).Draw(rt, "now"), 0)
 		first, other := &session{accountIndex: 1}, &session{accountIndex: 2}
 		next := rapid.StringOfN(rapid.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz")), 1, 20, -1).Draw(rt, "cursor")
@@ -463,19 +463,19 @@ func TestMCPLibraryCursors(t *testing.T) {
 		}
 		got, err := state.openScan(input, use, now)
 		if mutation != "valid" {
-			mcpRequire(rt, err != nil && (mutation != "busy" || strings.Contains(err.Error(), "already in use")) && (mutation != "full" || errors.Is(err, errMCPLibraryScanLimit)) && (mutation == "busy" || mutation == "full" || errors.Is(err, errMCPLibraryCursor)), "%s cursor: %v", mutation, err)
+			must(rt, err != nil && (mutation != "busy" || strings.Contains(err.Error(), "already in use")) && (mutation != "full" || errors.Is(err, errMCPLibraryScanLimit)) && (mutation == "busy" || mutation == "full" || errors.Is(err, errMCPLibraryCursor)), "%s cursor: %v", mutation, err)
 			return
 		}
-		mcpRequire(rt, err == nil && got == scan, "valid cursor rejected: %v", err)
+		must(rt, err == nil && got == scan, "valid cursor rejected: %v", err)
 		state.scanGeneration = 1
 		_, err = state.deliverScan(&mcpLibraryOp{input: input, scan: scan}, &youtube.BrowseResult{})
-		mcpRequire(rt, errors.Is(err, errMCPLibraryCursor), "delivery ignored the scan generation: %v", err)
+		must(rt, errors.Is(err, errMCPLibraryCursor), "delivery ignored the scan generation: %v", err)
 	})
 }
 
 func TestMCPLibraryAccessChangesAndSessionRecheck(t *testing.T) {
 	cases := [][2]string{{"before", "revoke"}, {"before", "sign out"}, {"preflight", "revoke"}, {"preflight", "sign out"}, {"preflight", "channel"}, {"post", "revoke"}, {"post", "sign out"}, {"post", "channel"}}
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		if rapid.Bool().Draw(rt, "access") {
 			c := rapid.SampledFrom(cases).Draw(rt, "case")
 			var a *app
@@ -511,9 +511,9 @@ func TestMCPLibraryAccessChangesAndSessionRecheck(t *testing.T) {
 			}
 			_, err := mcpLibraryCall(rt, a, "playlist_add", `{"playlist_id":"PLexample","video_ids":["aaaaaaaaaaa"]}`)
 			want := map[string][2]int{"before": {0, 0}, "preflight": {1, 0}, "post": {1, 1}}[c[0]]
-			mcpRequire(rt, err != nil && (c[0] != "post" || errors.Is(err, errMCPLibraryUnknown)) && browses == want[0] && writes == want[1], "phase %v: err %v, %d/%d, %d/%d", c, err, browses, want[0], writes, want[1])
+			must(rt, err != nil && (c[0] != "post" || errors.Is(err, errMCPLibraryUnknown)) && browses == want[0] && writes == want[1], "phase %v: err %v, %d/%d, %d/%d", c, err, browses, want[0], writes, want[1])
 			_, err = mcpLibraryCall(rt, a, "library_list", "{}")
-			mcpRequire(rt, (err == nil) == (c[1] == "channel"), "library access after %s: %v", c[1], err)
+			must(rt, (err == nil) == (c[1] == "channel"), "library access after %s: %v", c[1], err)
 			return
 		}
 		renew := rapid.Bool().Draw(rt, "renew")
@@ -523,7 +523,7 @@ func TestMCPLibraryAccessChangesAndSessionRecheck(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader("private-diagnostic")), Header: make(http.Header)}
 		})
 		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-			return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: artworkTransport(func(r *http.Request) (*http.Response, error) {
+			return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				if strings.HasSuffix(r.URL.Path, "/account/account_menu") {
 					checks++
 					if renew && r.Header.Get("Cookie") == "SAPISID=fresh" {
@@ -546,17 +546,17 @@ func TestMCPLibraryAccessChangesAndSessionRecheck(t *testing.T) {
 		}
 		before := a.account.session.Peek()
 		_, err := mcpLibraryCall(rt, a, "library_list", "{}")
-		mcpRequire(rt, err != nil && !strings.Contains(err.Error(), "private-diagnostic") && browseCalls == 1, "unexpected rejected read: %v", err)
+		must(rt, err != nil && !strings.Contains(err.Error(), "private-diagnostic") && browseCalls == 1, "unexpected rejected read: %v", err)
 		ok := checks == 1 && a.account.session.Peek() == nil && a.account.expired.Peek() != "" && a.settings.MCPControl
 		if renew {
 			ok = checks == 2 && imports == 1 && a.account.session.Peek() != nil && a.account.session.Peek() != before && a.settings.MCPControl
 		}
-		mcpRequire(rt, ok, "session recheck: checks=%d imports=%d renew=%v", checks, imports, renew)
+		must(rt, ok, "session recheck: checks=%d imports=%d renew=%v", checks, imports, renew)
 	})
 }
 
 func TestMCPLibrarySharedWriteBudget(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		allowed := func(times []time.Time, at time.Time, count int, gap time.Duration) bool {
 			recent := slices.DeleteFunc(slices.Clone(times), func(t0 time.Time) bool { return at.Sub(t0) >= time.Minute })
 			return len(recent) < count && (gap == 0 || len(recent) == 0 || at.Sub(recent[len(recent)-1]) >= gap)
@@ -573,26 +573,26 @@ func TestMCPLibrarySharedWriteBudget(t *testing.T) {
 			count, toolGap := map[string]int{"playlist_add": 4, "library_save": 4, "playlist_create": 2}[tool], map[string]time.Duration{"playlist_add": 10 * time.Second, "library_save": 10 * time.Second, "playlist_create": 15 * time.Second}[tool]
 			wantOK := allowed(shared, at, 6, 5*time.Second) && allowed(*per, at, count, toolGap)
 			err := state.charge(at, tool)
-			mcpRequire(rt, (err == nil) == wantOK, "%s after %v: err=%v, want allowed=%v", tool, gaps[:i+1], err, wantOK)
+			must(rt, (err == nil) == wantOK, "%s after %v: err=%v, want allowed=%v", tool, gaps[:i+1], err, wantOK)
 			if wantOK {
 				shared, *per = append(shared, at), append(*per, at)
 			}
 		}
-		mcpRequire(rt, state.charge(at.Add(time.Minute), "playlist_add") == nil, "rejected write consumed the budget")
+		must(rt, state.charge(at.Add(time.Minute), "playlist_add") == nil, "rejected write consumed the budget")
 		calls := 0
 		a := mcpLibraryApp(r, func(_ *http.Request, _ map[string]any) *http.Response {
 			calls++
 			return mcpLibraryResponse("{}")
 		})
 		_, err := mcpLibraryCall(rt, a, "playlist_create", `{"title":"valid"}`)
-		mcpRequire(rt, errors.Is(err, errMCPLibraryUnknown), "valid request did not reach transport: %v", err)
+		must(rt, errors.Is(err, errMCPLibraryUnknown), "valid request did not reach transport: %v", err)
 		_, err = mcpLibraryCall(rt, a, "library_save", `{"collection_id":"PLexample"}`)
-		mcpRequire(rt, err != nil && strings.Contains(err.Error(), "wait") && calls == 1, "write charge failed: %v %d", err, calls)
+		must(rt, err != nil && strings.Contains(err.Error(), "wait") && calls == 1, "write charge failed: %v %d", err, calls)
 	})
 }
 
 func TestMCPLibraryConcurrentWritesAndSignedOutGate(t *testing.T) {
-	mcpCheck(t, func(rt *rapid.T, r *mcpRapidTB) {
+	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
 		calls := 0
 		a := mcpLibraryApp(r, func(_ *http.Request, _ map[string]any) *http.Response {
 			calls++
@@ -602,14 +602,14 @@ func TestMCPLibraryConcurrentWritesAndSignedOutGate(t *testing.T) {
 		a.run = func(fn func()) { work = fn }
 		raw := json.RawMessage(`{"title":"First client"}`)
 		first, err := a.startMCPLibrary(rt.Context(), "playlist_create", raw, make(chan struct{}))
-		mcpRequire(rt, err == nil && work != nil, "could not schedule first write")
+		must(rt, err == nil && work != nil, "could not schedule first write")
 		_, err = mcpLibraryCall(rt, a, "library_save", `{"collection_id":"PLexample"}`)
-		mcpRequire(rt, errors.Is(err, errMCPLibraryBusy) && calls == 0, "another client passed the in-flight write guard")
+		must(rt, errors.Is(err, errMCPLibraryBusy) && calls == 0, "another client passed the in-flight write guard")
 		work()
 		result := <-first.result
-		mcpRequire(rt, result.err == nil && calls == 1, "scheduled write = %v, requests %d", result.err, calls)
+		must(rt, result.err == nil && calls == 1, "scheduled write = %v, requests %d", result.err, calls)
 		a.account.session.Set(nil)
 		_, err = mcpLibraryCall(rt, a, "library_list", `{}`)
-		mcpRequire(rt, errors.Is(err, errMCPLibrarySession) && calls == 1, "signed-out call passed the session guard")
+		must(rt, errors.Is(err, errMCPLibrarySession) && calls == 1, "signed-out call passed the session guard")
 	})
 }

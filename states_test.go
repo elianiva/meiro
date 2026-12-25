@@ -40,8 +40,7 @@ func stateApp(t *testing.T, s *switchable, signedIn bool) *app {
 	}
 	a.account.newClient, a.account.public = make, make(nil)
 	if signedIn {
-		auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
-		a.account.session.Set(&session{client: make(auth)})
+		signIn(t, a)
 	}
 	return a
 }

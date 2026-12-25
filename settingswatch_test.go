@@ -40,18 +40,18 @@ func TestSettingsWatcherNoticesChangesToWatchedFiles(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		dir := t.TempDir()
 		settingsPath, colorsPath := filepath.Join(dir, "settings.json"), filepath.Join(dir, "colors.json")
-		scrobbleMust(rt, os.WriteFile(settingsPath, []byte(`{}`), 0o600) == nil && os.WriteFile(colorsPath, []byte(`{}`), 0o600) == nil, "seeding the watched files")
+		must(rt, os.WriteFile(settingsPath, []byte(`{}`), 0o600) == nil && os.WriteFile(colorsPath, []byte(`{}`), 0o600) == nil, "seeding the watched files")
 		changed := make(chan struct{}, 10)
 		watcher, err := newSettingsWatcher(dir, "settings.json", 5*time.Millisecond, func() { changed <- struct{}{} }, "colors.json")
-		scrobbleMust(rt, err == nil, "watching settings: %v", err)
+		must(rt, err == nil, "watching settings: %v", err)
 		stop, done := make(chan struct{}), make(chan error, 1)
 		go func() { done <- watcher.run(stop) }()
-		rt.Cleanup(func() { close(stop); err := <-done; scrobbleMust(t, err == nil, "watching settings: %v", err) })
+		rt.Cleanup(func() { close(stop); err := <-done; must(t, err == nil, "watching settings: %v", err) })
 		switch action := rapid.SampledFrom([]string{"atomic", "other", "remove"}).Draw(rt, "action"); action {
 		case "atomic":
 			tmp := filepath.Join(dir, "settings.json.tmp")
 			seed := "#" + rapid.StringMatching(`[0-9a-f]{6}`).Draw(rt, "seed")
-			scrobbleMust(rt, os.WriteFile(tmp, []byte(`{"seed":"`+seed+`"}`), 0o600) == nil && os.Rename(tmp, settingsPath) == nil, "atomic write")
+			must(rt, os.WriteFile(tmp, []byte(`{"seed":"`+seed+`"}`), 0o600) == nil && os.Rename(tmp, settingsPath) == nil, "atomic write")
 			select {
 			case <-changed:
 			case <-time.After(2 * time.Second):
@@ -59,14 +59,14 @@ func TestSettingsWatcherNoticesChangesToWatchedFiles(t *testing.T) {
 			}
 		case "other":
 			name := "other-" + rapid.StringMatching(`[a-z]{3,8}`).Draw(rt, "name") + ".json"
-			scrobbleMust(rt, os.WriteFile(filepath.Join(dir, name), []byte(`{}`), 0o600) == nil, "writing %s", name)
+			must(rt, os.WriteFile(filepath.Join(dir, name), []byte(`{}`), 0o600) == nil, "writing %s", name)
 			select {
 			case <-changed:
 				rt.Fatalf("%s triggered the settings watcher", name)
 			case <-time.After(30 * time.Millisecond):
 			}
 		case "remove":
-			scrobbleMust(rt, os.Remove(colorsPath) == nil, "removing colors.json")
+			must(rt, os.Remove(colorsPath) == nil, "removing colors.json")
 			select {
 			case <-changed:
 			case <-time.After(2 * time.Second):
@@ -93,12 +93,12 @@ func TestSettingsFileChangesWaitForAWholeFile(t *testing.T) {
 		next.Seed = seed
 		data, _ := json.MarshalIndent(next, "", "  ")
 		cut := rapid.IntRange(1, len(data)-1).Draw(rt, "cut")
-		scrobbleMust(rt, os.WriteFile(path, data[:cut], 0o600) == nil, "writing a partial file")
+		must(rt, os.WriteFile(path, data[:cut], 0o600) == nil, "writing a partial file")
 		a.checkSettings()
-		scrobbleMust(rt, a.settings.Seed == "#6750a4", "a half-written file changed the settings: %q", a.settings.Seed)
+		must(rt, a.settings.Seed == "#6750a4", "a half-written file changed the settings: %q", a.settings.Seed)
 		watchedSettings(rt, path, next)
 		a.checkSettings()
-		scrobbleMust(rt, a.settings.Seed == seed, "the whole file did not apply: %q, want %q", a.settings.Seed, seed)
+		must(rt, a.settings.Seed == seed, "the whole file did not apply: %q, want %q", a.settings.Seed, seed)
 	})
 }
 
@@ -118,10 +118,10 @@ func TestSettingsFileChangesLeaveAPendingAppWriteAlone(t *testing.T) {
 		}
 		a.settings.Seed = kept
 		a.saveSettings()
-		scrobbleMust(rt, a.saver.Pending(), "the save is not pending")
+		must(rt, a.saver.Pending(), "the save is not pending")
 		watchedSettings(rt, path, next)
 		a.checkSettings()
-		scrobbleMust(rt, a.settings.Seed == kept, "the file overrode a pending app write: %q", a.settings.Seed)
+		must(rt, a.settings.Seed == kept, "the file overrode a pending app write: %q", a.settings.Seed)
 		a.saver.Wait()
 	})
 }
@@ -165,18 +165,18 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 		a.checkSettings()
 		wantTray := next.ShowTray && runtime.GOOS != "darwin"
 		wantNotify := next.NotifyTrack && runtime.GOOS != "darwin"
-		scrobbleMust(rt, a.settings.Seed == next.Seed && a.settings.Mode == next.Mode, "theme settings did not reload: %+v", a.settings)
-		scrobbleMust(rt, a.settings.Channel == "channel-1" && a.settings.AccountIndex == 2 && a.settings.AccountEmail == "me@example.test" && a.settings.SignInSource == "firefox" && a.settings.LastFMUser == "neo" && a.settings.CacheDirectory == cacheDir, "account settings changed from the file: %+v", a.settings)
-		scrobbleMust(rt, a.settings.ShowTray == wantTray && a.settings.NotifyTrack == wantNotify && a.settings.WavyProgress == next.WavyProgress && a.settings.AutoSkipDisliked == next.AutoSkipDisliked && a.settings.ExcludeAIGenerated == next.ExcludeAIGenerated && a.settings.Dynamic == next.Dynamic && a.settings.Matugen == next.Matugen, "reloaded settings = %+v, want %+v", a.settings, next)
-		scrobbleMust(rt, runtime.GOOS == "darwin" || a.trayEnabled() == wantTray, "tray enabled = %t, want %t", a.trayEnabled(), wantTray)
-		scrobbleMust(rt, a.volume == next.Volume && math.Abs(a.player.Volume()-next.Volume/100) <= 0.001, "volume = %v / %v, want %v", a.volume, a.player.Volume(), next.Volume)
-		scrobbleMust(rt, a.settings.EQOn == next.EQOn && slices.Equal(a.eqApplied[:], next.EQBands), "eq on = %t, applied bands = %v, want %t and %v", a.settings.EQOn, a.eqApplied, next.EQOn, next.EQBands)
-		scrobbleMust(rt, a.player.Crossfade() == time.Duration(next.CrossfadeSeconds)*time.Second, "crossfade = %v, want %ds", a.player.Crossfade(), next.CrossfadeSeconds)
+		must(rt, a.settings.Seed == next.Seed && a.settings.Mode == next.Mode, "theme settings did not reload: %+v", a.settings)
+		must(rt, a.settings.Channel == "channel-1" && a.settings.AccountIndex == 2 && a.settings.AccountEmail == "me@example.test" && a.settings.SignInSource == "firefox" && a.settings.LastFMUser == "neo" && a.settings.CacheDirectory == cacheDir, "account settings changed from the file: %+v", a.settings)
+		must(rt, a.settings.ShowTray == wantTray && a.settings.NotifyTrack == wantNotify && a.settings.WavyProgress == next.WavyProgress && a.settings.AutoSkipDisliked == next.AutoSkipDisliked && a.settings.ExcludeAIGenerated == next.ExcludeAIGenerated && a.settings.Dynamic == next.Dynamic && a.settings.Matugen == next.Matugen, "reloaded settings = %+v, want %+v", a.settings, next)
+		must(rt, runtime.GOOS == "darwin" || a.trayEnabled() == wantTray, "tray enabled = %t, want %t", a.trayEnabled(), wantTray)
+		must(rt, a.volume == next.Volume && math.Abs(a.player.Volume()-next.Volume/100) <= 0.001, "volume = %v / %v, want %v", a.volume, a.player.Volume(), next.Volume)
+		must(rt, a.settings.EQOn == next.EQOn && slices.Equal(a.eqApplied[:], next.EQBands), "eq on = %t, applied bands = %v, want %t and %v", a.settings.EQOn, a.eqApplied, next.EQOn, next.EQBands)
+		must(rt, a.player.Crossfade() == time.Duration(next.CrossfadeSeconds)*time.Second, "crossfade = %v, want %ds", a.player.Crossfade(), next.CrossfadeSeconds)
 		playPause, _ := a.keyMap().Primary(keymap.PlayPause)
 		wantKey, ok := keymap.Parse(next.Shortcuts["playPause"])
-		scrobbleMust(rt, ok && playPause == wantKey, "play/pause is on %s, want %s", playPause, wantKey)
+		must(rt, ok && playPause == wantKey, "play/pause is on %s, want %s", playPause, wantKey)
 		present := a.queue.find("ai") >= 0
-		scrobbleMust(rt, present != next.ExcludeAIGenerated && a.current.Peek().VideoID == "current", "AI-marked track present = %t, current %s", present, a.current.Peek().VideoID)
+		must(rt, present != next.ExcludeAIGenerated && a.current.Peek().VideoID == "current", "AI-marked track present = %t, current %s", present, a.current.Peek().VideoID)
 		var shown m3.Scheme
 		tt := newTester(t, func() {
 			a.openTheme(ui.Current(), true)
@@ -184,7 +184,7 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 		}, 100, 100)
 		tt.Frame()
 		tt.Advance(time.Second)
-		scrobbleMust(rt, shown.Primary == m3.New(a.settings.Theme(uiFont), next.Mode == "dark").Scheme.Primary, "primary = %v, want the new seed's", shown.Primary)
+		must(rt, shown.Primary == m3.New(a.settings.Theme(uiFont), next.Mode == "dark").Scheme.Primary, "primary = %v, want the new seed's", shown.Primary)
 	})
 }
 
@@ -205,13 +205,13 @@ func TestSettingsFileChangesSwitchTheMacDesktopPlayer(t *testing.T) {
 	watchedSettings(t, a.saver.Path, next)
 	a.checkSettings()
 	panel.Frame()
-	scrobbleMust(t, a.trayEnabled() && !a.notch.expanded.Peek() && !a.notch.transitioning.Peek() && !panel.HasText("Notch panel"), "editing showNotch did not replace the expanded notch")
+	must(t, a.trayEnabled() && !a.notch.expanded.Peek() && !a.notch.transitioning.Peek() && !panel.HasText("Notch panel"), "editing showNotch did not replace the expanded notch")
 	next.ShowNotch = true
 	watchedSettings(t, a.saver.Path, next)
 	a.checkSettings()
 	panel.Frame()
-	scrobbleMust(t, !a.trayEnabled() && panel.HasText("Open notch lyrics") && !a.notch.expanded.Peek(), "editing showNotch did not restore the compact notch")
-	scrobbleMust(t, a.current.Peek().VideoID == "a" && !a.player.Playing() && !a.settings.NotifyTrack && !a.saver.Pending(), "reloading changed playback, banners or wrote the file")
+	must(t, !a.trayEnabled() && panel.HasText("Open notch lyrics") && !a.notch.expanded.Peek(), "editing showNotch did not restore the compact notch")
+	must(t, a.current.Peek().VideoID == "a" && !a.player.Playing() && !a.settings.NotifyTrack && !a.saver.Pending(), "reloading changed playback, banners or wrote the file")
 }
 
 func TestColorsFileThemesTheWindow(t *testing.T) {
@@ -228,7 +228,7 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 		primary := "#" + rapid.StringMatching(`[0-9a-f]{6}`).Draw(rt, "primary")
 		surface := "#" + rapid.StringMatching(`[0-9a-f]{6}`).Draw(rt, "surface")
 		file := `{"dark": {"primary": "` + primary + `", "on_primary": "#003910", "surface": "` + surface + `"}}`
-		scrobbleMust(rt, os.WriteFile(a.colorsPath, []byte(file), 0o600) == nil, "writing colors.json")
+		must(rt, os.WriteFile(a.colorsPath, []byte(file), 0o600) == nil, "writing colors.json")
 		a.checkColors()
 		var shown m3.Scheme
 		tt := newTester(t, func() {
@@ -242,18 +242,18 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 			tt.Advance(time.Second)
 			return shown
 		}
-		scrobbleMust(rt, show("dark").Primary == derived.Primary, "primary = %v with the source not matugen, want %v", shown.Primary, derived.Primary)
+		must(rt, show("dark").Primary == derived.Primary, "primary = %v with the source not matugen, want %v", shown.Primary, derived.Primary)
 		a.settings.Matugen = true
 		got := show("dark")
-		scrobbleMust(rt, got.Primary == style.Hex(primary) && got.Surface == style.Hex(surface), "colours did not apply: primary %v, surface %v", got.Primary, got.Surface)
-		scrobbleMust(rt, got.Secondary == derived.Secondary, "a role the file leaves out changed: %v, want %v", got.Secondary, derived.Secondary)
-		scrobbleMust(rt, show("light").Primary == m3.New(a.settings.Theme(uiFont), false).Scheme.Primary, "light primary used the dark colours")
-		scrobbleMust(rt, os.WriteFile(a.colorsPath, []byte(`{"dark": {"primary": "#00e`), 0o600) == nil, "writing a partial colors.json")
+		must(rt, got.Primary == style.Hex(primary) && got.Surface == style.Hex(surface), "colours did not apply: primary %v, surface %v", got.Primary, got.Surface)
+		must(rt, got.Secondary == derived.Secondary, "a role the file leaves out changed: %v, want %v", got.Secondary, derived.Secondary)
+		must(rt, show("light").Primary == m3.New(a.settings.Theme(uiFont), false).Scheme.Primary, "light primary used the dark colours")
+		must(rt, os.WriteFile(a.colorsPath, []byte(`{"dark": {"primary": "#00e`), 0o600) == nil, "writing a partial colors.json")
 		a.checkColors()
-		scrobbleMust(rt, show("dark").Primary == style.Hex(primary), "a half-written file changed the colours")
-		scrobbleMust(rt, os.Remove(a.colorsPath) == nil, "removing colors.json")
+		must(rt, show("dark").Primary == style.Hex(primary), "a half-written file changed the colours")
+		must(rt, os.Remove(a.colorsPath) == nil, "removing colors.json")
 		a.checkColors()
-		scrobbleMust(rt, show("dark").Primary == derived.Primary, "primary = %v after the file went, want %v", shown.Primary, derived.Primary)
+		must(rt, show("dark").Primary == derived.Primary, "primary = %v after the file went, want %v", shown.Primary, derived.Primary)
 	})
 }
 
@@ -263,14 +263,14 @@ func TestColourSourceSwitchesBetweenFixedArtworkAndMatugen(t *testing.T) {
 		a.router.Push("/settings")
 		tt := newTester(t, a.view, 1000, 1400)
 		tt.Frame()
-		scrobbleMust(rt, tt.HasText("Violet") && tt.HasText("Palette"), "the fixed source did not show the colour and palette pickers")
+		must(rt, tt.HasText("Violet") && tt.HasText("Palette"), "the fixed source did not show the colour and palette pickers")
 		var dynamic, matugen bool
 		for _, click := range rapid.SliceOfN(rapid.SampledFrom([]string{"Matugen", "Artwork", "Fixed"}), 1, 8).Draw(rt, "clicks") {
-			scrobbleMust(rt, tt.Click(click) == nil, "clicking %q", click)
+			must(rt, tt.Click(click) == nil, "clicking %q", click)
 			tt.Frame()
 			dynamic, matugen = click == "Artwork", click == "Matugen"
-			scrobbleMust(rt, a.settings.Dynamic == dynamic && a.settings.Matugen == matugen, "after %q: dynamic=%v matugen=%v", click, a.settings.Dynamic, a.settings.Matugen)
-			scrobbleMust(rt, tt.HasText("Palette") != matugen && tt.HasText("Violet") != (dynamic || matugen), "after %q: pickers shown = %t, %t", click, tt.HasText("Palette"), tt.HasText("Violet"))
+			must(rt, a.settings.Dynamic == dynamic && a.settings.Matugen == matugen, "after %q: dynamic=%v matugen=%v", click, a.settings.Dynamic, a.settings.Matugen)
+			must(rt, tt.HasText("Palette") != matugen && tt.HasText("Violet") != (dynamic || matugen), "after %q: pickers shown = %t, %t", click, tt.HasText("Palette"), tt.HasText("Violet"))
 		}
 	})
 }
@@ -287,7 +287,7 @@ func TestSystemModeFollowsTheSystemAppearance(t *testing.T) {
 		tt.Frame()
 		tt.Advance(time.Second)
 		light, dark := m3.New(a.settings.Theme(uiFont), false).Scheme, m3.New(a.settings.Theme(uiFont), true).Scheme
-		scrobbleMust(rt, shown.Surface == light.Surface, "surface = %v in the light appearance, want %v", shown.Surface, light.Surface)
+		must(rt, shown.Surface == light.Surface, "surface = %v in the light appearance, want %v", shown.Surface, light.Surface)
 		mode, systemDark := "system", false
 		for _, op := range rapid.SliceOfN(rapid.SampledFrom([]string{"light", "dark", "system", "toggle-dark"}), 1, 5).Draw(rt, "ops") {
 			if op == "toggle-dark" {
@@ -301,12 +301,12 @@ func TestSystemModeFollowsTheSystemAppearance(t *testing.T) {
 			tt.Frame()
 			if op == "toggle-dark" && mode == "system" {
 				tt.Advance(100 * time.Millisecond)
-				scrobbleMust(rt, shown.Surface != light.Surface && shown.Surface != dark.Surface, "surface = %v: it did not glide between %v and %v", shown.Surface, light.Surface, dark.Surface)
+				must(rt, shown.Surface != light.Surface && shown.Surface != dark.Surface, "surface = %v: it did not glide between %v and %v", shown.Surface, light.Surface, dark.Surface)
 			}
 			tt.Advance(time.Second)
 			wantDark := mode == "dark" || (mode == "system" && systemDark)
 			want := m3.New(a.settings.Theme(uiFont), wantDark).Scheme
-			scrobbleMust(rt, shown.Surface == want.Surface && shown.Primary == want.Primary, "after %s: surface %v, primary %v, want %v and %v", op, shown.Surface, shown.Primary, want.Surface, want.Primary)
+			must(rt, shown.Surface == want.Surface && shown.Primary == want.Primary, "after %s: surface %v, primary %v, want %v and %v", op, shown.Surface, shown.Primary, want.Surface, want.Primary)
 		}
 	})
 }
@@ -319,14 +319,14 @@ func TestPlaybackSettingSwitchesPersist(t *testing.T) {
 		a.router.Push("/settings")
 		tt := newTester(t, a.view, 1000, 900)
 		tt.Frame()
-		scrobbleMust(rt, tt.Click("Search settings") == nil, "opening settings search")
+		must(rt, tt.Click("Search settings") == nil, "opening settings search")
 		tt.Type(toggle.search)
 		tt.Frame()
 		auto := toggle.search == "auto skip disliked"
-		scrobbleMust(rt, auto && !a.settings.AutoSkipDisliked || !auto && a.settings.WavyProgress, "the switch does not start at its default")
-		scrobbleMust(rt, tt.Click(toggle.click) == nil, "clicking %q", toggle.click)
+		must(rt, auto && !a.settings.AutoSkipDisliked || !auto && a.settings.WavyProgress, "the switch does not start at its default")
+		must(rt, tt.Click(toggle.click) == nil, "clicking %q", toggle.click)
 		a.saver.Wait()
 		saved := settings.Load(a.saver.Path)
-		scrobbleMust(rt, auto && a.settings.AutoSkipDisliked && saved.AutoSkipDisliked || !auto && !a.settings.WavyProgress && !saved.WavyProgress, "the setting was not switched and saved")
+		must(rt, auto && a.settings.AutoSkipDisliked && saved.AutoSkipDisliked || !auto && !a.settings.WavyProgress && !saved.WavyProgress, "the setting was not switched and saved")
 	})
 }
