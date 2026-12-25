@@ -478,18 +478,6 @@ func audioURLExtension(contentType string) string {
 		return defaultAudioExtension
 	case "audio/mp4", "video/mp4":
 		return ".m4a"
-	case "audio/ogg", "application/ogg":
-		return ".ogg"
-	case "audio/opus":
-		return ".opus"
-	case "audio/aac", "audio/aacp":
-		return ".aac"
-	case "audio/flac", "audio/x-flac":
-		return ".flac"
-	case "audio/wav", "audio/x-wav", "audio/wave":
-		return ".wav"
-	case "audio/mpeg":
-		return ".mp3"
 	default:
 		return defaultAudioExtension
 	}
