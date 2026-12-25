@@ -132,33 +132,20 @@ func (c *Client) GetHistory(ctx context.Context) (*BrowseResult, error) {
 	return c.browse(ctx, "FEmusic_history")
 }
 
-func (c *Client) StreamLibrary(ctx context.Context, progress func(*BrowseResult)) (*BrowseResult, error) {
+func (c *Client) StreamLibrary(ctx context.Context) (*BrowseResult, error) {
 	result, err := c.GetLibrary(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if progress != nil && (result.ContinuationToken != "" || slices.ContainsFunc(result.Sections, func(s MusicSection) bool { return s.ContinuationToken != "" })) {
-		progress(result.snapshot())
-	}
-	if err := c.drainBrowse(ctx, result, progress); err != nil {
+	if err := c.drainBrowse(ctx, result); err != nil {
 		return result, err
 	}
 	return result, nil
 }
 
-func (r *BrowseResult) snapshot() *BrowseResult {
-	copied := *r
-	copied.Items = slices.Clip(r.Items)
-	copied.Sections = slices.Clone(r.Sections)
-	for index := range copied.Sections {
-		copied.Sections[index].Items = slices.Clip(copied.Sections[index].Items)
-	}
-	return &copied
-}
-
 const drainConcurrency = 4
 
-func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult, progress func(*BrowseResult)) error {
+func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult) error {
 	queue := browseContinuationQueue(result)
 	seen := make(map[string]struct{})
 	for len(queue) > 0 {
@@ -204,9 +191,6 @@ func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult, progress
 		}
 		if exceeded {
 			return errors.New("youtube: library exceeded 1000 continuation pages")
-		}
-		if progress != nil && len(queue) > 0 {
-			progress(result.snapshot())
 		}
 	}
 	result.ContinuationToken = ""

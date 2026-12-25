@@ -268,7 +268,7 @@ func (a *app) openAddToPlaylist(item youtube.MusicItem) {
 	}
 	a.addToPlaylist.Set(d)
 	startTask(a, &d.load, writeTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
-		return client.StreamLibrary(ctx, nil)
+		return client.StreamLibrary(ctx)
 	}, func(library *youtube.BrowseResult, err error) {
 		d.loading.Set(false)
 		if err != nil {
