@@ -59,7 +59,6 @@ type Cache struct {
 	closed  bool
 	cancel  context.CancelFunc
 	worker  sync.WaitGroup
-	fetch   func(ctx context.Context, streamURL, dir string) (string, error)
 }
 
 type pendingDownload struct {
@@ -79,9 +78,6 @@ func openDir(dir string, limit int) (*Cache, error) {
 		limit:   ValidLimit(limit),
 		files:   make(map[string]cachedFile),
 		pending: make(map[string]struct{}),
-		fetch: func(ctx context.Context, streamURL, cacheDir string) (string, error) {
-			return downloadURL(ctx, http.DefaultClient, streamURL, cacheDir)
-		},
 	}
 	c.mu.Lock()
 	c.scanLocked()
@@ -214,7 +210,7 @@ func (c *Cache) drain() {
 		c.mu.Unlock()
 
 		if limit > 0 {
-			temp, err := c.fetch(ctx, download.streamURL, c.dir)
+			temp, err := Fetch(ctx, download.streamURL, c.dir)
 			cancelled := ctx.Err() != nil
 			cancel()
 			c.mu.Lock()
@@ -285,9 +281,6 @@ func (c *Cache) trimLocked(keep string) []string {
 			candidates = append(candidates, file)
 		}
 	}
-	if len(candidates) == 0 {
-		return nil
-	}
 	slices.SortFunc(candidates, func(a, b cachedFile) int {
 		return a.used.Compare(b.used)
 	})
@@ -308,9 +301,6 @@ func (c *Cache) removeFiles(paths []string) {
 }
 
 func (c *Cache) Purge() {
-	if c == nil {
-		return
-	}
 	entries, err := os.ReadDir(c.dir)
 	if err != nil {
 		return
@@ -380,18 +370,14 @@ func audioCacheExtension(ext string) bool {
 const browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 func Fetch(ctx context.Context, streamURL, dir string) (string, error) {
-	return downloadURL(ctx, http.DefaultClient, streamURL, dir)
-}
-
-func downloadURL(ctx context.Context, client *http.Client, streamURL, cacheDir string) (string, error) {
 	if strings.TrimSpace(streamURL) == "" {
 		return "", errors.New("no resolved audio URL to cache")
 	}
-	tempDir, err := os.MkdirTemp(cacheDir, tempPrefix+"*")
+	tempDir, err := os.MkdirTemp(dir, tempPrefix+"*")
 	if err != nil {
 		return "", fmt.Errorf("prepare audio cache: %w", err)
 	}
-	path, err := downloadRanges(ctx, client, streamURL, filepath.Join(tempDir, "audio"))
+	path, err := downloadRanges(ctx, streamURL, filepath.Join(tempDir, "audio"))
 	if err != nil {
 		_ = os.RemoveAll(tempDir)
 		return "", err
@@ -403,7 +389,7 @@ const downloadRange = 10 << 20
 
 const defaultAudioExtension = ".webm"
 
-func downloadRanges(ctx context.Context, client *http.Client, streamURL, base string) (string, error) {
+func downloadRanges(ctx context.Context, streamURL, base string) (string, error) {
 	file, err := os.OpenFile(base, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("prepare audio cache: %w", err)
@@ -412,7 +398,7 @@ func downloadRanges(ctx context.Context, client *http.Client, streamURL, base st
 	total := int64(-1)
 	var contentType string
 	for total < 0 || written < total {
-		n, size, kind, err := appendRange(ctx, client, streamURL, written, file)
+		n, size, kind, err := appendRange(ctx, streamURL, written, file)
 		if err != nil {
 			_ = file.Close()
 			return "", err
@@ -432,14 +418,14 @@ func downloadRanges(ctx context.Context, client *http.Client, streamURL, base st
 	return path, nil
 }
 
-func appendRange(ctx context.Context, client *http.Client, streamURL string, offset int64, file io.Writer) (written, total int64, contentType string, err error) {
+func appendRange(ctx context.Context, streamURL string, offset int64, file io.Writer) (written, total int64, contentType string, err error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
 	if err != nil {
 		return 0, 0, "", fmt.Errorf("prepare audio download: %w", err)
 	}
 	request.Header.Set("User-Agent", browserUserAgent)
 	request.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+downloadRange-1))
-	response, err := client.Do(request)
+	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return 0, 0, "", fmt.Errorf("download audio: %w", err)
 	}
