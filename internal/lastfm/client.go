@@ -26,7 +26,6 @@ const (
 type Client struct {
 	Key, Secret string
 	Root        string
-	HTTP        *http.Client
 }
 
 func (c *Client) Configured() bool { return c != nil && c.Key != "" && c.Secret != "" }
@@ -193,31 +192,24 @@ func (c *Client) call(ctx context.Context, method string, params url.Values, ses
 	if !c.Configured() {
 		return errors.New("last.fm is not set up in this build")
 	}
-	form := url.Values{}
-	for name, values := range params {
-		form[name] = values
-	}
-	form.Set("method", method)
-	form.Set("api_key", c.Key)
+	params.Set("method", method)
+	params.Set("api_key", c.Key)
 	if sessionKey != "" {
-		form.Set("sk", sessionKey)
+		params.Set("sk", sessionKey)
 	}
-	form.Set("api_sig", Sign(form, c.Secret))
-	form.Set("format", "json")
+	params.Set("api_sig", Sign(params, c.Secret))
+	params.Set("format", "json")
 
 	root := c.Root
 	if root == "" {
 		root = APIRoot
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, root, strings.NewReader(form.Encode()))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, root, strings.NewReader(params.Encode()))
 	if err != nil {
 		return err
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	client := c.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
+	client := &http.Client{Timeout: 30 * time.Second}
 	response, err := client.Do(request)
 	if err != nil {
 		return err
