@@ -5,9 +5,6 @@ import (
 	"image/color"
 	"image/draw"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
-	"github.com/elianiva/meiro/m3"
 )
 
 func solid(w, h int) image.Image {
@@ -39,31 +36,5 @@ func TestFitKeepsSmallPicture(t *testing.T) {
 	}
 	if got.RGBAAt(0, 59).A != 255 || got.RGBAAt(30, 30).A != 255 {
 		t.Error("fit should preserve the square picture")
-	}
-}
-
-func TestArtAndAvatarRoundImagesAtDrawTime(t *testing.T) {
-	const side = 32
-	pic := ui.NewBitmap(solid(side, side))
-	views := map[string]func(){
-		"art": func() {
-			m3.Art(pic, side, 8)
-		},
-		"avatar": func() {
-			m3.Avatar("A", pic, side)
-		},
-	}
-	for name, view := range views {
-		t.Run(name, func(t *testing.T) {
-			tt := ui.NewTester(func() {
-				m3.Provide(m3.New(m3.Config{Mode: m3.Light}, false))
-				view()
-			}, side, side)
-			corner := tt.Image().RGBAAt(0, 0)
-			center := tt.Image().RGBAAt(side/2, side/2)
-			if center == corner {
-				t.Fatalf("corner pixel matches artwork center: %v", center)
-			}
-		})
 	}
 }

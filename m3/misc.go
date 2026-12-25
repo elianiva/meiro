@@ -2,9 +2,7 @@ package m3
 
 import (
 	"math"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -162,27 +160,6 @@ func MenuItem(label string, icon *ui.SVG) ui.Element {
 	return b
 }
 
-func Art(art *ui.Bitmap, size, radius float32, overlays ...func()) ui.Element {
-	sc := palette()
-	box := ui.Box().Style(style.Radius(radius), style.Background(func() style.Color { return sc().SurfaceContainerHighest }), style.NoShrink(true))
-	if size > 0 {
-		box.Style(style.Width(size), style.Height(size))
-	}
-	box.Children(func() {
-		if art == nil {
-			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-				ui.Icon(IconMusicNote).Style(style.FontSize(max(size*0.4, 18)), style.TextColor(func() style.Color { return sc().OnSurfaceVariant.Alpha(0.6) }))
-			})
-		} else {
-			ui.Image(art).Fit(ui.Cover).Key("art").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(radius)).ContentTransition(ui.ContentTransition{})
-		}
-		for _, overlay := range overlays {
-			overlay()
-		}
-	})
-	return box
-}
-
 func VideoBadge(artSize float32) {
 	sc := palette()
 	inset := min(max(artSize*0.08, 6), 24)
@@ -194,26 +171,6 @@ func VideoBadge(artSize float32) {
 	badge.Children(func() {
 		LabelSmall.Style(ui.Text("VIDEO"), true).Style(style.Width(width), style.FontSize(fontSize), style.FixedLineHeight(height), style.TextColor(style.RGB(255, 255, 255)), style.TextAlign(style.Center), style.SingleLine(true), style.NoShrink(true))
 	})
-}
-
-func Avatar(name string, pic *ui.Bitmap, size float32) ui.Element {
-	sc := palette()
-	disc := ui.Box().Style(style.Width(size), style.Height(size), style.Radius(Full), style.Background(func() style.Color { return sc().PrimaryContainer }), style.NoShrink(true))
-	disc.Children(func() {
-		if pic != nil {
-			ui.Image(pic).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(Full))
-			return
-		}
-		initial := "?"
-		for _, r := range strings.TrimSpace(name) {
-			initial = string(unicode.ToUpper(r))
-			break
-		}
-		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Text(initial).Style(style.FontSize(size*0.42), style.FontWeight(600), style.TextColor(func() style.Color { return sc().OnPrimaryContainer }))
-		})
-	})
-	return disc
 }
 
 type CarouselState struct {
