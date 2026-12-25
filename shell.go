@@ -31,7 +31,7 @@ const (
 // topic.go); everything that changes inside them is bound to signals.
 //
 //	window
-//	├─ rail            region: signed in, key hints
+//	├─ rail            region: key hints
 //	├─ sheet           bindings: tint, title bar, now playing covering
 //	│  ├─ mode region  region: panel closed / open / closing
 //	│  │  ├─ top bar   persistent row; left region by page; right region by theme
@@ -187,8 +187,6 @@ func (a *app) routeAt(location string) (*route, string) {
 	return matchRoute(path)
 }
 
-type railKey struct{ signedIn, hints bool }
-
 func (a *app) rail(bar ui.Reader[ui.TitleBar]) {
 	selected := ui.NewMemo(func() string {
 		r, _ := a.routeAt(a.loc.Get())
@@ -198,17 +196,15 @@ func (a *app) rail(bar ui.Reader[ui.TitleBar]) {
 		return navID(r.nav)
 	})
 	expanded := derive(func() bool { return a.settings.RailExpanded }, a.t.settings)
-	region(a, "the rail", func() railKey {
-		return railKey{a.account.session.Get() != nil, a.hints.Get()}
-	}, func(k railKey) {
+	region(a, "the rail", a.hints.Get, func(hints bool) {
 		var items, footer []m3.NavItem
 		for i := range routes {
 			r := &routes[i]
-			if r.rail == nil || r.rail.withAccount && !k.signedIn {
+			if r.rail == nil {
 				continue
 			}
 			item := m3.NavItem{ID: navID(r.id), Label: r.rail.label, Icon: r.rail.icon, Selected: r.rail.filled}
-			if r.rail.action != "" && k.hints {
+			if r.rail.action != "" && hints {
 				item.Hint = a.hintParts(r.rail.action)
 			}
 			if r.rail.footer {

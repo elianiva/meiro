@@ -32,9 +32,9 @@ var panelTabs = [...]struct {
 }{{tabQueue, "Up next"}, {tabLyrics, "Lyrics"}, {tabRelated, "Related"}}
 
 type nowPlayingState struct {
-	// open, closing, queueOnly, tab, miniOpen, volumePopup and speedMenu are
-	// the panel's state: signals that the main thread writes, which what
-	// shows the panel follows.
+	// open, closing, queueOnly, tab and miniOpen are the panel's state:
+	// signals that the main thread writes, which what shows the panel
+	// follows.
 	open          *ui.Signal[bool]
 	closing       *ui.Signal[bool]
 	navigateTo    youtube.BylinePart
@@ -56,7 +56,6 @@ type nowPlayingState struct {
 	// queueDrops counts the drops of dragged rows, which make the rows anew.
 	queueDrops       *ui.Signal[int]
 	cover            coverState
-	volumePopup      *ui.Signal[bool]
 	lyrics           lyricsState
 	lyricsFollow     lyricFollow
 	miniLyricsFollow lyricFollow
@@ -64,9 +63,8 @@ type nowPlayingState struct {
 	related          relatedState
 	// lift is how far the panel is below its place: it rises as it opens
 	// and sinks as it closes.
-	lift      *ui.Animated
-	miniOpen  *ui.Signal[bool]
-	speedMenu *ui.Signal[string]
+	lift     *ui.Animated
+	miniOpen *ui.Signal[bool]
 }
 
 type relatedState struct {

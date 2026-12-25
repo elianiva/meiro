@@ -43,7 +43,6 @@ type signInPrompt struct {
 type route struct {
 	id           routeID
 	pattern      string
-	title        string
 	heading      func(now time.Time) string
 	rail         *railEntry
 	nav          routeID
@@ -66,7 +65,6 @@ type railEntry struct {
 	label        string
 	icon, filled *ui.SVG
 	footer       bool
-	withAccount  bool
 	action       keymap.Action
 }
 
@@ -81,63 +79,63 @@ func init() { routes = appRoutes() }
 func appRoutes() []route {
 	return []route{
 		{
-			id: routeHome, empty: emptyMessage{"Nothing to show yet", "YouTube Music returned an empty home page."}, pattern: "/home", title: "Home", rail: &railEntry{label: "Home", action: keymap.Home, icon: m3.IconHome, filled: m3.IconHomeFilled}, heading: greeting, nav: routeHome, source: "Home",
+			id: routeHome, empty: emptyMessage{"Nothing to show yet", "YouTube Music returned an empty home page."}, pattern: "/home", rail: &railEntry{label: "Home", action: keymap.Home, icon: m3.IconHome, filled: m3.IconHomeFilled}, heading: greeting, nav: routeHome, source: "Home",
 			load: func(ctx context.Context, c *youtube.Client, _ string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
 				return c.GetHomeFeed(ctx)
 			},
 		},
 		{
-			id: routeSearch, pattern: "/search", title: "Search", rail: &railEntry{label: "Search", action: keymap.Search, icon: m3.IconSearch, filled: m3.IconSearch}, heading: heading("Search"), nav: routeSearch, source: "Search results",
+			id: routeSearch, pattern: "/search", rail: &railEntry{label: "Search", action: keymap.Search, icon: m3.IconSearch, filled: m3.IconSearch}, heading: heading("Search"), nav: routeSearch, source: "Search results",
 			view: (*app).searchPage,
 		},
 		{
-			id: routeExplore, empty: emptyMessage{"Nothing to explore yet", "YouTube Music returned an empty page."}, pattern: "/explore", title: "Explore", rail: &railEntry{label: "Explore", action: keymap.Explore, icon: m3.IconExplore, filled: m3.IconExploreFilled}, heading: heading("Explore"), nav: routeExplore, source: "Explore",
+			id: routeExplore, empty: emptyMessage{"Nothing to explore yet", "YouTube Music returned an empty page."}, pattern: "/explore", rail: &railEntry{label: "Explore", action: keymap.Explore, icon: m3.IconExplore, filled: m3.IconExploreFilled}, heading: heading("Explore"), nav: routeExplore, source: "Explore",
 			load: func(ctx context.Context, c *youtube.Client, _ string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
 				return c.GetExplore(ctx)
 			},
 		},
 		{
-			id: routeLibrary, empty: emptyMessage{"Your library is empty", "Songs, albums and playlists you save will show up here."}, pattern: "/library", title: "Library", rail: &railEntry{label: "Library", action: keymap.Library, icon: m3.IconLibrary, filled: m3.IconLibraryFilled}, heading: heading("Library"), nav: routeLibrary, source: "Your library", grid: true,
+			id: routeLibrary, empty: emptyMessage{"Your library is empty", "Songs, albums and playlists you save will show up here."}, pattern: "/library", rail: &railEntry{label: "Library", action: keymap.Library, icon: m3.IconLibrary, filled: m3.IconLibraryFilled}, heading: heading("Library"), nav: routeLibrary, source: "Your library", grid: true,
 			load: func(ctx context.Context, c *youtube.Client, _ string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
 				return c.StreamLibrary(ctx, nil)
 			},
 			needsAccount: &signInPrompt{m3.IconLibraryFilled, "Your library lives here", "Sign in to see your songs, albums and playlists.", "your songs, albums and playlists"},
 		},
 		{
-			id: routeHistory, empty: emptyMessage{"No listening history yet", "Songs you play in Meiro show up here."}, pattern: "/history", title: "History", rail: &railEntry{label: "History", icon: m3.IconHistory, filled: m3.IconHistory}, heading: heading("History"), nav: routeHistory, source: "History", appOwned: true,
+			id: routeHistory, empty: emptyMessage{"No listening history yet", "Songs you play in Meiro show up here."}, pattern: "/history", rail: &railEntry{label: "History", icon: m3.IconHistory, filled: m3.IconHistory}, heading: heading("History"), nav: routeHistory, source: "History", appOwned: true,
 			open: (*app).openHistory,
 		},
 		{
-			id: routeDownloads, empty: emptyMessage{"No downloads yet", "Download songs, albums and playlists to play them offline."}, pattern: "/downloads", title: "Downloads", rail: &railEntry{label: "Downloads", icon: m3.IconDownload, filled: m3.IconDownloadFilled}, heading: heading("Downloads"), nav: routeDownloads, source: "Downloads", appOwned: true,
+			id: routeDownloads, empty: emptyMessage{"No downloads yet", "Download songs, albums and playlists to play them offline."}, pattern: "/downloads", rail: &railEntry{label: "Downloads", icon: m3.IconDownload, filled: m3.IconDownloadFilled}, heading: heading("Downloads"), nav: routeDownloads, source: "Downloads", appOwned: true,
 		},
 		{
-			id: routeSettings, pattern: "/settings", title: "Settings", rail: &railEntry{label: "Settings", action: keymap.Settings, icon: m3.IconSettings, filled: m3.IconSettings, footer: true}, heading: heading("Settings"), nav: routeSettings, appOwned: true,
+			id: routeSettings, pattern: "/settings", rail: &railEntry{label: "Settings", action: keymap.Settings, icon: m3.IconSettings, filled: m3.IconSettings, footer: true}, heading: heading("Settings"), nav: routeSettings, appOwned: true,
 			view: (*app).settingsPage, open: (*app).loadToolVersions,
 		},
 		{
-			id: routeStats, pattern: "/stats", title: "Stats", heading: heading("Listening stats"), nav: routeSettings, appOwned: true,
+			id: routeStats, pattern: "/stats", heading: heading("Listening stats"), nav: routeSettings, appOwned: true,
 			view: (*app).statsPage, open: (*app).loadHistory,
 		},
 		{
-			id: routeAlbum, empty: emptyMessage{"This album is empty", "YouTube Music returned no songs for it."}, pattern: "/album/{id}", title: "Album", target: youtube.TargetAlbum,
+			id: routeAlbum, empty: emptyMessage{"This album is empty", "YouTube Music returned no songs for it."}, pattern: "/album/{id}", target: youtube.TargetAlbum,
 			load: func(ctx context.Context, c *youtube.Client, id string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
 				return c.GetAlbum(ctx, id)
 			},
 		},
 		{
-			id: routePlaylist, empty: emptyMessage{"This playlist is empty", "YouTube Music returned no songs for it."}, pattern: "/playlist/{id}", title: "Playlist", target: youtube.TargetPlaylist,
+			id: routePlaylist, empty: emptyMessage{"This playlist is empty", "YouTube Music returned no songs for it."}, pattern: "/playlist/{id}", target: youtube.TargetPlaylist,
 			load: func(ctx context.Context, c *youtube.Client, id string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
 				return c.GetPlaylist(ctx, id)
 			},
 		},
 		{
-			id: routeArtist, empty: emptyMessage{"Nothing here yet", "YouTube Music returned nothing for this artist."}, pattern: "/artist/{id}", title: "Artist", target: youtube.TargetArtist,
+			id: routeArtist, empty: emptyMessage{"Nothing here yet", "YouTube Music returned nothing for this artist."}, pattern: "/artist/{id}", target: youtube.TargetArtist,
 			load: func(ctx context.Context, c *youtube.Client, id string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
 				return c.GetArtist(ctx, id)
 			},
 		},
 		{
-			id: routePodcast, empty: emptyMessage{"This podcast has no episodes", "YouTube Music returned no episodes for it."}, pattern: "/podcast/{id}", title: "Podcast", target: youtube.TargetPodcast,
+			id: routePodcast, empty: emptyMessage{"This podcast has no episodes", "YouTube Music returned no episodes for it."}, pattern: "/podcast/{id}", target: youtube.TargetPodcast,
 			load: func(ctx context.Context, c *youtube.Client, id string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
 				return c.GetPodcast(ctx, id)
 			},
@@ -146,7 +144,7 @@ func appRoutes() []route {
 }
 
 var notFound = route{
-	id: routeNotFound, title: "Not found", heading: heading(""),
+	id: routeNotFound, heading: heading(""),
 	view: func(a *app) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			a.message(m3.IconError, "Not found", "That page does not exist.", "", nil)

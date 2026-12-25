@@ -708,7 +708,7 @@ func TestSignedInPlaybackReportsHistoryOnlyAfterAudioStarts(t *testing.T) {
 		item := tracks(id)[0]
 		a.queue.replace(item, []youtube.MusicItem{item}, 0, "")
 		a.current.Set(item)
-		a.audioStarted(item, resolvedAudio{fromCache: true}, 0, true, true, nil)
+		a.audioStarted(item, resolvedAudio{fromCache: true}, 0, true, nil)
 		playbackExpect(t, reports.Load() == 1 && len(a.history.Peek()) == 1 && a.history.Peek()[0].VideoID == id, "started playback reports=%d history=%v", reports.Load(), a.history.Peek())
 	})
 }

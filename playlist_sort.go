@@ -41,14 +41,6 @@ func (s playlistSort) label() string {
 	return "Original order"
 }
 
-func (s *playlistSort) choose(field playlistSortField) {
-	s.field = field
-}
-
-func (s *playlistSort) flip() {
-	s.desc = !s.desc
-}
-
 func sortPlaylistSections(sections []youtube.MusicSection, s playlistSort) []youtube.MusicSection {
 	if !s.ordered() {
 		return sections
