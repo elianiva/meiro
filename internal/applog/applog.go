@@ -41,8 +41,6 @@ func open(dir string, maxSize int64, keep int, header func() string) (*File, err
 	return f, nil
 }
 
-func (f *File) Dir() string { return f.dir }
-
 func (f *File) Path() string { return filepath.Join(f.dir, FileName) }
 
 func (f *File) start(roll bool) error {
@@ -72,11 +70,7 @@ func (f *File) shift(path string) {
 	for i := f.keep - 1; i >= 1; i-- {
 		_ = os.Rename(fmt.Sprintf("%s.%d", path, i), fmt.Sprintf("%s.%d", path, i+1))
 	}
-	if f.keep > 0 {
-		_ = os.Rename(path, path+".1")
-	} else {
-		_ = os.Remove(path)
-	}
+	_ = os.Rename(path, path+".1")
 }
 
 func (f *File) Write(p []byte) (int, error) {

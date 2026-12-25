@@ -20,8 +20,6 @@ func (l *Lazy) Start(find func() string, done func(string)) {
 	go func() {
 		v := find()
 		l.value.Store(&v)
-		if done != nil {
-			done(v)
-		}
+		done(v)
 	}()
 }
