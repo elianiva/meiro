@@ -179,18 +179,7 @@ func (a *app) disconnectLastFM() {
 	s.outbox.Clear()
 	a.saveSettings()
 	a.touch(a.t.lastfm)
-	store := s.store
-	spawn(a, func() error {
-		if store.Path == "" {
-			return nil
-		}
-		return store.Delete(context.Background())
-	}, func(err error) {
-		if err != nil {
-			log.Printf("last.fm: removing the saved session: %v", err)
-			a.say("Disconnected, but Meiro could not delete the saved Last.fm session")
-		}
-	})
+	a.deleteSecret(s.store, "Last.fm session")
 }
 
 func (a *app) setLastFMPaused(paused bool) {

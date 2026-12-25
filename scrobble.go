@@ -231,9 +231,7 @@ func (a *app) sendNowPlaying(track lastfm.Track) {
 		return
 	}
 	client, key := s.client, s.session
-	spawn(a, func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), scrobbleCallTimeout)
-		defer cancel()
+	spawnTimeout(a, scrobbleCallTimeout, func(ctx context.Context) error {
 		return client.UpdateNowPlaying(ctx, key, track)
 	}, func(err error) {
 		if err != nil {
@@ -346,5 +344,20 @@ func (a *app) loadScrobbleSession() {
 		}
 		s.session = key
 		a.flushScrobbles()
+	})
+}
+
+// deleteSecret deletes the saved secret of a disconnected scrobble service.
+func (a *app) deleteSecret(store secretfile.File, secret string) {
+	spawn(a, func() error {
+		if store.Path == "" {
+			return nil
+		}
+		return store.Delete(context.Background())
+	}, func(err error) {
+		if err != nil {
+			log.Printf("scrobble: deleting the saved %s: %v", secret, err)
+			a.say("Disconnected, but Meiro could not delete the saved " + secret)
+		}
 	})
 }

@@ -327,9 +327,7 @@ func (a *app) useSession(s *session, from sessionSource) {
 	}
 	a.accountChanged(!first)
 	a.offerPremium()
-	spawn(a, func() []youtube.AccountChannel {
-		ctx, cancel := context.WithTimeout(context.Background(), credentialTimeout)
-		defer cancel()
+	spawnTimeout(a, credentialTimeout, func(ctx context.Context) []youtube.AccountChannel {
 		list, err := s.client.GetSignInAccounts(ctx)
 		if err != nil || list == nil {
 			return nil
@@ -570,9 +568,7 @@ func (a *app) signOut() {
 		return
 	}
 	acc.creds.deletePending = true
-	spawn(a, func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), credentialTimeout)
-		defer cancel()
+	spawnTimeout(a, credentialTimeout, func(ctx context.Context) error {
 		return acc.creds.delete(ctx)
 	}, func(err error) {
 		acc.creds.deletePending = false

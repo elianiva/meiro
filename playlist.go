@@ -50,9 +50,7 @@ func (a *app) createNewPlaylist() {
 		id  string
 		err error
 	}
-	spawn(a, func() created {
-		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-		defer cancel()
+	spawnTimeout(a, writeTimeout, func(ctx context.Context) created {
 		id, err := client.CreatePlaylist(ctx, name, song.VideoID)
 		return created{id, err}
 	}, func(r created) {
@@ -188,9 +186,7 @@ func (a *app) confirmDeletePlaylist() {
 	}
 	d.busy.Set(true)
 	d.err.Set("")
-	spawn(a, func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-		defer cancel()
+	spawnTimeout(a, writeTimeout, func(ctx context.Context) error {
 		return client.DeletePlaylist(ctx, id)
 	}, func(err error) {
 		finish()
@@ -333,9 +329,7 @@ func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
 		return
 	}
 	client := a.client()
-	spawn(a, func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-		defer cancel()
+	spawnTimeout(a, writeTimeout, func(ctx context.Context) error {
 		return client.RemoveFromPlaylist(ctx, playlistID, item.PlaylistSetID)
 	}, func(err error) {
 		finish()
@@ -364,9 +358,7 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 	client, item := a.client(), d.item
 	d.busy.Set(true)
 	d.err.Set("")
-	spawn(a, func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-		defer cancel()
+	spawnTimeout(a, writeTimeout, func(ctx context.Context) error {
 		return client.AddToPlaylist(ctx, target.ID, item.VideoID)
 	}, func(err error) {
 		finish()

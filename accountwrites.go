@@ -13,9 +13,7 @@ import (
 func (a *app) writeBehind(key string, write func(ctx context.Context, client *youtube.Client) error, done func(err error)) {
 	a.writing[key] = true
 	client := a.client()
-	spawn(a, func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-		defer cancel()
+	spawnTimeout(a, writeTimeout, func(ctx context.Context) error {
 		return write(ctx, client)
 	}, func(err error) {
 		if a.client() != client {

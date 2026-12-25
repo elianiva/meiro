@@ -71,6 +71,14 @@ func spawn[T any](a *app, work func() T, apply func(T)) {
 	})
 }
 
+func spawnTimeout[T any](a *app, timeout time.Duration, work func(ctx context.Context) T, apply func(T)) {
+	spawn(a, func() T {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		return work(ctx)
+	}, apply)
+}
+
 type noCopy struct{}
 
 func (*noCopy) Lock()   {}
