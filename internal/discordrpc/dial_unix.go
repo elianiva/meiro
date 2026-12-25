@@ -12,13 +12,11 @@ import (
 	"time"
 )
 
-type socketDialFunc func(ctx context.Context, path string) (net.Conn, error)
-
 func dialDiscord(ctx context.Context) (net.Conn, error) {
 	return dialDiscordCandidates(ctx, discordSocketDirs(
 		os.Getenv("XDG_RUNTIME_DIR"),
 		[]string{os.Getenv("TMPDIR"), os.Getenv("TMP"), os.Getenv("TEMP"), "/tmp"},
-	), dialUnix)
+	))
 }
 
 func discordSocketDirs(runtimeDir string, fallbacks []string) []string {
@@ -62,12 +60,12 @@ func directoryNames(path string) []string {
 	return names
 }
 
-func dialDiscordCandidates(ctx context.Context, directories []string, dial socketDialFunc) (net.Conn, error) {
+func dialDiscordCandidates(ctx context.Context, directories []string) (net.Conn, error) {
 	var lastErr error
 	for _, directory := range directories {
 		for index := range 10 {
 			path := filepath.Join(directory, "discord-ipc-"+string(rune('0'+index)))
-			conn, err := dial(ctx, path)
+			conn, err := dialUnix(ctx, path)
 			if err == nil {
 				return conn, nil
 			}
@@ -76,9 +74,6 @@ func dialDiscordCandidates(ctx context.Context, directories []string, dial socke
 				return nil, ctx.Err()
 			}
 		}
-	}
-	if lastErr == nil {
-		return nil, net.ErrClosed
 	}
 	return nil, lastErr
 }

@@ -32,24 +32,6 @@ const (
 
 var nextNonce atomic.Uint64
 
-type ApplicationID string
-
-func ParseApplicationID(raw string) (ApplicationID, error) {
-	if raw == "" {
-		return "", errors.New("discord application ID is empty")
-	}
-	for _, digit := range raw {
-		if digit < '0' || digit > '9' {
-			return "", errors.New("discord application ID must contain only digits")
-		}
-	}
-	value, err := strconv.ParseUint(raw, 10, 64)
-	if err != nil || value == 0 {
-		return "", errors.New("discord application ID must be a non-zero decimal number")
-	}
-	return ApplicationID(raw), nil
-}
-
 type State struct {
 	VideoID     string
 	Title       string
@@ -71,18 +53,11 @@ type Session struct {
 
 type dialFunc func(context.Context) (net.Conn, error)
 
-func New(id ApplicationID) *Session {
-	return newSession(id, dialDiscord)
+func New(id string) *Session {
+	return newSession(id, dialDiscord, retryInterval)
 }
 
-func newSession(id ApplicationID, dial dialFunc) *Session {
-	return newSessionWithRetryInterval(id, dial, retryInterval)
-}
-
-func newSessionWithRetryInterval(id ApplicationID, dial dialFunc, interval time.Duration) *Session {
-	if interval <= 0 {
-		interval = retryInterval
-	}
+func newSession(id string, dial dialFunc, interval time.Duration) *Session {
 	s := &Session{
 		updates: make(chan State, 1), stop: make(chan struct{}), done: make(chan struct{}),
 		retryInterval: interval,
@@ -116,7 +91,7 @@ func (s *Session) Close() {
 	<-s.done
 }
 
-func (s *Session) run(id ApplicationID, dial dialFunc) {
+func (s *Session) run(id string, dial dialFunc) {
 	defer close(s.done)
 	var conn net.Conn
 	var reader *rpcReader
@@ -133,18 +108,14 @@ func (s *Session) run(id ApplicationID, dial dialFunc) {
 		if conn == nil {
 			return
 		}
-		if clear && reader != nil {
+		if clear {
 			if err := setActivity(conn, reader, nil); err != nil {
 				log.Printf("clear Discord Rich Presence: %v", err)
 			}
 		}
-		if reader != nil {
-			close(reader.stop)
-		}
+		close(reader.stop)
 		_ = conn.Close()
-		if reader != nil {
-			<-reader.done
-		}
+		<-reader.done
 		conn, reader, incoming = nil, nil, nil
 		sent = false
 	}
@@ -166,7 +137,6 @@ func (s *Session) run(id ApplicationID, dial dialFunc) {
 			conn = connected
 			reader = startRPCReader(conn)
 			incoming = reader.events
-			sent = false
 		}
 		if conn == nil {
 			return
@@ -288,12 +258,12 @@ func truncate(text string, limit int) string {
 	return string([]rune(text)[:limit])
 }
 
-func connect(ctx context.Context, id ApplicationID, dial dialFunc) (net.Conn, error) {
+func connect(ctx context.Context, id string, dial dialFunc) (net.Conn, error) {
 	conn, err := dial(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := writeFrame(conn, nil, handshakeCode, map[string]any{"v": rpcVersion, "client_id": string(id)}); err != nil {
+	if err := writeFrame(conn, nil, handshakeCode, map[string]any{"v": rpcVersion, "client_id": id}); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
@@ -441,9 +411,6 @@ func writeFrame(conn net.Conn, writeMu *sync.Mutex, opcode uint32, value any) er
 	if err != nil {
 		return err
 	}
-	if len(body) > maxFrameSize {
-		return fmt.Errorf("discord RPC frame exceeds %d bytes", maxFrameSize)
-	}
 	return writePacket(conn, writeMu, opcode, body)
 }
 
@@ -456,13 +423,10 @@ func writePacket(conn net.Conn, writeMu *sync.Mutex, opcode uint32, body []byte)
 		return err
 	}
 	defer func() { _ = conn.SetWriteDeadline(time.Time{}) }()
-	var header [8]byte
-	binary.LittleEndian.PutUint32(header[:4], opcode)
-	binary.LittleEndian.PutUint32(header[4:], uint32(len(body)))
-	if err := writeAll(conn, header[:]); err != nil {
-		return err
-	}
-	return writeAll(conn, body)
+	packet := binary.LittleEndian.AppendUint32(nil, opcode)
+	packet = binary.LittleEndian.AppendUint32(packet, uint32(len(body)))
+	_, err := conn.Write(append(packet, body...))
+	return err
 }
 
 func readPacket(conn net.Conn, timeout time.Duration) (uint32, []byte, error) {
@@ -485,18 +449,4 @@ func readPacket(conn net.Conn, timeout time.Duration) (uint32, []byte, error) {
 		return 0, nil, err
 	}
 	return opcode, body, nil
-}
-
-func writeAll(writer io.Writer, data []byte) error {
-	for len(data) > 0 {
-		n, err := writer.Write(data)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return io.ErrShortWrite
-		}
-		data = data[n:]
-	}
-	return nil
 }
