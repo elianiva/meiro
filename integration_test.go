@@ -1851,9 +1851,9 @@ func TestLatePlaylistSongsJoinTheShuffle(t *testing.T) {
 	u.click("Shuffle")
 	u.click("Next")
 	u.must(pending != nil && a.queue.index() == 1, "playlist continuation was not held while playback advanced")
-	history, original := slices.Clone(a.queue.items()[:a.queue.index()+1]), slices.Clone(a.queue.shuffleKept())
+	history, original := slices.Clone(a.queue.items()[:a.queue.index()+1]), slices.Clone(a.queue.data().shuffleKept)
 	pending()
-	u.must(a.queue.len() == 146 && slices.Equal(ids(a.queue.items()[:a.queue.index()+1]), ids(history)) && len(a.queue.shuffleKept()) == 146, "late songs changed playback history or lost playlist songs")
+	u.must(a.queue.len() == 146 && slices.Equal(ids(a.queue.items()[:a.queue.index()+1]), ids(history)) && len(a.queue.data().shuffleKept) == 146, "late songs changed playback history or lost playlist songs")
 	for i := 100; i < 146; i++ {
 		original = append(original, youtube.MusicItem{VideoID: "track-" + strconv.Itoa(i)})
 	}

@@ -432,7 +432,7 @@ func TestQueueInsertPreservesCurrent(t *testing.T) {
 		if playNext {
 			wantNext = items[target].VideoID
 		}
-		must(t, q.playNext() == wantNext && (!playNext || ok && next == start+1), "playNext=%q next=%d %v", q.playNext(), next, ok)
+		must(t, q.data().playNext == wantNext && (!playNext || ok && next == start+1), "playNext=%q next=%d %v", q.data().playNext, next, ok)
 	})
 }
 
