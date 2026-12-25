@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,9 +47,6 @@ type Crash struct {
 }
 
 func (c *Client) Capture(crash Crash) error {
-	if c == nil || c.sdk == nil {
-		return errors.New("sentry: no client")
-	}
 	message := applog.Redact(Redact(crash.Message))
 	handled := false
 	event := sentrygo.NewEvent()
@@ -100,13 +98,8 @@ func parseFrames(stack string) []sentrygo.Frame {
 		})
 		i++
 	}
-	return newestLast(frames)
-}
-
-func newestLast(frames []sentrygo.Frame) []sentrygo.Frame {
-	for left, right := 0, len(frames)-1; left < right; left, right = left+1, right-1 {
-		frames[left], frames[right] = frames[right], frames[left]
-	}
+	// Sentry wants the newest frame last.
+	slices.Reverse(frames)
 	return frames
 }
 

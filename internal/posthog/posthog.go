@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -25,9 +23,7 @@ const (
 const Timeout = 10 * time.Second
 
 type Client struct {
-	Key      string
-	Endpoint string
-	HTTP     *http.Client
+	Key string
 }
 
 type capture struct {
@@ -38,42 +34,24 @@ type capture struct {
 }
 
 func (c *Client) Capture(event string, properties map[string]any) error {
-	if c.Key == "" {
-		return errors.New("posthog: no project key")
-	}
-	if event == "" {
-		return errors.New("posthog: no event name")
-	}
-	id, err := randomID()
-	if err != nil {
-		return err
-	}
 	props := map[string]any{
 		"$lib":                    "meiro",
 		"$geoip_disable":          disableGeoIP,
 		"$process_person_profile": createPersonProfile,
 	}
 	maps.Copy(props, properties)
-	body, err := json.Marshal(capture{APIKey: c.Key, Event: event, DistinctID: id, Properties: props})
+	body, err := json.Marshal(capture{APIKey: c.Key, Event: event, DistinctID: rand.Text(), Properties: props})
 	if err != nil {
 		return err
 	}
-	endpoint := c.Endpoint
-	if endpoint == "" {
-		endpoint = DefaultEndpoint
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, DefaultEndpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	client := c.HTTP
-	if client == nil {
-		client = http.DefaultClient
-	}
-	response, err := client.Do(request)
+	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return err
 	}
@@ -84,12 +62,4 @@ func (c *Client) Capture(event string, properties map[string]any) error {
 	}
 	_, _ = io.Copy(io.Discard, response.Body)
 	return nil
-}
-
-func randomID() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b[:]), nil
 }
