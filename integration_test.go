@@ -310,28 +310,48 @@ func TestHistoryBucket(tb *testing.T) {
 		now := time.Date(2024+rapid.IntRange(0, 2).Draw(t, "year"), time.Month(rapid.IntRange(1, 12).Draw(t, "month")),
 			rapid.IntRange(1, 28).Draw(t, "day"), rapid.IntRange(0, 23).Draw(t, "hour"), 0, 0, 0, loc)
 		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-		first := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, loc)
 		type span struct {
 			start, end time.Time
 			ok         bool
 		}
-		spans := map[string]span{
-			"today": {today, today, true}, "yesterday": {today.AddDate(0, 0, -1), today.AddDate(0, 0, -1), true},
-			"this week":  {today.AddDate(0, 0, -6), today.AddDate(0, 0, -2), true},
-			"last week":  {today.AddDate(0, 0, -13), today.AddDate(0, 0, -7), true},
-			"last month": {first.AddDate(0, -1, 0), first.AddDate(0, 0, -1), true},
+		monthsAgo := func(day time.Time) int { return (now.Year()-day.Year())*12 + int(now.Month()) - int(day.Month()) }
+		// covers says whether the shelf holds the day that many days ago. Today
+		// and yesterday have shelves of their own.
+		relative := []struct {
+			label  string
+			covers func(day time.Time, ago int) bool
+		}{
+			{"today", func(_ time.Time, ago int) bool { return ago == 0 }},
+			{"yesterday", func(_ time.Time, ago int) bool { return ago == 1 }},
+			{"this week", func(_ time.Time, ago int) bool { return ago >= 2 && ago <= 6 }},
+			{"last week", func(_ time.Time, ago int) bool { return ago >= 7 && ago <= 13 }},
+			{"this month", func(day time.Time, ago int) bool { return ago >= 2 && monthsAgo(day) == 0 }},
+			{"last month", func(day time.Time, _ int) bool { return monthsAgo(day) == 1 }},
+			{"this year", func(day time.Time, ago int) bool { return ago >= 2 && day.Year() == now.Year() }},
+			{"last year", func(day time.Time, _ int) bool { return day.Year() == now.Year()-1 }},
 		}
-		spans["this month"] = span{first, today.AddDate(0, 0, -2), !today.AddDate(0, 0, -2).Before(first)}
+		for _, shelf := range relative {
+			var want span
+			for ago := range 2 * 366 {
+				if day := today.AddDate(0, 0, -ago); shelf.covers(day, ago) {
+					if !want.ok {
+						want.end = day
+					}
+					want.start, want.ok = day, true
+				}
+			}
+			start, end, ok := historyBucket(shelf.label, now)
+			if ok != want.ok || ok && (!start.Equal(want.start) || !end.Equal(want.end)) {
+				t.Fatalf("historyBucket(%q, %v) = %v, %v, %v; want %+v", shelf.label, now, start, end, ok, want)
+			}
+			if upper, _, upperOK := historyBucket(" "+strings.ToUpper(shelf.label), now); upperOK != ok || !upper.Equal(start) {
+				t.Fatalf("historyBucket(%q, %v) depends on the case or padding of the label", shelf.label, now)
+			}
+		}
 		var label string
 		var want span
-		switch rapid.IntRange(0, 2).Draw(t, "kind") {
+		switch rapid.IntRange(0, 1).Draw(t, "kind") {
 		case 0:
-			label = rapid.SampledFrom([]string{"today", "yesterday", "this week", "last week", "this month", "last month"}).Draw(t, "label")
-			if rapid.Bool().Draw(t, "upper") {
-				label = strings.ToUpper(label)
-			}
-			want = spans[strings.ToLower(strings.TrimSpace(label))]
-		case 1:
 			mi := rapid.IntRange(0, 11).Draw(t, "month")
 			year := 2023 + rapid.IntRange(0, 4).Draw(t, "year")
 			y := year
@@ -1247,8 +1267,11 @@ func TestSettingsPersistAcrossRestarts(t *testing.T) {
 	tt := newTester(t, a.view, 1000, 1400)
 	u := integrationUI{t, tt}
 	u.click("Dark")
+	a.saver.Wait()
+	if got := settings.Load(path); got.Mode != "dark" {
+		t.Errorf("the mode came back as %q", got.Mode)
+	}
 	u.click("Rose")
-	a.saver.Save(&a.settings)
 	a.saver.Wait()
 	if got := settings.Load(path); got.Mode != "dark" || got.Seed != "#d81b78" {
 		t.Errorf("settings came back as %+v", got)

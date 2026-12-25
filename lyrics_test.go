@@ -208,6 +208,9 @@ func TestLyricWordsLightAsTheyAreSung(t *testing.T) {
 				lit = i + 1
 			}
 		}
+		if len(spans) != len(words) {
+			t.Fatalf("%d spans for %d words", len(spans), len(words))
+		}
 		for i, span := range spans {
 			if span.Text != words[i].Text || (span.Style == s.TextColor(sc.OnSurface)) != (i < lit) {
 				t.Fatalf("word %d at %v, position %v: %q lit=%v, want %q lit=%v", i, words[i].At, position, span.Text, span.Style == s.TextColor(sc.OnSurface), words[i].Text, i < lit)

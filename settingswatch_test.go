@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/elianiva/meiro/internal/keymap"
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/m3"
 	"github.com/elianiva/meiro/youtube"
@@ -160,6 +161,7 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 		next.Channel, next.AccountIndex, next.AccountEmail, next.SignInSource, next.LastFMUser = "channel-2", 0, "other@example.test", "chrome", "someone-else"
 		next.CacheDirectory = filepath.Join(dir, "other-cache")
 		watchedSettings(rt, path, next)
+		a.keyMap() // the reload must drop the map made from the old shortcuts
 		a.checkSettings()
 		wantTray := next.ShowTray && runtime.GOOS != "darwin"
 		wantNotify := next.NotifyTrack && runtime.GOOS != "darwin"
@@ -168,9 +170,11 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 		scrobbleMust(rt, a.settings.ShowTray == wantTray && a.settings.NotifyTrack == wantNotify && a.settings.WavyProgress == next.WavyProgress && a.settings.AutoSkipDisliked == next.AutoSkipDisliked && a.settings.ExcludeAIGenerated == next.ExcludeAIGenerated && a.settings.Dynamic == next.Dynamic && a.settings.Matugen == next.Matugen, "reloaded settings = %+v, want %+v", a.settings, next)
 		scrobbleMust(rt, runtime.GOOS == "darwin" || a.trayEnabled() == wantTray, "tray enabled = %t, want %t", a.trayEnabled(), wantTray)
 		scrobbleMust(rt, a.volume == next.Volume && math.Abs(a.player.Volume()-next.Volume/100) <= 0.001, "volume = %v / %v, want %v", a.volume, a.player.Volume(), next.Volume)
-		scrobbleMust(rt, slices.Equal(a.settings.EQBands, next.EQBands), "eq bands = %v, want %v", a.settings.EQBands, next.EQBands)
+		scrobbleMust(rt, a.settings.EQOn == next.EQOn && slices.Equal(a.eqApplied[:], next.EQBands), "eq on = %t, applied bands = %v, want %t and %v", a.settings.EQOn, a.eqApplied, next.EQOn, next.EQBands)
 		scrobbleMust(rt, a.player.Crossfade() == time.Duration(next.CrossfadeSeconds)*time.Second, "crossfade = %v, want %ds", a.player.Crossfade(), next.CrossfadeSeconds)
-		scrobbleMust(rt, a.keyboard.keys == nil, "shortcuts were not rebuilt")
+		playPause, _ := a.keyMap().Primary(keymap.PlayPause)
+		wantKey, ok := keymap.Parse(next.Shortcuts["playPause"])
+		scrobbleMust(rt, ok && playPause == wantKey, "play/pause is on %s, want %s", playPause, wantKey)
 		present := a.queue.find("ai") >= 0
 		scrobbleMust(rt, present != next.ExcludeAIGenerated && a.current.Peek().VideoID == "current", "AI-marked track present = %t, current %s", present, a.current.Peek().VideoID)
 		var shown m3.Scheme

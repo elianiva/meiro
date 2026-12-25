@@ -394,7 +394,9 @@ func TestEpisodeAndTrackLyricsPanels(tb *testing.T) {
 			r.click(tt, "Synced lyrics")
 			tt.Frame()
 			miniMust(r, a.settings.StaticLyrics == !static, "Synced lyrics did not flip StaticLyrics from %v", static)
-			miniMust(r, !static == tt.HasText("first words\nsecond words") && (static || !tt.HasText("second words") || tt.HasText("first words\nsecond words")), "toggled lyrics view wrong: %q", tt.Texts())
+			_, first := tt.Find("first words")
+			_, second := tt.Find("second words")
+			miniMust(r, !static == tt.HasText("first words\nsecond words") && static == (first && second), "toggled lyrics view wrong: %q", tt.Texts())
 		case "static":
 			miniMust(r, tt.HasText("Words without timestamps"), "plain lyrics missing: %q", tt.Texts())
 		case "empty":
