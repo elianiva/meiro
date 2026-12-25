@@ -298,8 +298,6 @@ func (a *app) sectionHeading(r row, paged, first bool) {
 		}{{-1, m3.IconChevronLeft, "Earlier"}, {1, m3.IconChevronRight, "Later"}} {
 			// The button looks disabled while the shelf cannot page that way.
 			region(a, "a shelf's page button", func() bool {
-				st.X()
-				st.MaxX()
 				return st.CanPage(step.dir)
 			}, func(can bool) {
 				m3.IconButton(m3.IconButtonSpec{
@@ -318,8 +316,6 @@ func (a *app) sectionHeading(r row, paged, first bool) {
 func (a *app) shelfItems(st *m3.CarouselState, count int, width func() float32, item func(i int)) {
 	const gap = shelfGap
 	rng := ui.NewMemo(func() [2]int {
-		st.X()
-		st.Width()
 		first, last := st.VisibleRange(count, width(), gap, pageGutter-8)
 		return [2]int{first, last}
 	})

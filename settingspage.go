@@ -464,12 +464,8 @@ func (a *app) soundCard() {
 	bands := make([]*ui.Signal[float64], player.EQBandCount)
 	for i := range bands {
 		bands[i] = settingSignal(a, func() float64 {
-			if i < len(a.settings.EQBands) {
-				return a.settings.EQBands[i]
-			}
-			return 0
+			return a.settings.EQBands[i]
 		}, func(v float64) {
-			a.normalizeEQBands()
 			a.settings.EQBands[i] = v
 			if a.eqApplied[i] != v {
 				copy(a.eqApplied[:], a.settings.EQBands)
