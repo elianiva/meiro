@@ -103,11 +103,11 @@ func (a *app) syncCollectionDownload(p *pageData, r *route, id string) {
 	if !ok {
 		return
 	}
-	tracks := pageTracks(p.feed)
+	tracks := tracksOf(&youtube.BrowseResult{Sections: p.feed.sections, Items: p.feed.items}, "")
 	ids := make([]string, 0, len(tracks)+len(collection.Tracks))
 	var added []youtube.MusicItem
 	for _, track := range tracks {
-		if track.VideoID == "" || !track.IsTrack() || slices.Contains(ids, track.VideoID) {
+		if track.VideoID == "" || slices.Contains(ids, track.VideoID) {
 			continue
 		}
 		ids = append(ids, track.VideoID)
@@ -130,22 +130,6 @@ func (a *app) syncCollectionDownload(p *pageData, r *route, id string) {
 	d.lib.SetCollectionTracks(id, ids)
 	a.saveDownloads()
 	a.queueDownloads(added, false)
-}
-
-func pageTracks(feed pageState) []youtube.MusicItem {
-	sections := feed.sections
-	if len(sections) == 0 {
-		sections = []youtube.MusicSection{{Items: feed.items}}
-	}
-	var tracks []youtube.MusicItem
-	for _, section := range sections {
-		for _, item := range section.Items {
-			if item.IsTrack() {
-				tracks = append(tracks, item)
-			}
-		}
-	}
-	return tracks
 }
 
 func (a *app) queueDownloads(items []youtube.MusicItem, single bool) {

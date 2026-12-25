@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/elianiva/meiro/internal/applog"
+	"github.com/elianiva/meiro/internal/report"
 	"github.com/elianiva/meiro/internal/sentry"
 	"github.com/elianiva/meiro/m3"
 )
@@ -78,12 +79,12 @@ func (a *app) crashed(where string, v any, stack []byte, inView bool) {
 }
 
 func crashDetails(where, message string, stack []byte) string {
-	version := mygo.App.Version()
-	if version == "" {
-		version = "development build"
-	}
-	return fmt.Sprintf("Meiro %s on %s/%s, %s\nPanic while %s: %s\n\n%s",
-		version, runtime.GOOS, runtime.GOARCH, runtime.Version(), where, message, stack)
+	return fmt.Sprintf("%s\nPanic while %s: %s\n\n%s", buildLine(), where, message, stack)
+}
+
+func buildLine() string {
+	version := (report.Info{App: mygo.App.Version()}).Version()
+	return fmt.Sprintf("Meiro %s on %s/%s, %s", version, runtime.GOOS, runtime.GOARCH, runtime.Version())
 }
 
 // crashRegion shows the crash dialog while a.crash is set. The dialog is

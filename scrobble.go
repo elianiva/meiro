@@ -251,6 +251,17 @@ func (a *app) scrobbleFailed(err error) {
 	}
 }
 
+func (a *app) scrobblingPaused(paused bool) {
+	if !a.scrobbling() {
+		a.scrobble.listen = nil
+	}
+	a.saveSettings()
+	if !paused {
+		a.followCurrent()
+		a.flushScrobbles()
+	}
+}
+
 // flushScrobbles sends the plays waiting for each service.
 func (a *app) flushScrobbles() {
 	a.flushLastFM()
@@ -332,16 +343,7 @@ func (a *app) loadScrobbleSession() {
 	if a.settings.LastFMUser == "" || s.session != "" || s.load.busy() || s.store.Path == "" {
 		return
 	}
-	store := s.store
-	startTask(a, &s.load, noTimeout, func(ctx context.Context) (string, error) {
-		return store.Load(ctx)
-	}, func(key string, err error) {
-		if err != nil {
-			log.Printf("last.fm: reading the saved session: %v", err)
-			s.reconnect = true
-			a.touch(a.t.lastfm)
-			return
-		}
+	a.loadSecret(&s.load, s.store, &s.reconnect, a.t.lastfm, "last.fm: reading the saved session", func(key string) {
 		s.session = key
 		a.flushScrobbles()
 	})
@@ -359,5 +361,17 @@ func (a *app) deleteSecret(store secretfile.File, secret string) {
 			log.Printf("scrobble: deleting the saved %s: %v", secret, err)
 			a.say("Disconnected, but Meiro could not delete the saved " + secret)
 		}
+	})
+}
+
+func (a *app) loadSecret(t *task, store secretfile.File, reconnect *bool, state *topic, what string, use func(string)) {
+	startTask(a, t, noTimeout, store.Load, func(secret string, err error) {
+		if err != nil {
+			log.Printf("%s: %v", what, err)
+			*reconnect = true
+			a.touch(state)
+			return
+		}
+		use(secret)
 	})
 }

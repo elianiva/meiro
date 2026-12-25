@@ -187,12 +187,5 @@ func (a *app) setLastFMPaused(paused bool) {
 		return
 	}
 	a.settings.LastFMPaused = paused
-	if !a.scrobbling() {
-		a.scrobble.listen = nil
-	}
-	a.saveSettings()
-	if !paused {
-		a.followCurrent()
-		a.flushScrobbles()
-	}
+	a.scrobblingPaused(paused)
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math/rand/v2"
@@ -22,20 +23,21 @@ func (a *app) artistSongs() (youtube.MusicItem, bool) {
 	return youtube.MusicItem{}, false
 }
 
-func (a *app) playShelf(r row) {
-	if len(r.queue) == 0 {
+func (a *app) playShelf(r row) { a.playFirst(r.queue, r.title) }
+
+// playFirst plays tracks from the first song that may open playback. The
+// source shown is title, or the page's when there is none.
+func (a *app) playFirst(tracks []youtube.MusicItem, title string) {
+	if len(tracks) == 0 {
 		return
 	}
-	start := a.firstStartable(r.queue)
+	start := a.firstStartable(tracks)
 	if start < 0 {
 		a.noStartable()
 		return
 	}
 	options, source := a.queueContext(start)
-	if r.title != "" {
-		source = r.title
-	}
-	a.playFrom(r.queue[start], r.queue, start, options, source)
+	a.playFrom(tracks[start], tracks, start, options, cmp.Or(title, source))
 }
 
 // startable reports whether a song may open playback on its own. With
@@ -59,17 +61,7 @@ func (a *app) playAll() {
 		a.playCollection(list, "hero-play", false)
 		return
 	}
-	if len(a.page.Peek().playable) == 0 {
-		return
-	}
-	playable := a.page.Peek().playable
-	start := a.firstStartable(playable)
-	if start < 0 {
-		a.noStartable()
-		return
-	}
-	options, source := a.queueContext(start)
-	a.playFrom(playable[start], playable, start, options, source)
+	a.playFirst(a.page.Peek().playable, "")
 }
 
 func (a *app) shufflePage() {

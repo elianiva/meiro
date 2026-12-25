@@ -406,8 +406,7 @@ func (a *app) suggestionItem(item youtube.MusicItem, position, slot, total int, 
 			}
 		})
 		ui.Show(a.menuOpen(key), func() {
-			pointer, has := a.menu.pointerAnchor(key)
-			a.cardMenu(a.menu.anchor(row, pointer, has), key, item, nil)
+			a.cardMenu(a.menu.anchor(key, row), key, item, nil)
 		})
 	})
 	return row
@@ -590,12 +589,11 @@ func (a *app) topResult(item youtube.MusicItem) {
 		})
 		if hasMenu {
 			ui.Show(menuOpened, func() {
-				pointer, has := a.menu.pointerAnchor(menuKey)
 				anchor := card
 				if menuButton != (ui.Element{}) {
 					anchor = menuButton
 				}
-				a.cardMenu(a.menu.anchor(anchor, pointer, has), menuKey, item, a.page.Peek().playable)
+				a.cardMenu(a.menu.anchor(menuKey, anchor), menuKey, item, a.page.Peek().playable)
 			})
 		}
 	})

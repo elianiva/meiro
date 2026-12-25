@@ -509,7 +509,7 @@ func (a *app) art(url string, pixels int, size, radius float32, overlays ...func
 		box.Style(s.Width(size), s.Height(size))
 	}
 	box.Children(func() {
-		a.artFace(bmp, size, radius)
+		a.artFace(bmp.Get, size, radius)
 		for _, overlay := range overlays {
 			overlay()
 		}
@@ -517,14 +517,14 @@ func (a *app) art(url string, pixels int, size, radius float32, overlays ...func
 	return box
 }
 
-func (a *app) artFace(bmp *ui.Memo[*ui.Bitmap], size, radius float32) {
+func (a *app) artFace(bmp func() *ui.Bitmap, size, radius float32) {
 	sc := m3.Live()
-	ui.Show(func() bool { return bmp.Get() == nil }, func() {
+	ui.Show(func() bool { return bmp() == nil }, func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Icon(m3.IconMusicNote).Style(s.FontSize(max(size*0.4, 18)), s.TextColor(m3.Alpha(sc.OnSurfaceVariant, 0.6)))
 		})
 	}, func() {
-		ui.Image(artSource(bmp)).Fit(ui.Cover).Key("art").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(radius)).ContentTransition(ui.ContentTransition{})
+		ui.Image(func() ui.ImageSource { return bmp() }).Fit(ui.Cover).Key("art").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(radius)).ContentTransition(ui.ContentTransition{})
 	})
 }
 
@@ -604,13 +604,7 @@ func (a *app) playerArtworkFollowing(follows bool, st *coverState, url func() st
 		return st.art
 	}
 	box.Children(func() {
-		ui.Show(func() bool { return current() == nil }, func() {
-			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Icon(m3.IconMusicNote).Style(s.FontSize(max(size*0.4, 18)), s.TextColor(m3.Alpha(sc.OnSurfaceVariant, 0.6)))
-			})
-		}, func() {
-			ui.Image(func() ui.ImageSource { return current() }).Fit(ui.Cover).Key("art").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(radius)).ContentTransition(ui.ContentTransition{})
-		})
+		a.artFace(current, size, radius)
 		for _, overlay := range overlays {
 			overlay()
 		}
@@ -677,13 +671,8 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicI
 		a.activate(item, queue)
 	}))
 	if hasMenu {
-		card.OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind == ui.PointerPress && ev.Button == 1 {
-				a.menu.show(view.menu, true, ev.X, ev.Y)
-				a.sync()
-			}
-		})
-		card.OnShortcut(ui.Shift, ui.KeyF10, a.on(func() { a.menu.show(view.menu, false, 0, 0) }))
+		card.OnPointer(a.menuPointer(card, view.menu))
+		a.menuShortcut(card, view.menu)
 	}
 	card.Children(func() {
 		radius := artRadius(item, m3.ExtraLarge)
@@ -744,8 +733,7 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicI
 		})
 		if hasMenu {
 			ui.Show(menuOpen, func() {
-				pointer, has := a.menu.pointerAnchor(view.menu)
-				a.cardMenu(a.menu.anchor(menuButton, pointer, has), view.menu, item, queue)
+				a.cardMenu(a.menu.anchor(view.menu, menuButton), view.menu, item, queue)
 			})
 		}
 	})
