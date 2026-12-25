@@ -13,7 +13,9 @@ const (
 )
 
 func WithNullAudio() Option {
-	return withAudio(&sharedAudio{open: func() (device, error) { return nullDevice{}, nil }})
+	return func(p *Player) {
+		p.audio = &sharedAudio{open: func() (device, error) { return nullDevice{}, nil }}
+	}
 }
 
 type nullDevice struct{}
