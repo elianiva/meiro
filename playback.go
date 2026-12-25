@@ -15,7 +15,6 @@ import (
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/lru"
 	"github.com/elianiva/meiro/internal/playstate"
-	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -221,7 +220,7 @@ func (a *app) notifyTrack(item youtube.MusicItem) {
 		}
 		notices.notify(item, icon)
 	}
-	if !a.notificationArtworkNeeded() || a.thumbs == nil {
+	if !a.notificationArtworkNeeded() {
 		a.notificationArtwork.stop()
 		show(nil)
 		return
@@ -603,7 +602,7 @@ func (a *app) speedFor(item youtube.MusicItem) float64 {
 func (a *app) applyCrossfade() {
 	var fade time.Duration
 	if a.settings.Crossfade {
-		fade = time.Duration(settings.ClampCrossfade(a.settings.CrossfadeSeconds)) * time.Second
+		fade = time.Duration(a.settings.CrossfadeSeconds) * time.Second
 	}
 	a.player.SetCrossfade(fade)
 }

@@ -18,7 +18,6 @@ const (
 
 type pullState struct {
 	distance float32
-	moved    time.Time
 }
 
 func (a *app) pullable() bool {
@@ -62,13 +61,12 @@ func (a *app) pullScroll(ev ui.ScrollEvent) bool {
 			a.pullTimer = nil
 		}
 	default:
-		p.moved = a.ctx.Now()
 		if a.pullTimer != nil {
 			a.pullTimer()
 		}
 		a.pullTimer = a.ctx.After(pullSettle, func() {
 			a.pullTimer = nil
-			if a.pull.distance > 0 && a.ctx.Now().Sub(a.pull.moved) >= pullSettle {
+			if a.pull.distance > 0 {
 				a.pull = pullState{}
 				a.touch(a.t.pull)
 			}

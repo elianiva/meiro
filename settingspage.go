@@ -341,7 +341,7 @@ func (a *app) appearanceCard() {
 
 		ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
 			settingLabel("Zoom", "Make everything larger or smaller.").Style(s.Grow(1))
-			zoom := func() int { a.t.settings.Get(); return settings.ClampZoom(a.settings.Zoom) }
+			zoom := func() int { a.t.settings.Get(); return a.settings.Zoom }
 			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 				a.hinted(func() {
 					m3.IconButton(m3.IconButtonSpec{
@@ -378,9 +378,7 @@ func (a *app) hueSlider(th *m3.Theme) {
 	ui.Watch(value.Get, func(v, _ float64) {
 		if first {
 			first = false
-			if v == hue {
-				return
-			}
+			return
 		}
 		if h, ok := seedHue(); ok && h == v && !a.settings.Dynamic && !a.settings.Matugen {
 			return
@@ -541,7 +539,7 @@ func (a *app) crossfadeCard() {
 		a.applyCrossfade()
 		a.saveSettings()
 	})
-	seconds := settingSignal(a, func() float64 { return float64(settings.ClampCrossfade(a.settings.CrossfadeSeconds)) }, func(v float64) {
+	seconds := settingSignal(a, func() float64 { return float64(a.settings.CrossfadeSeconds) }, func(v float64) {
 		a.settings.CrossfadeSeconds = int(math.Round(v))
 		a.applyCrossfade()
 		a.saveSettings()
@@ -554,7 +552,7 @@ func (a *app) crossfadeCard() {
 				Label: "Crossfade duration", Thickness: 16, Key: "crossfade-seconds",
 				Off: func() bool { a.t.settings.Get(); return !a.settings.Crossfade },
 			}).Style(s.Grow(1))
-			boundText(m3.TitleMedium, func() string { return strconv.Itoa(settings.ClampCrossfade(int(math.Round(seconds.Get())))) + " s" }, sc.OnSurface).
+			boundText(m3.TitleMedium, func() string { return strconv.Itoa(int(math.Round(seconds.Get()))) + " s" }, sc.OnSurface).
 				Style(s.Width(48), s.Shrink(0), s.TextAlign(s.End), s.FontWeight(s.Weight(m3.TitleMedium.Emphasis)))
 		})
 	})
