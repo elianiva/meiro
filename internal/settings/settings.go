@@ -132,6 +132,7 @@ func (s *Settings) clone() Settings {
 	c.Recent = slices.Clone(s.Recent)
 	c.Shortcuts = maps.Clone(s.Shortcuts)
 	c.BlockedArtists = slices.Clone(s.BlockedArtists)
+	c.EQBands = slices.Clone(s.EQBands)
 	return c
 }
 
