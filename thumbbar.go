@@ -18,7 +18,7 @@ var thumbIcons struct{ prev, next, play, pause []byte }
 
 // thumbGlyph draws a 32x32 white glyph on a clear ground from filled
 // rectangles and a triangle, so the app ships no image files for it.
-func thumbGlyph(rects []image.Rectangle, tri [3]image.Point) []byte {
+func thumbGlyph(rects []image.Rectangle, tri [3]image.Point) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, 32, 32))
 	white := color.NRGBA{255, 255, 255, 255}
 	for _, r := range rects {
@@ -38,6 +38,10 @@ func thumbGlyph(rects []image.Rectangle, tri [3]image.Point) []byte {
 			}
 		}
 	}
+	return img
+}
+
+func thumbPNG(img *image.NRGBA) []byte {
 	var out bytes.Buffer
 	_ = png.Encode(&out, img)
 	return out.Bytes()
@@ -48,19 +52,14 @@ func thumbIconSet() {
 		return
 	}
 	bar := func(x int) image.Rectangle { return image.Rect(x, 8, x+4, 24) }
-	thumbIcons.play = thumbGlyph(nil, [3]image.Point{{10, 8}, {10, 24}, {24, 16}})
-	thumbIcons.pause = thumbGlyph([]image.Rectangle{bar(10), bar(18)}, [3]image.Point{})
-	// The skip glyphs are a bar and a triangle; the triangle for previous is
-	// the same one mirrored by drawing the bar at the other side.
-	thumbIcons.next = thumbGlyph([]image.Rectangle{image.Rect(22, 8, 25, 24)}, [3]image.Point{{7, 8}, {7, 24}, {21, 16}})
-	thumbIcons.prev = mirrorPNG(thumbIcons.next)
+	thumbIcons.play = thumbPNG(thumbGlyph(nil, [3]image.Point{{10, 8}, {10, 24}, {24, 16}}))
+	thumbIcons.pause = thumbPNG(thumbGlyph([]image.Rectangle{bar(10), bar(18)}, [3]image.Point{}))
+	// The skip glyphs are a bar and a triangle; previous is next mirrored.
+	next := thumbGlyph([]image.Rectangle{image.Rect(22, 8, 25, 24)}, [3]image.Point{{7, 8}, {7, 24}, {21, 16}})
+	thumbIcons.next, thumbIcons.prev = thumbPNG(next), thumbPNG(mirrored(next))
 }
 
-func mirrorPNG(data []byte) []byte {
-	src, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		return data
-	}
+func mirrored(src *image.NRGBA) *image.NRGBA {
 	b := src.Bounds()
 	dst := image.NewNRGBA(b)
 	for y := b.Min.Y; y < b.Max.Y; y++ {
@@ -68,9 +67,7 @@ func mirrorPNG(data []byte) []byte {
 			dst.Set(b.Max.X-1-(x-b.Min.X), y, src.At(x, y))
 		}
 	}
-	var out bytes.Buffer
-	_ = png.Encode(&out, dst)
-	return out.Bytes()
+	return dst
 }
 
 // syncThumbBar shows previous, play or pause and next under the taskbar
