@@ -70,9 +70,7 @@ description: YouTube Music desktop client
 license: GPL-3.0-only
 homepage: https://github.com/elianiva/meiro
 depends:
-  - gtk3
-  - webkit2gtk4.1
-  - libayatana-appindicator-gtk3
+  - (gtk4 >= 4.14 or libgtk-4-1 >= 4.14)
 recommends:
   - google-noto-sans-cjk-fonts
 rpm:

@@ -425,8 +425,8 @@ needs `ffmpeg`, `yt-dlp`, and Node.js on `PATH`; if one is missing or
 too old, playback fails. Run `ffmpeg -version` and `yt-dlp --version` in a
 terminal to check them. The log header shows which versions Meiro found.
 
-**Linux does not start.** Meiro needs GTK 3 and WebKitGTK 4.1. Install them
-with your package manager.
+**Linux does not start.** Meiro needs GTK 4.14 or later and a Vulkan driver.
+Install them with your package manager.
 
 **The Linux tray icon is missing, or Open Meiro does not restore the window.**
 The tray needs a desktop panel that supports StatusNotifier icons. GNOME may
