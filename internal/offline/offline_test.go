@@ -47,3 +47,17 @@ func TestReadKeepsListedSongsAndSweepsUnlistedAudio(t *testing.T) {
 		}
 	})
 }
+
+func TestChangingTracksLeavesASaveInProgressAlone(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		tracks := rapid.SliceOfN(rapid.StringN(1, 4, 8), 1, 4).Draw(t, "tracks")
+		lib := Library{Collections: []Collection{{Item: youtube.MusicItem{BrowseID: "VLPLa"}, Tracks: slices.Clone(tracks)}}}
+		saving := lib
+		if !lib.SetCollectionTracks("VLPLa", append(slices.Clone(tracks), "added")) {
+			t.Fatal("the collection was not found")
+		}
+		if !slices.Equal(saving.Collections[0].Tracks, tracks) || len(lib.Collections[0].Tracks) != len(tracks)+1 {
+			t.Fatalf("saving %q, library %q", saving.Collections[0].Tracks, lib.Collections[0].Tracks)
+		}
+	})
+}

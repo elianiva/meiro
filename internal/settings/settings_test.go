@@ -99,3 +99,19 @@ func TestClampZoomStaysInRangeAndIsMonotone(t *testing.T) {
 		expect(t, gotA == min(max(a, MinZoom), MaxZoom) && gotB == min(max(b, MinZoom), MaxZoom) && gotA >= MinZoom && gotB <= MaxZoom && gotA <= gotB && ClampZoom(0) == DefaultZoom, "ClampZoom(%d)=%d, ClampZoom(%d)=%d, zero=%d", a, gotA, b, gotB, ClampZoom(0))
 	})
 }
+
+func TestASaveKeepsTheEQBandsItWasGiven(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	rapid.Check(t, func(t *rapid.T) {
+		bands := rapid.SliceOfN(rapid.Float64Range(-12, 12), 1, 10).Draw(t, "bands")
+		s := Defaults()
+		s.EQBands = slices.Clone(bands)
+		w := &Writer{Path: path}
+		w.Save(&s)
+		for i := range s.EQBands {
+			s.EQBands[i] = 99
+		}
+		w.Wait()
+		expect(t, slices.Equal(Load(path).EQBands, bands), "saved %v, want %v", Load(path).EQBands, bands)
+	})
+}

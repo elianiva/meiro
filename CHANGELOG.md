@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **The Library keeps what it loaded.** When a later part of your library fails to load, Meiro shows the part it has and says so, instead of replacing it with an error.
 - **Plain lyrics name their source again.** Lyrics without timing from the lookup now show where they come from.
 - **The RPM installs GTK 4.** It asked for GTK 3 and WebKitGTK, which Meiro no longer uses, and not for the GTK 4.14 that it needs.
+- **Saving settings and downloads is safer.** Changing the equalizer or updating a downloaded playlist during a save can no longer write mixed data.
 
 ## [0.9.7] - 2026-12-22
 
