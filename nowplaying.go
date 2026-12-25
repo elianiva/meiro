@@ -774,18 +774,11 @@ func (a *app) queueList(compact bool) {
 			a.menu.show(songKey(q.at(index), songOptions{list: "queue", position: index}), false, 0, 0)
 		}
 	}))
-	// last is per list: the mini player and the main window each have one.
-	var last followKey
-	follow := func() {
-		key := followKey{a.current.Peek().VideoID, np.queueFollow.Peek()}
-		if last != key {
-			last = key
-			list.ScrollTo(q.rowOf(q.index()), s.Start)
-		}
-	}
+	// Each list scrolls on its own: the mini player and the main window each
+	// have one.
 	ui.Watch(func() followKey {
 		return followKey{a.current.Get().VideoID, np.queueFollow.Get()}
-	}, func(_, _ followKey) { follow() })
+	}, func(_, _ followKey) { list.ScrollTo(q.rowOf(q.index()), s.Start) })
 }
 
 // followKey is what makes a queue list scroll to the song playing: another

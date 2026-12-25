@@ -231,7 +231,6 @@ func (a *app) removeDownload(videoID string) {
 	if d.job.busy() && d.active.item.VideoID == videoID {
 		d.job.stop()
 		d.active = pendingSong{}
-		a.nextDownload()
 	}
 	if file, ok := d.lib.Remove(videoID); ok {
 		a.deleteDownloadFiles([]string{file})
@@ -254,7 +253,6 @@ func (a *app) removeCollectionDownload(id string) {
 	if d.job.busy() && unwanted(d.active) {
 		d.job.stop()
 		d.active = pendingSong{}
-		a.nextDownload()
 	}
 	a.deleteDownloadFiles(files)
 	a.saveDownloads()

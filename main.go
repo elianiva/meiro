@@ -128,7 +128,6 @@ func main() {
 		a.refresh()
 	})
 	err := mygo.App.Run()
-	a.stopTicking()
 	a.shutdown()
 	stopMemprof()
 	if err != nil {

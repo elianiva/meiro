@@ -494,8 +494,6 @@ func (a *app) trackInteraction(control ui.Element, down *ui.Signal[bool]) {
 			ctl.down = false
 		case ui.PointerMove:
 			return
-		default:
-			return
 		}
 		if down != nil {
 			down.Set(ctl.down)

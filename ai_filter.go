@@ -30,9 +30,6 @@ func newAIFilter() aiFilterState {
 func (s *aiFilterState) get(videoID string) (youtube.AIDisclosure, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cache == nil {
-		return youtube.AIUnknown, false
-	}
 	return s.cache.Get(videoID)
 }
 
@@ -42,9 +39,6 @@ func (s *aiFilterState) put(videoID string, status youtube.AIDisclosure) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cache == nil {
-		s.cache = lru.New[string, youtube.AIDisclosure](aiFilterCacheLimit)
-	}
 	if old, ok := s.cache.Peek(videoID); ok && old == status {
 		return false
 	}
@@ -67,10 +61,8 @@ func (a *app) aiDisclosure(item youtube.MusicItem) youtube.AIDisclosure {
 	if item.AIDisclosure != youtube.AIUnknown {
 		return item.AIDisclosure
 	}
-	if status, ok := a.aiFilter.get(item.VideoID); ok {
-		return status
-	}
-	return youtube.AIUnknown
+	status, _ := a.aiFilter.get(item.VideoID)
+	return status
 }
 
 func (a *app) aiExcludes(item youtube.MusicItem) bool {

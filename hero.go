@@ -35,13 +35,9 @@ func (a *app) heroBody(k heroKey) {
 		artRadius = m3.Full
 	}
 	wash := m3.Mix(sc.PrimaryContainer, sc.Surface, 0.45)
-	artSize, gap, titleRole := float32(220), float32(28), m3.DisplaySmall
+	artSize, gap, titleRole, buttons := float32(220), float32(28), m3.DisplaySmall, m3.Medium56
 	if k.narrow {
-		artSize, gap, titleRole = 150, 20, m3.HeadlineMedium
-	}
-	buttons := m3.Medium56
-	if k.narrow {
-		buttons = m3.Small40
+		artSize, gap, titleRole, buttons = 150, 20, m3.HeadlineMedium, m3.Small40
 	}
 	showMenu := func() { a.menu.show("hero", false, 0, 0) }
 	ui.Row().Style(s.Padding(8, pageGutter, 28), s.Gap(gap), s.Align(s.End), s.Dynamic(func() s.Attr { return ui.GradientFill(ui.LinearGradient{From: wash(), To: sc.Surface(), Angle: 180}) })).Children(func() {
