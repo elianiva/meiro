@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -155,5 +156,37 @@ func TestStaleErrorDoesNotReachAnotherPage(tb *testing.T) {
 		tt.Frame()
 		mustShow(t, tt, pageStateHealthy[second])
 		mustNotShow(t, tt, "You are offline", "Retry", pageStateHealthy[first])
+	})
+}
+
+// shortLibrary answers the first page of the library and refuses the rest.
+type shortLibrary struct{ status int }
+
+func (s shortLibrary) RoundTrip(request *http.Request) (*http.Response, error) {
+	body, _ := io.ReadAll(request.Body)
+	status, reply := s.status, "refused"
+	switch asked := string(body); {
+	case strings.Contains(asked, "FEmusic_library_landing"):
+		status, reply = http.StatusOK, strings.TrimSuffix(libraryPage(), "}")+`,"continuations":[{"nextContinuationData":{"continuation":"library-more"}}]}`
+	case !strings.Contains(asked, "library-more"):
+		request.Body = io.NopCloser(strings.NewReader(asked))
+		return fakeMusic{}.RoundTrip(request)
+	}
+	return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: make(http.Header), Body: io.NopCloser(strings.NewReader(reply)), Request: request}, nil
+}
+
+func TestTheLibraryKeepsThePagesThatLoaded(tb *testing.T) {
+	rapid.Check(tb, func(t *rapid.T) {
+		status := rapid.SampledFrom([]int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError}).Draw(t, "status")
+		a := signedInApp(tb)
+		auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
+		client := youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: shortLibrary{status}}, CookieAuth: auth})
+		a.account.session.Set(&session{client: client, cookie: "SAPISID=test"})
+		tt := open(tb, a, "/library")
+		mustShow(t, tt, "Liked Music", "Could not load your whole library")
+		mustNotShow(t, tt, "Could not load this page", "Your library is empty")
+		if a.page.Peek().fresh(time.Now()) || a.knownPlaylists.client == client {
+			t.Fatal("a short library was kept as the whole one")
+		}
 	})
 }

@@ -217,10 +217,14 @@ func (a *app) loadPage(r *route, id string) {
 	}, func(result *youtube.BrowseResult, err error) {
 		defer p.touch()
 		feed := &p.feed
-		if err != nil && feed.partial && result != nil {
+		if err != nil && result != nil && !errors.Is(err, youtube.ErrUnauthorized) {
 			log.Printf("loading the rest of %s: %v", path, err)
+			known := a.knownPlaylists
 			a.applyPage(p, r, path, client, result, false)
-			feed.more, feed.moreErr = "", ""
+			// The page is short: load it again on the next visit, and do not
+			// take its playlists for all of them.
+			a.knownPlaylists, p.loadedAt, feed.more = known, time.Time{}, ""
+			a.say("Could not load your whole library")
 			return
 		}
 		if downloaded, ok := a.offlinePage(id); ok && r.isDetail() && errors.Is(err, youtube.ErrUnreachable) {
