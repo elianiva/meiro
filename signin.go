@@ -210,7 +210,7 @@ func (a *app) signInKey() signInKey {
 	}
 }
 
-// signInDialog is made once per theme. Its open signal is
+// signInDialog is made once. Its open signal is
 // a.account.signIn.open; syncSignInDialog drops the state of a dialog
 // dismissed by Escape or a press outside.
 func (a *app) signInDialog() {
