@@ -165,6 +165,9 @@ func findRenderers(root any, name string) []*jsonObject {
 				walk(child)
 			}
 		case *jsonObject:
+			if node == nil {
+				return
+			}
 			if renderer, ok := nestedObject(node, name); ok {
 				renderers = append(renderers, renderer)
 			}

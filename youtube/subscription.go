@@ -39,29 +39,11 @@ func headerSubscription(root any) Subscription {
 	if !ok {
 		return Subscription{}
 	}
-	var walk func(any) (Subscription, bool)
-	walk = func(value any) (Subscription, bool) {
-		switch node := value.(type) {
-		case []any:
-			for _, child := range node {
-				if found, ok := walk(child); ok {
-					return found, true
-				}
-			}
-		case *jsonObject:
-			if button, ok := node.get("subscribeButtonRenderer").(*jsonObject); ok {
-				if id, _ := button.get("channelId").(string); id != "" {
-					return Subscription{ChannelID: id, Subscribed: rendererBool(button.get("subscribed"))}, true
-				}
-			}
-			for _, member := range node.members {
-				if found, ok := walk(member.value); ok {
-					return found, true
-				}
-			}
+	return firstMatch(object.get("header"), func(node *jsonObject) Subscription {
+		button, _ := node.get("subscribeButtonRenderer").(*jsonObject)
+		if id, _ := button.get("channelId").(string); id != "" {
+			return Subscription{ChannelID: id, Subscribed: rendererBool(button.get("subscribed"))}
 		}
-		return Subscription{}, false
-	}
-	found, _ := walk(object.get("header"))
-	return found
+		return Subscription{}
+	})
 }

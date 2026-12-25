@@ -84,3 +84,21 @@ func TestCollectionSaveStateAcceptsAPageWithoutAHeader(t *testing.T) {
 		}
 	})
 }
+
+func TestTreeWalksPassOverNilObjects(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		var root any = (*jsonObject)(nil)
+		renderers := 0
+		for range rapid.IntRange(0, 5).Draw(t, "levels") {
+			members := []jsonMember{{key: "none", value: (*jsonObject)(nil)}, {key: "child", value: []any{(*jsonObject)(nil), root}}}
+			if rapid.Bool().Draw(t, "renderer") {
+				renderers++
+				members = append(members, jsonMember{key: "wanted", value: &jsonObject{}})
+			}
+			root = &jsonObject{members: members}
+		}
+		if all, first := findRenderers(root, "wanted"), findRenderer(root, "wanted"); len(all) != renderers || (first != nil) != (renderers > 0) {
+			t.Fatalf("found %d renderers, first %v, want %d", len(all), first, renderers)
+		}
+	})
+}

@@ -62,32 +62,16 @@ func upNextResult(root any) *BrowseResult {
 }
 
 func upNextPlaylistID(root any) string {
-	var walk func(any) string
-	walk = func(value any) string {
-		switch node := value.(type) {
-		case []any:
-			for _, child := range node {
-				if id := walk(child); id != "" {
-					return id
-				}
-			}
-		case *jsonObject:
-			for _, key := range []string{"playlistPanelRenderer", "playlistPanelContinuation"} {
-				if panel, ok := node.get(key).(*jsonObject); ok {
-					if id, ok := panel.get("playlistId").(string); ok && id != "" {
-						return id
-					}
-				}
-			}
-			for _, member := range node.members {
-				if id := walk(member.value); id != "" {
+	return firstMatch(root, func(node *jsonObject) string {
+		for _, key := range []string{"playlistPanelRenderer", "playlistPanelContinuation"} {
+			if panel, ok := node.get(key).(*jsonObject); ok {
+				if id, ok := panel.get("playlistId").(string); ok && id != "" {
 					return id
 				}
 			}
 		}
 		return ""
-	}
-	return walk(root)
+	})
 }
 
 func upNextContinuationToken(root any) string {
@@ -108,66 +92,35 @@ func upNextContinuationToken(root any) string {
 		}
 		return ""
 	}
-	var walk func(any) string
-	walk = func(value any) string {
-		switch node := value.(type) {
-		case []any:
-			for _, child := range node {
-				if token := walk(child); token != "" {
-					return token
-				}
-			}
-		case *jsonObject:
-			for _, key := range []string{"playlistPanelRenderer", "playlistPanelContinuation"} {
-				if panel, ok := node.get(key).(*jsonObject); ok {
-					if token := tokenFromPanel(panel); token != "" {
-						return token
-					}
-				}
-			}
-			for _, member := range node.members {
-				if token := walk(member.value); token != "" {
+	return firstMatch(root, func(node *jsonObject) string {
+		for _, key := range []string{"playlistPanelRenderer", "playlistPanelContinuation"} {
+			if panel, ok := node.get(key).(*jsonObject); ok {
+				if token := tokenFromPanel(panel); token != "" {
 					return token
 				}
 			}
 		}
 		return ""
-	}
-	return walk(root)
+	})
 }
 
 func automixPlaylistPayload(root any) map[string]any {
-	var walk func(any) map[string]any
-	walk = func(value any) map[string]any {
-		switch node := value.(type) {
-		case []any:
-			for _, child := range node {
-				if payload := walk(child); payload != nil {
-					return payload
-				}
-			}
-		case *jsonObject:
-			if preview, ok := node.get("automixPreviewVideoRenderer").(*jsonObject); ok {
-				content, _ := preview.get("content").(*jsonObject)
-				automix, _ := content.get("automixPlaylistVideoRenderer").(*jsonObject)
-				navigation, _ := automix.get("navigationEndpoint").(*jsonObject)
-				if endpoint, ok := navigation.get("watchPlaylistEndpoint").(*jsonObject); ok {
-					payload := make(map[string]any, len(endpoint.members))
-					for _, member := range endpoint.members {
-						payload[member.key] = member.value
-					}
-					return payload
-				}
-			}
-			for _, member := range node.members {
-				if payload := walk(member.value); payload != nil {
-					return payload
-				}
-			}
-		}
+	endpoint := firstMatch(root, func(node *jsonObject) *jsonObject {
+		preview, _ := node.get("automixPreviewVideoRenderer").(*jsonObject)
+		content, _ := preview.get("content").(*jsonObject)
+		automix, _ := content.get("automixPlaylistVideoRenderer").(*jsonObject)
+		navigation, _ := automix.get("navigationEndpoint").(*jsonObject)
+		endpoint, _ := navigation.get("watchPlaylistEndpoint").(*jsonObject)
+		return endpoint
+	})
+	if endpoint == nil {
 		return nil
 	}
-	return walk(root)
+	payload := make(map[string]any, len(endpoint.members))
+	for _, member := range endpoint.members {
+		payload[member.key] = member.value
+	}
+	return payload
 }
 
 func (c *Client) ContinueUpNext(ctx context.Context, options UpNextOptions, continuation string) (*BrowseResult, error) {

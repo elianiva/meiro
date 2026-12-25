@@ -50,38 +50,20 @@ func (c *Client) GetLyrics(ctx context.Context, videoID string) (*Lyrics, error)
 }
 
 func parseTimedLyrics(root any) []TimedLine {
-	var walk func(any) []TimedLine
-	walk = func(value any) []TimedLine {
-		switch node := value.(type) {
-		case []any:
-			for _, child := range node {
-				if lines := walk(child); lines != nil {
-					return lines
-				}
-			}
-		case *jsonObject:
-			if data, ok := node.get("timedLyricsData").([]any); ok {
-				var lines []TimedLine
-				for _, item := range data {
-					entry, _ := item.(*jsonObject)
-					cue, _ := entry.get("cueRange").(*jsonObject)
-					text, _ := entry.get("lyricLine").(string)
-					start, ok := milliseconds(cue.get("startTimeMilliseconds"))
-					if ok {
-						lines = append(lines, TimedLine{Start: start, Text: strings.TrimSpace(text)})
-					}
-				}
-				return lines
-			}
-			for _, member := range node.members {
-				if lines := walk(member.value); lines != nil {
-					return lines
-				}
+	var lines []TimedLine
+	firstMatch(root, func(node *jsonObject) bool {
+		data, _ := node.get("timedLyricsData").([]any)
+		for _, item := range data {
+			entry, _ := item.(*jsonObject)
+			cue, _ := entry.get("cueRange").(*jsonObject)
+			text, _ := entry.get("lyricLine").(string)
+			if start, ok := milliseconds(cue.get("startTimeMilliseconds")); ok {
+				lines = append(lines, TimedLine{Start: start, Text: strings.TrimSpace(text)})
 			}
 		}
-		return nil
-	}
-	return walk(root)
+		return len(lines) > 0
+	})
+	return lines
 }
 
 func milliseconds(value any) (time.Duration, bool) {

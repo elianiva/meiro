@@ -78,28 +78,13 @@ func (c *Client) GetSearchSuggestions(ctx context.Context, input string) (*Searc
 func searchSuggestions(root any) []string {
 	var suggestions []string
 	seen := make(map[string]struct{})
-	var walk func(any)
-	walk = func(value any) {
-		switch node := value.(type) {
-		case []any:
-			for _, child := range node {
-				walk(child)
-			}
-		case *jsonObject:
-			if renderer, ok := node.get("searchSuggestionRenderer").(*jsonObject); ok {
-				if text := rendererText(renderer.get("suggestion")); text != "" {
-					if _, exists := seen[text]; !exists {
-						seen[text] = struct{}{}
-						suggestions = append(suggestions, text)
-					}
-				}
-			}
-			for _, member := range node.members {
-				walk(member.value)
-			}
+	for _, renderer := range findRenderers(root, "searchSuggestionRenderer") {
+		text := rendererText(renderer.get("suggestion"))
+		if _, exists := seen[text]; text != "" && !exists {
+			seen[text] = struct{}{}
+			suggestions = append(suggestions, text)
 		}
 	}
-	walk(root)
 	return suggestions
 }
 
