@@ -32,7 +32,6 @@ var ErrMissing = errors.New("playing needs ffmpeg and yt-dlp on PATH")
 
 type Run struct {
 	Args      []string
-	Elapsed   time.Duration
 	JSRuntime string
 }
 
@@ -48,18 +47,11 @@ func Resolve(ctx context.Context, videoID, cookie string, onCookies func(string)
 	args = append(args, runtimeArgs...)
 	run := Run{JSRuntime: jsRuntime}
 	if cookie != "" {
-		file, remove, err := cookieFile(cookie)
+		file, remove, err := cookieFile(cookie, onCookies)
 		if err != nil {
 			return "", 0, run, err
 		}
 		defer remove()
-		if onCookies != nil {
-			defer func() {
-				if updated := readCookieFile(file, time.Now()); updated != "" {
-					onCookies(updated)
-				}
-			}()
-		}
 		run.Args = append(slices.Clone(args), "--cookies", "<cookies.txt>", youtube.WatchURL(videoID))
 		args = append(args, "--cookies", file)
 	} else {
@@ -72,7 +64,6 @@ func Resolve(ctx context.Context, videoID, cookie string, onCookies func(string)
 	started := time.Now()
 	log.Printf("playback: running yt-dlp video_id=%s js_runtime=%s", videoID, jsRuntime)
 	output, err := command.Output()
-	run.Elapsed = time.Since(started)
 	if err != nil {
 		log.Printf("playback: yt-dlp failed video_id=%s elapsed=%s: %s", videoID, time.Since(started).Round(time.Millisecond), strings.TrimSpace(stderr.String()))
 		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
@@ -91,7 +82,7 @@ func Resolve(ctx context.Context, videoID, cookie string, onCookies func(string)
 	return streamURL, durationFromURL(streamURL), run, nil
 }
 
-func cookieFile(cookie string) (file string, remove func(), err error) {
+func cookieFile(cookie string, onCookies func(string)) (file string, remove func(), err error) {
 	directory, err := proc.MkdirTemp("meiro-cookies-")
 	if err != nil {
 		return "", nil, err
@@ -101,7 +92,12 @@ func cookieFile(cookie string) (file string, remove func(), err error) {
 		fsutil.RemoveAll(directory)
 		return "", nil, err
 	}
-	return file, func() { fsutil.RemoveAll(directory) }, nil
+	return file, func() {
+		if updated := readCookieFile(file, time.Now()); updated != "" {
+			onCookies(updated)
+		}
+		fsutil.RemoveAll(directory)
+	}, nil
 }
 
 func HasPremium(ctx context.Context, cookie string, onCookies func(string)) (bool, error) {
@@ -109,18 +105,11 @@ func HasPremium(ctx context.Context, cookie string, onCookies func(string)) (boo
 	if err != nil {
 		return false, ErrMissing
 	}
-	file, remove, err := cookieFile(cookie)
+	file, remove, err := cookieFile(cookie, onCookies)
 	if err != nil {
 		return false, err
 	}
 	defer remove()
-	if onCookies != nil {
-		defer func() {
-			if updated := readCookieFile(file, time.Now()); updated != "" {
-				onCookies(updated)
-			}
-		}()
-	}
 	output, runErr := proc.Command(ctx, path, "-v", "--simulate", "--no-playlist", "--no-warnings",
 		"--cookies", file, "--extractor-args", skipManifestsArg+";"+visionosClientArg,
 		youtube.WatchURL(premiumProbeVideoID)).CombinedOutput()
