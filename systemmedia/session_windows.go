@@ -212,9 +212,7 @@ func New(controls Controls) (Session, error) {
 func (s *windowsSession) Update(state State) error {
 	s.state = state
 	s.apply()
-	if s.media != nil {
-		s.media.update(state)
-	}
+	s.media.update(state)
 	return nil
 }
 
@@ -330,14 +328,8 @@ func (s *windowsSession) appCommand(cmd int) bool {
 		fn = s.controls.Toggle
 	case appCommandMediaPlay:
 		fn = s.controls.Play
-		if fn == nil {
-			fn = s.controls.Toggle
-		}
 	case appCommandMediaPause:
 		fn = s.controls.Pause
-		if fn == nil {
-			fn = s.controls.Toggle
-		}
 	case appCommandMediaNextTrack:
 		fn = s.controls.Next
 	case appCommandMediaPrevTrack:

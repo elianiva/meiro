@@ -44,13 +44,6 @@ func (s State) sameMetadata(other State) bool {
 		s.ArtworkURL == other.ArtworkURL && s.Duration == other.Duration
 }
 
-func durationDistance(a, b time.Duration) time.Duration {
-	if a > b {
-		return a - b
-	}
-	return b - a
-}
-
 type Controls struct {
 	Window     uintptr
 	Play       func()

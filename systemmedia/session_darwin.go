@@ -83,7 +83,7 @@ func (s *macSession) addCommand(remote objc.ID, selector string, action func(), 
 }
 
 func (s *macSession) Update(state State) error {
-	if state.VideoID == "" || state.Status == "" {
+	if state.VideoID == "" {
 		state.Status = Stopped
 	}
 	s.mu.Lock()
@@ -122,7 +122,7 @@ func (s *macSession) Update(state State) error {
 		positionChangedWhilePaused := state.Status != Playing && state.Position != s.state.Position
 		seeked := s.hasState && state.SeekVersion != s.state.SeekVersion
 		drifted := s.hasState && state.Status == Playing &&
-			durationDistance(state.Position, s.infoPosition+time.Since(s.infoAt)) > positionDriftTolerance
+			(state.Position-s.infoPosition-time.Since(s.infoAt)).Abs() > positionDriftTolerance
 		if metadataChanged || statusChanged || positionChangedWhilePaused || seeked || drifted {
 			s.publishInfo(state)
 		}
@@ -209,14 +209,7 @@ func (s *macSession) fetchArtwork(ctx context.Context, url string, generation ui
 			if s.artwork == 0 {
 				return
 			}
-			state := s.state
-			if state.Status == Playing {
-				state.Position += time.Since(s.stateUpdated)
-				if state.Duration > 0 && state.Position > state.Duration {
-					state.Position = state.Duration
-				}
-			}
-			s.publishInfo(state)
+			s.publishInfo(s.state.after(time.Since(s.stateUpdated)))
 		})
 	})
 }

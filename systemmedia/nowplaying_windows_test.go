@@ -205,20 +205,6 @@ func TestMediaTransportCommands(t *testing.T) {
 	}
 }
 
-func TestMediaTransportCommandsFallBackToToggle(t *testing.T) {
-	toggles := 0
-	np := &recordedNowPlaying{}
-	m := newMediaTransport(np, Controls{Toggle: func() { toggles++ }}, nil)
-	t.Cleanup(m.close)
-
-	np.command(mygo.MediaPlay, 0)
-	np.command(mygo.MediaPause, 0)
-	np.command(mygo.MediaSeek, time.Second)
-	if toggles != 2 {
-		t.Errorf("toggles = %d, want 2", toggles)
-	}
-}
-
 func TestMediaTransportArtwork(t *testing.T) {
 	type request struct {
 		ctx  context.Context
