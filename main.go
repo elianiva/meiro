@@ -193,12 +193,7 @@ func toolVersions() string {
 
 func logHeader(tools *applog.Lazy) func() string {
 	return func() string {
-		version := mygo.App.Version()
-		if version == "" {
-			version = "development build"
-		}
-		return fmt.Sprintf("Meiro %s on %s/%s, %s\n%s",
-			version, runtime.GOOS, runtime.GOARCH, runtime.Version(), tools.Get())
+		return buildLine() + "\n" + tools.Get()
 	}
 }
 

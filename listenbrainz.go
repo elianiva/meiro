@@ -222,14 +222,7 @@ func (a *app) setListenBrainzPaused(paused bool) {
 		return
 	}
 	a.settings.ListenBrainzPaused = paused
-	if !a.scrobbling() {
-		a.scrobble.listen = nil
-	}
-	a.saveSettings()
-	if !paused {
-		a.followCurrent()
-		a.flushScrobbles()
-	}
+	a.scrobblingPaused(paused)
 }
 
 func (a *app) sendListenBrainzNowPlaying(track lastfm.Track) {
@@ -290,16 +283,7 @@ func (a *app) loadListenBrainzToken() {
 	if a.settings.ListenBrainzUser == "" || lb.token != "" || lb.load.busy() || lb.store.Path == "" {
 		return
 	}
-	store := lb.store
-	startTask(a, &lb.load, noTimeout, func(ctx context.Context) (string, error) {
-		return store.Load(ctx)
-	}, func(token string, err error) {
-		if err != nil {
-			log.Printf("listenbrainz: reading the saved token: %v", err)
-			lb.reconnect = true
-			a.touch(a.t.listenbrainz)
-			return
-		}
+	a.loadSecret(&lb.load, lb.store, &lb.reconnect, a.t.listenbrainz, "listenbrainz: reading the saved token", func(token string) {
 		lb.token = token
 		a.flushListenBrainz()
 	})

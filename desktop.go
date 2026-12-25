@@ -102,10 +102,7 @@ func (d *desktop) notify(item youtube.MusicItem, icon []byte) {
 	if d == nil || runtime.GOOS == "darwin" || !mygo.NotificationsSupported() {
 		return
 	}
-	if d.notification != nil {
-		d.notification.Close()
-		d.notification = nil
-	}
+	d.dismissNotification()
 	n := mygo.NewNotification(mygo.NotificationOptions{
 		ID:    "now-playing",
 		Title: item.Title,
@@ -352,10 +349,7 @@ func (d *desktop) close() {
 	}
 	d.keepAwake(false)
 	mygo.GlobalShortcut.UnregisterAll()
-	if d.notification != nil {
-		d.notification.Close()
-		d.notification = nil
-	}
+	d.dismissNotification()
 	if d.tray != nil {
 		d.tray.Destroy()
 		d.tray = nil

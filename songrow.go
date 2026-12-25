@@ -469,8 +469,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		})
 		main.OnClick(click)
 		ui.Show(menuOpened, func() {
-			pointer, has := a.menu.pointerAnchor(key)
-			anchor := a.menu.anchor(menuButton, pointer, has)
+			anchor := a.menu.anchor(key, menuButton)
 			if isSong {
 				a.songMenu(anchor, key, item, now())
 			} else {

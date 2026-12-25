@@ -144,14 +144,12 @@ func (a *app) likeKey() likeButtonKey {
 	a.pageRev()
 	a.t.library.Get()
 	a.account.session.Get()
-	return likeButtonKey{a.current.Get(), a.canLike(a.current.Get())}
+	item := a.current.Get()
+	return likeButtonKey{youtube.MusicItem{VideoID: item.VideoID, Title: item.Title, Like: item.Like}, a.canLike(item)}
 }
 
 func (a *app) likeButton() {
-	region(a, "the like button", func() likeButtonKey {
-		k := a.likeKey()
-		return likeButtonKey{youtube.MusicItem{VideoID: k.item.VideoID, Title: k.item.Title, Like: k.item.Like}, k.can}
-	}, func(k likeButtonKey) {
+	region(a, "the like button", a.likeKey, func(k likeButtonKey) {
 		if !k.can {
 			return
 		}
@@ -168,10 +166,7 @@ func (a *app) likeButton() {
 }
 
 func (a *app) dislikeButton() {
-	region(a, "the dislike button", func() likeButtonKey {
-		k := a.likeKey()
-		return likeButtonKey{youtube.MusicItem{VideoID: k.item.VideoID, Title: k.item.Title, Like: k.item.Like}, k.can}
-	}, func(k likeButtonKey) {
+	region(a, "the dislike button", a.likeKey, func(k likeButtonKey) {
 		if !k.can {
 			return
 		}

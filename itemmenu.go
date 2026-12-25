@@ -49,8 +49,7 @@ func (m *itemMenu) close() { m.open.Set(false) }
 // ui.Show on it, made where the element that anchors it is:
 //
 //	ui.Show(a.menuOpen(key), func() {
-//		pointer, has := a.menu.pointerAnchor(key)
-//		a.cardMenu(a.menu.anchor(button, pointer, has), key, item, queue)
+//		a.cardMenu(a.menu.anchor(key, button), key, item, queue)
 //	})
 //
 // The menu is made anew each time it opens, so what its entries say is
@@ -109,18 +108,12 @@ func (a *app) menuCopying() *ui.Memo[bool] {
 	return ui.NewMemo(a.menu.copying.Get)
 }
 
-func (m *itemMenu) pointerAnchor(key string) (ui.Element, bool) {
+// anchor is where the menu of key opens: at the pointer, or at button.
+func (m *itemMenu) anchor(key string, button ui.Element) ui.Element {
 	if !m.atPointer.Peek() || m.key.Peek() != key {
-		return ui.Element{}, false
+		return button
 	}
-	return ui.Box().Style(s.Width(0), s.Height(0), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Left(m.x.Peek()), s.Top(m.y.Peek())), true
-}
-
-func (m *itemMenu) anchor(button, pointer ui.Element, hasPointer bool) ui.Element {
-	if m.atPointer.Peek() && hasPointer {
-		return pointer
-	}
-	return button
+	return ui.Box().Style(s.Width(0), s.Height(0), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Left(m.x.Peek()), s.Top(m.y.Peek()))
 }
 
 func (a *app) cardMenu(anchor ui.Element, key string, item youtube.MusicItem, queue []youtube.MusicItem) {
