@@ -79,7 +79,6 @@ def prepare(root: Path, version: str, release_date: date) -> dict[Path, str]:
 
 
 def verify(root: Path, version: str) -> None:
-    parse_version(version)
     module = (root / "MODULE.bazel").read_text(encoding="utf-8")
     app_config = json.loads((root / "mygo.json").read_text(encoding="utf-8"))
     module_match = re.search(r'^    version = "([^"]+)",$', module, re.MULTILINE)
