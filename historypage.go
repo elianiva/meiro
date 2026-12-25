@@ -112,23 +112,14 @@ func (a *app) syncHistoryPage() {
 		p.feed = pageState{err: "Could not load your YouTube Music history."}
 		return
 	}
-	sections := make([]youtube.MusicSection, len(merged))
-	for i, section := range merged {
-		sections[i] = youtube.MusicSection{Title: section.title, Items: section.items}
-	}
-	p.feed = pageState{sections: sections, partial: a.historyRemote.task.busy()}
-}
-
-type mergedHistorySection struct {
-	title string
-	items []youtube.MusicItem
+	p.feed = pageState{sections: merged, partial: a.historyRemote.task.busy()}
 }
 
 // mergeHistory combines plays made in Meiro with the account history from
 // YouTube. YouTube only says which shelf a play belongs to, so a local day is
 // folded into the first shelf whose date range holds it. Plays of one song in
 // the same section are shown once.
-func mergeHistory(local []history.Entry, remote []remoteShelf, now time.Time) []mergedHistorySection {
+func mergeHistory(local []history.Entry, remote []remoteShelf, now time.Time) []youtube.MusicSection {
 	type section struct {
 		title  string
 		start  time.Time
@@ -186,7 +177,7 @@ func mergeHistory(local []history.Entry, remote []remoteShelf, now time.Time) []
 		return sections[i].order < sections[j].order
 	})
 
-	out := make([]mergedHistorySection, 0, len(sections))
+	out := make([]youtube.MusicSection, 0, len(sections))
 	for _, s := range sections {
 		items := make([]youtube.MusicItem, 0, len(s.local)+len(s.remote))
 		seen := make(map[string]struct{}, cap(items))
@@ -216,7 +207,7 @@ func mergeHistory(local []history.Entry, remote []remoteShelf, now time.Time) []
 		if title == "" {
 			title = "Earlier"
 		}
-		out = append(out, mergedHistorySection{title: title, items: items})
+		out = append(out, youtube.MusicSection{Title: title, Items: items})
 	}
 	return out
 }

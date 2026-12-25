@@ -913,14 +913,5 @@ func (a *app) detailsShow(details *youtube.EpisodeDetails) {
 // setCursor moves the queue's cursor to row, and tells the rows that show it.
 func (np *nowPlayingState) setCursor(row int) {
 	np.queueSelectionCursor = row
-	np.cursorMoved().Set(np.cursorMoved().Peek() + 1)
-}
-
-// cursorMoved is the count of moves of the queue's cursor; read it in a
-// binding to follow queueSelectionCursor.
-func (np *nowPlayingState) cursorMoved() *ui.Signal[int] {
-	if np.queueCursorRev == nil {
-		np.queueCursorRev = ui.NewSignal(0)
-	}
-	return np.queueCursorRev
+	np.queueCursorRev.Set(np.queueCursorRev.Peek() + 1)
 }

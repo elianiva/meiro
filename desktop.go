@@ -22,7 +22,7 @@ type desktop struct {
 	mini              mini
 	notch             notchWindow
 	notification      *mygo.Notification
-	trayShown         trayState
+	trayShown         string
 	titleShown        string
 	thumbShown        thumbBarState
 	thumbSet          bool
@@ -158,11 +158,7 @@ func (d *desktop) setOpenAtLogin(on bool) {
 	}
 }
 
-type trayState struct {
-	tip string
-}
-
-func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini func(), shown func(bool)) {
+func (d *desktop) setTray(on bool, mark settings.TrayMark, tip string, mini func(), shown func(bool)) {
 	if d == nil {
 		return
 	}
@@ -170,7 +166,7 @@ func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini
 		if d.tray != nil {
 			d.closeMini()
 			d.tray.Destroy()
-			d.tray, d.trayIcon, d.trayShown = nil, "", trayState{}
+			d.tray, d.trayIcon, d.trayShown = nil, "", ""
 		}
 		d.trayFailed = false
 		return
@@ -189,7 +185,7 @@ func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini
 			ID:             meiroTrayID,
 			Icon:           icon,
 			IconIsTemplate: trayIconTemplate(runtime.GOOS),
-			ToolTip:        state.tip,
+			ToolTip:        tip,
 		}
 		if runtime.GOOS == "linux" {
 			options.Menu = linuxTrayMenu(onOpenMiniPlayer, func() { d.update(d.bringToFront) })
@@ -201,7 +197,7 @@ func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini
 			return
 		}
 		tray.OnClick(onOpenMiniPlayer)
-		d.tray, d.trayIcon, d.trayShown = tray, name, state
+		d.tray, d.trayIcon, d.trayShown = tray, name, tip
 		return
 	}
 	name := trayIconName(runtime.GOOS, mark)
@@ -214,11 +210,11 @@ func (d *desktop) setTray(on bool, mark settings.TrayMark, state trayState, mini
 		}
 		d.trayIcon = name
 	}
-	if state == d.trayShown {
+	if tip == d.trayShown {
 		return
 	}
-	d.trayShown = state
-	d.tray.SetToolTip(state.tip)
+	d.trayShown = tip
+	d.tray.SetToolTip(tip)
 }
 
 func linuxTrayMenu(openMiniPlayer, openMeiro func()) *mygo.Menu {
@@ -401,7 +397,7 @@ func (a *app) setupDesktop() {
 
 func (a *app) syncDesktop() {
 	a.desktop.keepAwake(a.loading() || (a.player.Active() && !a.player.Paused() && !a.player.Ended()))
-	a.desktop.setTray(a.trayEnabled(), a.settings.TrayMark, trayState{tip: a.trayTip()}, a.miniPlayer, a.setMiniShown)
+	a.desktop.setTray(a.trayEnabled(), a.settings.TrayMark, a.trayTip(), a.miniPlayer, a.setMiniShown)
 	a.desktop.setTitle(a.windowTitle())
 	a.syncThumbBar()
 	a.syncNotch()

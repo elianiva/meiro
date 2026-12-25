@@ -25,8 +25,6 @@ func (a *app) artistBlocks(item youtube.MusicItem) bool {
 	return a.settings.ArtistBlocked(id)
 }
 
-func (a *app) artistIsBlocked(id string) bool { return a.settings.ArtistBlocked(id) }
-
 // blockedArtistName is what the artist is called in messages and in the list
 // of blocked artists.
 func blockedArtistName(name string) string {
@@ -37,7 +35,7 @@ func blockedArtistName(name string) string {
 }
 
 func (a *app) blockArtist(id, name string) {
-	if id == "" || a.artistIsBlocked(id) {
+	if id == "" || a.settings.ArtistBlocked(id) {
 		return
 	}
 	name = strings.TrimSpace(name)
@@ -81,14 +79,14 @@ func (a *app) blockArtistButton(r *route, id string) {
 	p := a.page.Peek()
 	region(a, "the block button", func() blockKey {
 		a.blockedVersion.Get()
-		return blockKey{a.artistIsBlocked(id), a.heroButtonSize()}
+		return blockKey{a.settings.ArtistBlocked(id), a.heroButtonSize()}
 	}, func(k blockKey) {
 		label, icon, kind := "Block", m3.IconBlock, m3.Outlined
 		if k.blocked {
 			label, kind = "Unblock", m3.Tonal
 		}
 		m3.Button(m3.ButtonSpec{Label: label, Icon: icon, Kind: kind, Size: k.size, Key: "hero-block", OnClick: a.on(func() {
-			if a.artistIsBlocked(id) {
+			if a.settings.ArtistBlocked(id) {
 				a.unblockArtist(id)
 				return
 			}

@@ -15,6 +15,7 @@ import (
 
 	"pgregory.net/rapid"
 
+	"github.com/elianiva/meiro/internal/listenbrainz"
 	"github.com/elianiva/meiro/internal/secretfile"
 )
 
@@ -107,9 +108,9 @@ func TestListenBrainzServerAddressIsNormalized(t *testing.T) {
 		saved, err := lb.store.Load(context.Background())
 		data, readErr := os.ReadFile(a.saver.Path)
 		if len(reqs) != 1 || reqs[0].path != path+"/1/validate-token" || reqs[0].auth != "Token "+token ||
-			err != nil || saved != token || a.settings.ListenBrainzUser != "neo" || a.settings.ListenBrainzURL != want || a.listenBrainzServer() != host || lb.token != token || !a.scrobbling() ||
+			err != nil || saved != token || a.settings.ListenBrainzUser != "neo" || a.settings.ListenBrainzURL != want || listenbrainz.ServerName(a.settings.ListenBrainzURL) != host || lb.token != token || !a.scrobbling() ||
 			readErr != nil || strings.Contains(string(data), token) || !strings.Contains(string(data), `"listenbrainzUser": "neo"`) {
-			t.Fatalf("raw %q: requests %+v, user %q url %q server %q saved %q (%v), file %q (%v); want neo at %q (%q) with the token kept out", raw, reqs, a.settings.ListenBrainzUser, a.settings.ListenBrainzURL, a.listenBrainzServer(), saved, err, data, readErr, want, host)
+			t.Fatalf("raw %q: requests %+v, user %q url %q server %q saved %q (%v), file %q (%v); want neo at %q (%q) with the token kept out", raw, reqs, a.settings.ListenBrainzUser, a.settings.ListenBrainzURL, listenbrainz.ServerName(a.settings.ListenBrainzURL), saved, err, data, readErr, want, host)
 		}
 	})
 }

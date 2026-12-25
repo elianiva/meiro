@@ -103,11 +103,6 @@ func (a *app) menuEntry(item ui.Element, fn func()) {
 	}))
 }
 
-// copying follows whether the menu shows its copy page.
-func (a *app) menuCopying() *ui.Memo[bool] {
-	return ui.NewMemo(a.menu.copying.Get)
-}
-
 // anchor is where the menu of key opens: at the pointer, or at button.
 func (m *itemMenu) anchor(key string, button ui.Element) ui.Element {
 	if !m.atPointer.Peek() || m.key.Peek() != key {
@@ -179,7 +174,7 @@ func (a *app) songMenu(anchor ui.Element, key string, item youtube.MusicItem, o 
 		}
 		// run is an entry that does fn and closes the menu.
 		run := func(label string, icon *ui.SVG, fn func()) { a.menuEntry(entry(label, icon), fn) }
-		ui.Show(a.menuCopying(), func() {
+		ui.Show(a.menu.copying, func() {
 			a.copyMenuPage(entry, item)
 		}, func() {
 			if artistID := item.ArtistID(); artistID != "" {
@@ -188,7 +183,7 @@ func (a *app) songMenu(anchor ui.Element, key string, item youtube.MusicItem, o 
 				})
 			}
 			if artistID, name := item.PrimaryArtist(); artistID != "" {
-				if a.artistIsBlocked(artistID) {
+				if a.settings.ArtistBlocked(artistID) {
 					run("Unblock artist", m3.IconBlock, func() { a.unblockArtist(artistID) })
 				} else {
 					run("Block artist", m3.IconBlock, func() { a.blockArtist(artistID, name) })
