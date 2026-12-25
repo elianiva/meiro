@@ -135,7 +135,7 @@ func (fakeMusic) RoundTrip(request *http.Request) (*http.Response, error) {
 		reply = nextResponse(fakeLikes())
 	case strings.HasSuffix(request.URL.Path, "/account/account_menu"):
 		reply = signedInAccountMenu
-	case strings.HasSuffix(request.URL.Path, "/account/accounts_list"), strings.HasSuffix(request.URL.Path, "/getAccountSwitcherEndpoint"):
+	case strings.HasSuffix(request.URL.Path, "/getAccountSwitcherEndpoint"):
 		reply = accountsResponse
 	case strings.HasSuffix(request.URL.Path, "/music/get_search_suggestions") && strings.Contains(asked, `"input":"pick`):
 		reply = pickSuggestionsResponse
@@ -896,7 +896,7 @@ type multiAccountMusic struct {
 func (m *multiAccountMusic) RoundTrip(request *http.Request) (*http.Response, error) {
 	var reply string
 	switch {
-	case strings.HasSuffix(request.URL.Path, "/account/accounts_list"), strings.HasSuffix(request.URL.Path, "/getAccountSwitcherEndpoint"):
+	case strings.HasSuffix(request.URL.Path, "/getAccountSwitcherEndpoint"):
 		reply = multiAccountsResponse
 		if m.swapped {
 			reply = strings.NewReplacer("personal@example.test", "music@example.test", "music@example.test", "personal@example.test").Replace(reply)
