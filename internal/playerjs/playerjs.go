@@ -28,6 +28,7 @@ import (
 
 	"github.com/dop251/goja"
 
+	"github.com/elianiva/meiro/internal/fsutil"
 	"github.com/elianiva/meiro/internal/proc"
 )
 
@@ -310,24 +311,12 @@ func loadSaved(dir, hash string) (string, int, bool) {
 }
 
 func save(dir, name, script string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(dir, ".player-*")
-	if err != nil {
-		return err
-	}
-	_, writeErr := temp.WriteString(script)
-	closeErr := temp.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
-		_ = os.Remove(temp.Name())
-		return err
-	}
 	path := filepath.Join(dir, name)
-	if err := os.Rename(temp.Name(), path); err != nil {
-		_ = os.Remove(temp.Name())
+	if err := fsutil.WriteFileAtomic(path, []byte(script), 0o600); err != nil {
 		return err
 	}
+	// The kernel stamps files from a coarser clock than time.Now, which
+	// savedPath uses, so prune could take this player for an older one.
 	now := time.Now()
 	_ = os.Chtimes(path, now, now)
 	prune(dir)
