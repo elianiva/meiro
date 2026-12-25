@@ -291,12 +291,12 @@ func (a *app) appearanceCard() {
 	})
 	a.settingsCard("Appearance", m3.IconPalette, func() {
 		settingRow("Theme", "Follow the desktop, or stay light or dark.", func() {
-			m3.ButtonGroup("mode", mode, []string{"System", "Light", "Dark"}, nil)
+			m3.ButtonGroup("mode", mode, []string{"System", "Light", "Dark"})
 		})
 
 		ui.Row().Style(s.Gap(16), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			settingLabel("Colour source", "").Style(s.Grow(1))
-			m3.ButtonGroup("colour-source", source, []string{"Fixed", "Artwork", "Matugen"}, nil)
+			m3.ButtonGroup("colour-source", source, []string{"Fixed", "Artwork", "Matugen"})
 		})
 
 		type sourceKey struct{ dynamic, matugen, waiting bool }
@@ -820,7 +820,7 @@ func (a *app) desktopCard() {
 					})
 					ui.Row().Style(s.Gap(16), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
 						settingLabel("Tray icon", "Choose which icon appears in the system tray; the O mark is more subtle.").Style(s.Grow(1))
-						m3.ButtonGroup("tray-mark", mark, []string{"Wordmark", "O mark"}, nil)
+						m3.ButtonGroup("tray-mark", mark, []string{"Wordmark", "O mark"})
 					})
 				}
 				a.desktopSwitch("Close to tray", "Closing the window keeps Meiro running in the tray instead of quitting.",

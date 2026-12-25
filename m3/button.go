@@ -591,7 +591,7 @@ func IconChip(icon *ui.SVG, label string, key any) ui.Element {
 }
 
 // ButtonGroup is a connected button group: selected is the chosen segment.
-func ButtonGroup(key any, selected *ui.Signal[int], labels []string, icons []*ui.SVG) ui.Element {
+func ButtonGroup(key any, selected *ui.Signal[int], labels []string) ui.Element {
 	p := palette()
 	group := ui.SegmentedBase(selected)
 	group.Group.Key(key).Style(style.Gap(2), style.Align(style.Center), style.Shrink(0)).Children(func() {
@@ -626,9 +626,6 @@ func ButtonGroup(key any, selected *ui.Signal[int], labels []string, icons []*ui
 						return style.Radius(a, c, c, a)
 					}),
 					Fade(EffectsFast)).Children(func() {
-					if i < len(icons) && icons[i] != nil {
-						ui.Icon(icons[i]).Style(style.FontSize(18), style.TextColor(content))
-					}
 					weight := func() style.Weight { return style.Weight(pick(on(), LabelLarge.Emphasis, LabelLarge.Weight)) }
 					buttonLabel(LabelLarge, label, true).Style(style.TextColor(content), style.FontWeight(weight), style.SingleLine(true))
 				})

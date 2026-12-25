@@ -162,7 +162,6 @@ type app struct {
 	historyWriter       history.Writer
 	historyRemote       remoteHistoryState
 	statsRangeDays      int
-	stats               statsMemo
 
 	downloads downloads
 
