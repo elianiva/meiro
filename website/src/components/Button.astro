@@ -1,16 +1,15 @@
 ---
 interface Props {
   href: string;
-  size?: "sm" | "md" | "lg";
+  size: "sm" | "lg";
   class?: string;
   id?: string;
   "data-ph"?: string;
   "data-ph-placement"?: string;
 }
-const { href, size = "md", class: className, id, ...rest } = Astro.props;
+const { href, size, class: className, id, ...rest } = Astro.props;
 const sizes = {
   sm: "h-10.5 px-5.5 text-[16px]",
-  md: "h-11 px-5.5 text-[16px]",
   lg: "h-14.5 px-7.5 text-[18px]",
 };
 ---

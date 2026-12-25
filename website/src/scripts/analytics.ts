@@ -15,7 +15,7 @@ const key = import.meta.env.PUBLIC_POSTHOG_KEY;
 
 if (key) {
   posthog.init(key, {
-    api_host: import.meta.env.PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com",
+    api_host: "https://us.i.posthog.com",
     person_profiles: "never",
     persistence: "localStorage",
     autocapture: false,

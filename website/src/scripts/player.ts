@@ -12,7 +12,7 @@ declare global {
   }
 }
 
-export type Repeat = "off" | "queue" | "track";
+type Repeat = "off" | "queue" | "track";
 
 export const state = {
   /** Songs in play order, as indexes into `songs`. */
@@ -92,7 +92,7 @@ function loadYT() {
 const live = () => yt && ytReady && !ytFailed;
 
 /* Transport */
-function start(index: number, play = true) {
+function start(index: number, play: boolean) {
   state.index = index;
   state.elapsed = 0;
   const song = songs[current()];
@@ -227,12 +227,12 @@ export function setVolume(v: number) {
 
 /** Silences the player, or brings back the last volume above 0. */
 export function toggleMute() {
-  setVolume(state.volume > 0 ? 0 : unmuted || 40);
+  setVolume(state.volume > 0 ? 0 : unmuted);
 }
 
 /* The clock: follow the embed, or count on our own when it cannot play. */
 let stall = 0;
-export let dragging = false;
+let dragging = false;
 export function setDragging(on: boolean) {
   dragging = on;
 }
