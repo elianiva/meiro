@@ -323,7 +323,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis
 
       - name: Build
-        if: matrix.variant == 'full'
         env:
           YT_DLP_VERSION: ${{ needs.gate.outputs.ytdlp }}
           # Signs the update archives. Without the secret (a manual branch
@@ -335,18 +334,7 @@ jobs:
           MEIRO_POSTHOG_KEY: ${{ secrets.MEIRO_POSTHOG_KEY }}
           MEIRO_SENTRY_DSN: ${{ secrets.MEIRO_SENTRY_DSN }}
           GH_TOKEN: ${{ github.token }}
-        run: bazel run //:dist -- --out dist "${{ matrix.platform }}"
-
-      - name: Build minimal
-        if: matrix.variant == 'minimal'
-        env:
-          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-          MEIRO_LASTFM_API_KEY: ${{ secrets.MEIRO_LASTFM_API_KEY }}
-          MEIRO_LASTFM_SECRET: ${{ secrets.MEIRO_LASTFM_SECRET }}
-          MEIRO_POSTHOG_KEY: ${{ secrets.MEIRO_POSTHOG_KEY }}
-          MEIRO_SENTRY_DSN: ${{ secrets.MEIRO_SENTRY_DSN }}
-          GH_TOKEN: ${{ github.token }}
-        run: bazel run //:dist -- --out dist --minimal "${{ matrix.platform }}"
+        run: bazel run //:dist -- --out dist ${{ matrix.variant == 'minimal' && '--minimal' || '' }} "${{ matrix.platform }}"
 
       - name: Set up Linux package tools
         if: startsWith(matrix.platform, 'linux-')
@@ -369,17 +357,15 @@ jobs:
         run: |
           mkdir artifacts
           arch="${{ matrix.platform }}"; arch="${arch#*-}"
+          suffix=""
+          if [ "${{ matrix.variant }}" = minimal ]; then suffix=-minimal; fi
           case "${{ matrix.platform }}" in
             darwin-*)
               dmg="$(find "dist/${{ matrix.platform }}" -maxdepth 1 -name '*.dmg')"
-              suffix=""
-              if [ "${{ matrix.variant }}" = minimal ]; then suffix=-minimal; fi
               cp "$dmg" "artifacts/Meiro-${VERSION}-macos-${arch}${suffix}.dmg"
               ;;
             windows-*)
               installer="$(find "dist/${{ matrix.platform }}" -maxdepth 1 -name '*-setup-*.exe')"
-              suffix=""
-              if [ "${{ matrix.variant }}" = minimal ]; then suffix=-minimal; fi
               cp "$installer" "artifacts/Meiro-${VERSION}-windows-${arch}${suffix}-setup.exe"
               if [ "${{ matrix.variant }}" = full ]; then
                 python3 - "dist/${{ matrix.platform }}" "artifacts/Meiro-${VERSION}-windows-${arch}-portable.zip" <<'PY'
