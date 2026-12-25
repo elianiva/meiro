@@ -32,7 +32,7 @@ const (
 	routePodcast
 )
 
-type loader func(ctx context.Context, client *youtube.Client, id string, partial func(*youtube.BrowseResult)) (*youtube.BrowseResult, error)
+type loader func(ctx context.Context, client *youtube.Client, id string) (*youtube.BrowseResult, error)
 
 type signInPrompt struct {
 	icon        *ui.SVG
@@ -80,7 +80,7 @@ func appRoutes() []route {
 	return []route{
 		{
 			id: routeHome, empty: emptyMessage{"Nothing to show yet", "YouTube Music returned an empty home page."}, pattern: "/home", rail: &railEntry{label: "Home", action: keymap.Home, icon: m3.IconHome, filled: m3.IconHomeFilled}, heading: greeting, nav: routeHome, source: "Home",
-			load: func(ctx context.Context, c *youtube.Client, _ string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
+			load: func(ctx context.Context, c *youtube.Client, _ string) (*youtube.BrowseResult, error) {
 				return c.GetHomeFeed(ctx)
 			},
 		},
@@ -90,14 +90,14 @@ func appRoutes() []route {
 		},
 		{
 			id: routeExplore, empty: emptyMessage{"Nothing to explore yet", "YouTube Music returned an empty page."}, pattern: "/explore", rail: &railEntry{label: "Explore", action: keymap.Explore, icon: m3.IconExplore, filled: m3.IconExploreFilled}, heading: heading("Explore"), nav: routeExplore, source: "Explore",
-			load: func(ctx context.Context, c *youtube.Client, _ string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
+			load: func(ctx context.Context, c *youtube.Client, _ string) (*youtube.BrowseResult, error) {
 				return c.GetExplore(ctx)
 			},
 		},
 		{
 			id: routeLibrary, empty: emptyMessage{"Your library is empty", "Songs, albums and playlists you save will show up here."}, pattern: "/library", rail: &railEntry{label: "Library", action: keymap.Library, icon: m3.IconLibrary, filled: m3.IconLibraryFilled}, heading: heading("Library"), nav: routeLibrary, source: "Your library", grid: true,
-			load: func(ctx context.Context, c *youtube.Client, _ string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
-				return c.StreamLibrary(ctx, nil)
+			load: func(ctx context.Context, c *youtube.Client, _ string) (*youtube.BrowseResult, error) {
+				return c.StreamLibrary(ctx)
 			},
 			needsAccount: &signInPrompt{m3.IconLibraryFilled, "Your library lives here", "Sign in to see your songs, albums and playlists.", "your songs, albums and playlists"},
 		},
@@ -118,25 +118,25 @@ func appRoutes() []route {
 		},
 		{
 			id: routeAlbum, empty: emptyMessage{"This album is empty", "YouTube Music returned no songs for it."}, pattern: "/album/{id}", target: youtube.TargetAlbum,
-			load: func(ctx context.Context, c *youtube.Client, id string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
+			load: func(ctx context.Context, c *youtube.Client, id string) (*youtube.BrowseResult, error) {
 				return c.GetAlbum(ctx, id)
 			},
 		},
 		{
 			id: routePlaylist, empty: emptyMessage{"This playlist is empty", "YouTube Music returned no songs for it."}, pattern: "/playlist/{id}", target: youtube.TargetPlaylist,
-			load: func(ctx context.Context, c *youtube.Client, id string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
+			load: func(ctx context.Context, c *youtube.Client, id string) (*youtube.BrowseResult, error) {
 				return c.GetPlaylist(ctx, id)
 			},
 		},
 		{
 			id: routeArtist, empty: emptyMessage{"Nothing here yet", "YouTube Music returned nothing for this artist."}, pattern: "/artist/{id}", target: youtube.TargetArtist,
-			load: func(ctx context.Context, c *youtube.Client, id string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
+			load: func(ctx context.Context, c *youtube.Client, id string) (*youtube.BrowseResult, error) {
 				return c.GetArtist(ctx, id)
 			},
 		},
 		{
 			id: routePodcast, empty: emptyMessage{"This podcast has no episodes", "YouTube Music returned no episodes for it."}, pattern: "/podcast/{id}", target: youtube.TargetPodcast,
-			load: func(ctx context.Context, c *youtube.Client, id string, _ func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
+			load: func(ctx context.Context, c *youtube.Client, id string) (*youtube.BrowseResult, error) {
 				return c.GetPodcast(ctx, id)
 			},
 		},

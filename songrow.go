@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strconv"
 
 	s "github.com/egoist/mygo/style"
@@ -428,7 +429,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 			case o.directQueue && item.IsTrack():
 				index := track
 				if index < 0 {
-					index = indexOf(queue, item.VideoID)
+					index = slices.IndexFunc(queue, func(t youtube.MusicItem) bool { return t.VideoID == item.VideoID })
 				}
 				a.playFrom(item, queue, max(index, 0), youtube.UpNextOptions{}, o.source)
 			case track >= 0:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -206,21 +207,15 @@ func (a *app) loadPage(r *route, id string) {
 	p.feed.loading, p.feed.err, p.feed.offline = true, "", false
 	p.changed()
 	a.pageMore.stop()
-	startProgress(a, &a.pageLoad, noTimeout, func(ctx context.Context, progress func(func())) (*youtube.BrowseResult, error) {
-		return r.load(ctx, client, id, func(partial *youtube.BrowseResult) {
-			progress(func() {
-				if p.feed.loading || p.feed.partial {
-					a.applyPage(p, r, path, client, partial, true)
-				}
-			})
-		})
+	startTask(a, &a.pageLoad, noTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
+		return r.load(ctx, client, id)
 	}, func(result *youtube.BrowseResult, err error) {
 		defer p.touch()
 		feed := &p.feed
 		if err != nil && result != nil && !errors.Is(err, youtube.ErrUnauthorized) {
 			log.Printf("loading the rest of %s: %v", path, err)
 			known := a.knownPlaylists
-			a.applyPage(p, r, path, client, result, false)
+			a.applyPage(p, r, path, client, result)
 			// The page is short: load it again on the next visit, and do not
 			// take its playlists for all of them.
 			a.knownPlaylists, p.loadedAt, feed.more = known, time.Time{}, ""
@@ -228,19 +223,19 @@ func (a *app) loadPage(r *route, id string) {
 			return
 		}
 		if downloaded, ok := a.offlinePage(id); ok && r.isDetail() && errors.Is(err, youtube.ErrUnreachable) {
-			a.applyPage(p, r, path, client, downloaded, false)
+			a.applyPage(p, r, path, client, downloaded)
 			return
 		}
 		if err != nil {
 			p.rowsDirty = true
-			feed.loading, feed.partial = false, false
+			feed.loading = false
 			feed.err, feed.offline = failure(err)
 			if cur := a.account.session.Peek(); errors.Is(err, youtube.ErrUnauthorized) && cur != nil && cur.client == client {
 				a.checkSession()
 			}
 			return
 		}
-		a.applyPage(p, r, path, client, result, false)
+		a.applyPage(p, r, path, client, result)
 		a.syncCollectionDownload(p, r, id)
 		if r.id == routePlaylist {
 			token, suggestions := playlistContinuations(feed.sections, feed.more)
@@ -360,9 +355,9 @@ func isPlaylistContinuation(kind string) bool {
 	}
 }
 
-func (a *app) applyPage(p *pageData, r *route, path string, client *youtube.Client, result *youtube.BrowseResult, partial bool) {
+func (a *app) applyPage(p *pageData, r *route, path string, client *youtube.Client, result *youtube.BrowseResult) {
 	defer p.changed()
-	p.feed.loading, p.feed.partial = false, partial
+	p.feed.loading = false
 	if r.isDetail() {
 		if result.Title != "" {
 			p.detail.title = result.Title
@@ -387,11 +382,8 @@ func (a *app) applyPage(p *pageData, r *route, path string, client *youtube.Clie
 		p.feed.items = result.Items
 	}
 	p.feed.more = result.ContinuationToken
-	if partial {
-		p.feed.more = ""
-	}
 	p.loadedAt = time.Now()
-	if !partial && r.id == routeLibrary {
+	if r.id == routeLibrary {
 		a.knownPlaylists = knownPlaylists{client: client, items: libraryPlaylists(result)}
 	}
 }
@@ -511,7 +503,7 @@ func (a *app) reloadPage() {
 }
 
 func (a *app) activate(item youtube.MusicItem, tracks []youtube.MusicItem) {
-	a.activateAt(item, tracks, indexOf(tracks, item.VideoID))
+	a.activateAt(item, tracks, slices.IndexFunc(tracks, func(t youtube.MusicItem) bool { return t.VideoID == item.VideoID }))
 }
 
 func (a *app) activateAt(item youtube.MusicItem, tracks []youtube.MusicItem, index int) {
@@ -525,15 +517,6 @@ func (a *app) activateAt(item youtube.MusicItem, tracks []youtube.MusicItem, ind
 		a.openTarget(target, detail{title: item.Title, subtitle: item.Subtitle, art: item.Thumbnail})
 	case youtube.TargetNone:
 	}
-}
-
-func indexOf(tracks []youtube.MusicItem, videoID string) int {
-	for i := range tracks {
-		if tracks[i].VideoID == videoID {
-			return i
-		}
-	}
-	return -1
 }
 
 func firstLine(text string) string {
