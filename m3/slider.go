@@ -63,22 +63,15 @@ func Slider(value *ui.Signal[float64], lo, hi float64, spec SliderSpec) ui.Eleme
 	if thick == 0 {
 		thick = 4
 	}
-	key := spec.Key
-	if key == nil {
-		key = spec.Label
-	}
 	const pad float32 = 10
 	handleH := max(thick+16, 24)
 	opts := ui.SliderOptions{}
 	if spec.Vertical {
 		opts.Orientation = ui.Vertical
 	}
-	s := ui.SliderBase(value, lo, hi, opts).Key(key).Style(style.Height(max(handleH, MinTarget)), style.Padding(0, pad, 0, pad), style.Cursor(style.CursorPointer), style.Grow(1), style.MinWidth(40)).FocusRing(false)
+	s := ui.SliderBase(value, lo, hi, opts).Key(spec.Key).Label(spec.Label).Style(style.Height(max(handleH, MinTarget)), style.Padding(0, pad, 0, pad), style.Cursor(style.CursorPointer), style.Grow(1), style.MinWidth(40)).FocusRing(false)
 	if !spec.Vertical {
 		s.Style(style.Margin(-slop(max(handleH, 32)), 0))
-	}
-	if spec.Label != "" {
-		s.Label(spec.Label)
 	}
 	if spec.Vertical {
 		s.Style(style.Padding(pad))
@@ -102,8 +95,6 @@ func Slider(value *ui.Signal[float64], lo, hi float64, spec SliderSpec) ui.Eleme
 	down := ui.NewSignal(false)
 	s.OnPress(func(d bool) { down.Set(d) })
 	handleAnim := Animate(func() float32 { return pick(down.Get(), float32(2), 4) }, SpatialFast)
-	// Waving is a plain value: nothing to follow.
-	waveAnim := ui.NewAnimated(pick(spec.Waving, float32(2.4), 0), SpatialDefault.animation())
 	still := ui.Untrack(func() bool { return c.Preferences().ReduceMotion })
 	ui.Effect(func() {
 		if spec.Off != nil {
@@ -112,7 +103,6 @@ func Slider(value *ui.Signal[float64], lo, hi float64, spec SliderSpec) ui.Eleme
 		pal()
 		value.Get()
 		handleAnim.Get()
-		waveAnim.Get()
 		down.Get()
 		s.Repaint()
 	})
@@ -134,8 +124,8 @@ func Slider(value *ui.Signal[float64], lo, hi float64, spec SliderSpec) ui.Eleme
 		pressed, focused := down.Peek(), s.FocusVisible()
 		handleW := handleAnim.Peek()
 		amplitude := float32(0)
-		if spec.Wavy {
-			amplitude = waveAnim.Peek()
+		if spec.Wavy && spec.Waving {
+			amplitude = 2.4
 		}
 		x0, x1 := r.X+pad, r.X+r.W-pad
 		cy := r.Y + r.H/2

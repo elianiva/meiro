@@ -12,7 +12,6 @@ type Palette struct {
 }
 
 func (p Palette) Tone(t float64) mygostyle.Color {
-	t = math.Max(0, math.Min(100, t))
 	return oklchToColor(toneToLightness(t), p.Chroma, p.Hue)
 }
 
