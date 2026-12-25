@@ -46,8 +46,7 @@ func (a *app) historyCard() {
 				}
 			})
 		})
-		ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-			settingLabel("Listening stats", "Plays per day, most played tracks and artists.").Style(s.Grow(1))
+		settingRow("Listening stats", "Plays per day, most played tracks and artists.", func() {
 			m3.Button(m3.ButtonSpec{Label: "Show stats", Kind: m3.Tonal, Size: m3.Medium56, Key: "show-stats", OnClick: a.on(func() { a.navigate(routeStats) })})
 		})
 	})

@@ -27,20 +27,11 @@ func (a *app) updatesCard() {
 		checks := settingSignal(a, updater.AutomaticChecks, updater.SetAutomaticChecks)
 		downloads := settingSignal(a, updater.AutomaticDownloads, updater.SetAutomaticDownloads)
 		ui.Column().Style(s.Gap(12)).Children(func() {
-			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-				settingLabel("Meiro "+version, updateSubtitle()).Style(s.Grow(1))
+			settingRow("Meiro "+version, updateSubtitle(), func() {
 				m3.Button(m3.ButtonSpec{Label: "Check for updates", Kind: m3.Tonal, Size: m3.Medium56, Key: "check-updates", OnClick: updater.CheckForUpdates})
 			})
-			{
-				ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-					settingLabel("Check automatically", "Look for a new version once a day.").Style(s.Grow(1))
-					m3.Switch(checks, "Check automatically")
-				})
-				ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-					settingLabel("Install automatically", "Download in the background and switch at the next launch.").Style(s.Grow(1))
-					m3.Switch(downloads, "Install automatically")
-				})
-			}
+			settingSwitchRow("Check automatically", "Look for a new version once a day.", "Check automatically", checks)
+			settingSwitchRow("Install automatically", "Download in the background and switch at the next launch.", "Install automatically", downloads)
 		})
 	})
 }
@@ -56,17 +47,21 @@ const kofiURL = "https://ko-fi.com/elianiva"
 
 func (a *app) supportCard() {
 	a.settingsCard("Ko-fi", m3.IconCoffee, func() {
-		ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-			settingLabel("Buy me a coffee", "Meiro is free, with no ads and no paid tier.").Style(s.Grow(1))
+		settingRow("Buy me a coffee", "Meiro is free, with no ads and no paid tier.", func() {
 			m3.Button(m3.ButtonSpec{Label: "Open Ko-fi", Kind: m3.Tonal, Size: m3.Medium56, Key: "open-kofi", OnClick: a.on(a.openKoFi)})
 		})
 	})
 }
 
 func (a *app) openKoFi() {
-	spawn(a, func() error { return a.openURL(kofiURL) }, func(err error) {
+	a.openOrSay("Ko-fi", func() error { return a.openURL(kofiURL) })
+}
+
+// openOrSay runs open in the background and says when it fails to open what.
+func (a *app) openOrSay(what string, open func() error) {
+	spawn(a, open, func(err error) {
 		if err != nil {
-			a.say("Could not open Ko-fi: " + err.Error())
+			a.say("Could not open " + what + ": " + err.Error())
 		}
 	})
 }
@@ -151,9 +146,5 @@ func (a *app) logsCard() {
 
 func (a *app) openLogs() {
 	dir := a.logsDir
-	spawn(a, func() error { return a.openPath(dir) }, func(err error) {
-		if err != nil {
-			a.say("Could not open the logs folder: " + err.Error())
-		}
-	})
+	a.openOrSay("the logs folder", func() error { return a.openPath(dir) })
 }

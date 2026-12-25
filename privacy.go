@@ -218,9 +218,5 @@ func (a *app) privacyCard() {
 }
 
 func (a *app) openPrivacy() {
-	spawn(a, func() error { return a.openURL(privacyURL) }, func(err error) {
-		if err != nil {
-			a.say("Could not open the privacy page: " + err.Error())
-		}
-	})
+	a.openOrSay("the privacy page", func() error { return a.openURL(privacyURL) })
 }

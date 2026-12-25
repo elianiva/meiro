@@ -262,7 +262,7 @@ func (a *app) sheet(bar ui.Reader[ui.TitleBar]) {
 	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(top), s.Background(tint)).DragWindow()
 	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Width(sheetInset), s.Background(tint))
 	ui.Box().Style(s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0), s.Height(sheetInset), s.Background(tint))
-	for _, at := range []s.Attr{s.Of(s.Top(0), s.Left(0)), s.Of(s.Top(0), s.Right(0)), s.Of(s.Bottom(0), s.Left(0)), s.Of(s.Bottom(0), s.Right(0))} {
+	for _, at := range sheetCornerPlaces {
 		ui.Box().Style(s.Position(s.Absolute), at, s.Width(sheetCorner), s.Height(sheetCorner), s.Background(tint))
 	}
 	covering := derive(func() bool { return a.nowPlaying.open.Get() && !a.nowPlaying.closing.Get() })
@@ -508,6 +508,11 @@ func (a *app) topBar() {
 	})
 }
 
+// stateLayer is the background of a clear button in each of its states.
+var stateLayer = s.Of(s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
+	s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
+	s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress))))
+
 func (a *app) message(icon *ui.SVG, title, body, action string, run func()) {
 	sc := m3.Live()
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(56, 32)).Children(func() {
@@ -529,24 +534,18 @@ func (a *app) message(icon *ui.SVG, title, body, action string, run func()) {
 func sheetCorners(tint func() s.Color) {
 	n := float32(m3.ExtraLarge) * sheetReach
 	for i, corner := range sheetCornerShapes {
-		var at s.Attr
-		switch i {
-		case 0:
-			at = s.Of(s.Top(0), s.Left(0))
-		case 1:
-			at = s.Of(s.Top(0), s.Right(0))
-		case 2:
-			at = s.Of(s.Bottom(0), s.Left(0))
-		default:
-			at = s.Of(s.Bottom(0), s.Right(0))
-		}
-		ui.Icon(corner).Style(s.FontSize(n), s.TextColor(tint), s.Position(s.Absolute), at).PassThrough(true)
+		ui.Icon(corner).Style(s.FontSize(n), s.TextColor(tint), s.Position(s.Absolute), sheetCornerPlaces[i]).PassThrough(true)
 	}
 }
 
 const continuousCornerReach = 1.528665
 
 var sheetReach = map[bool]float32{false: 1, true: continuousCornerReach}[runtime.GOOS == "darwin"]
+
+// sheetCornerPlaces and sheetCornerShapes list the corners in the same order.
+var sheetCornerPlaces = [4]s.Attr{
+	s.Of(s.Top(0), s.Left(0)), s.Of(s.Top(0), s.Right(0)), s.Of(s.Bottom(0), s.Left(0)), s.Of(s.Bottom(0), s.Right(0)),
+}
 
 var sheetCornerShapes = [4]*ui.SVG{
 	cornerShape(false, false), cornerShape(true, false), cornerShape(false, true), cornerShape(true, true),

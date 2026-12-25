@@ -94,10 +94,7 @@ func (a *app) channelItems(current *session, open *ui.Signal[bool]) {
 	for i, channel := range current.channels {
 		name := channelName(channel)
 		row := ui.ButtonBase().Key("channel-" + channel.ChannelID + "-" + strconv.Itoa(i))
-		row.Style(s.Height(48), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer),
-			s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
-			s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
-			s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
+		row.Style(s.Height(48), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.Radius(m3.Medium), s.Cursor(s.CursorPointer), stateLayer).
 			Label(name).Disabled(channel.Disabled)
 		selected := channel.AccountIndex == current.accountIndex && accountChannelSelected(channel, hasSelectedChannel, current.channel)
 		row.Children(func() {

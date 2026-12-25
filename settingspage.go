@@ -290,8 +290,7 @@ func (a *app) appearanceCard() {
 		a.saveSettings()
 	})
 	a.settingsCard("Appearance", m3.IconPalette, func() {
-		ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-			settingLabel("Theme", "Follow the desktop, or stay light or dark.").Style(s.Grow(1))
+		settingRow("Theme", "Follow the desktop, or stay light or dark.", func() {
 			m3.ButtonGroup("mode", mode, []string{"System", "Light", "Dark"}, nil)
 		})
 

@@ -464,10 +464,7 @@ const playlistChoiceHeight = 58
 func (a *app) playlistChoice(playlist youtube.MusicItem) {
 	sc := m3.Live()
 	row := ui.ButtonBase().Key(itemKey("add-to", playlist))
-	row.Style(s.Height(56), s.Margin(0, 0, 2), s.PaddingX(8), s.Gap(12), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer),
-		s.Background(s.Transparent), s.FocusVisible(s.Background(s.Palette.Text.Alpha(m3.StateFocus))),
-		s.Hover(s.Background(s.Palette.Text.Alpha(m3.StateHover))),
-		s.Pressed(s.Background(s.Palette.Text.Alpha(m3.StatePress)))).
+	row.Style(s.Height(56), s.Margin(0, 0, 2), s.PaddingX(8), s.Gap(12), s.Align(s.Center), s.Radius(m3.Large), s.Cursor(s.CursorPointer), stateLayer).
 		Label("Add to " + playlist.Title)
 	row.Children(func() {
 		a.art(playlist.Thumbnail, 96, 40, m3.Small)

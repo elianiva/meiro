@@ -113,10 +113,7 @@ func (a *app) listenBrainzConnected(k listenBrainzKey) {
 		a.listenBrainzTokenField()
 		a.listenBrainzConnectButton(k, "Reconnect")
 	}
-	ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
-		settingLabel("Scrobble plays", "Turn off to pause scrobbling without disconnecting.").Style(style.Grow(1))
-		m3.Switch(scrobbling, "Scrobble to ListenBrainz")
-	})
+	settingSwitchRow("Scrobble plays", "Turn off to pause scrobbling without disconnecting.", "Scrobble to ListenBrainz", scrobbling)
 }
 
 func (a *app) connectListenBrainz() {

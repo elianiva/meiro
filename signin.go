@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -320,13 +321,8 @@ func (a *app) signInAccountPicker(k signInKey) {
 			a.avatar(account.Name, account.Thumbnail, 96, 40)
 			ui.Column().Style(style.Grow(1), style.Gap(4)).Children(func() {
 				m3.Text(m3.TitleMedium, account.Name).Style(style.SingleLine(true))
-				switch {
-				case account.Email != "":
-					m3.Text(m3.BodySmall, account.Email).Style(style.SingleLine(true), style.TextColor(sc.OnSurfaceVariant))
-				case account.Handle != "":
-					m3.Text(m3.BodySmall, account.Handle).Style(style.SingleLine(true), style.TextColor(sc.OnSurfaceVariant))
-				case account.Byline != "":
-					m3.Text(m3.BodySmall, account.Byline).Style(style.SingleLine(true), style.TextColor(sc.OnSurfaceVariant))
+				if line := cmp.Or(account.Email, account.Handle, account.Byline); line != "" {
+					m3.Text(m3.BodySmall, line).Style(style.SingleLine(true), style.TextColor(sc.OnSurfaceVariant))
 				}
 			})
 		})
