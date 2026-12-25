@@ -61,9 +61,7 @@ func (a *app) beginEpisodeProgress(item youtube.MusicItem, position, duration ti
 	if !a.signedIn() || !item.IsEpisode() {
 		return
 	}
-	if a.episodeProgress != nil {
-		a.finishEpisodeProgress(false)
-	}
+	a.finishEpisodeProgress(false)
 	state := &episodeProgressSync{
 		item: item, client: a.client(), duration: duration, lastReported: position,
 		lastPosition: position, lastSample: time.Now(), seekVersion: a.seekVersion,
@@ -85,11 +83,7 @@ func (a *app) beginEpisodeProgress(item youtube.MusicItem, position, duration ti
 			}
 			state.session = session
 			if state.finished {
-				a.sendEpisodeProgressFinal(state)
-				return
-			}
-			if a.episodeProgress != state {
-				return
+				a.sendEpisodeProgressFinal(state, false)
 			}
 		})
 	})
@@ -132,7 +126,7 @@ func (a *app) syncEpisodeProgress() {
 				state.lastReported = to
 			}
 			if state.finished {
-				a.sendEpisodeProgressFinal(state)
+				a.sendEpisodeProgressFinal(state, false)
 			}
 		})
 	})
@@ -146,50 +140,31 @@ func (a *app) finishEpisodeProgress(wait bool) {
 	state.finished = true
 	state.finishAt = max(a.playbackPosition(), state.lastReported)
 	a.episodeProgress = nil
-	if state.session == nil || state.pending {
-		if !wait {
-			return
-		}
-	}
-	if state.session == nil || state.finalSent {
+	if state.session == nil || state.pending && !wait {
 		return
 	}
-	from, to := state.lastReported, state.finishAt
-	if state.pending && state.session != nil {
-		from = max(from, state.pendingTo)
-	}
-	if to < from {
-		to = from
-	}
-	if wait {
-		state.finalSent = true
-		result := make(chan error, 1)
-		a.run(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), episodeProgressTimeout)
-			defer cancel()
-			result <- state.session.ReportWatchtime(ctx, from, to, state.duration, "paused", true)
-		})
-		if err := <-result; err != nil {
-			log.Printf("playback: could not finish episode progress video_id=%s: %v", state.item.VideoID, err)
-		}
-		return
-	}
-	a.sendEpisodeProgressFinal(state)
+	a.sendEpisodeProgressFinal(state, wait)
 }
 
-func (a *app) sendEpisodeProgressFinal(state *episodeProgressSync) {
-	if state.session == nil || state.finalSent {
+func (a *app) sendEpisodeProgressFinal(state *episodeProgressSync, wait bool) {
+	if state.finalSent {
 		return
 	}
-	from, to := state.lastReported, max(state.finishAt, state.lastReported)
+	from := max(state.lastReported, state.pendingTo)
+	to := max(state.finishAt, from)
 	state.finalSent = true
+	sent := make(chan struct{})
 	a.run(func() {
+		defer close(sent)
 		ctx, cancel := context.WithTimeout(context.Background(), episodeProgressTimeout)
 		defer cancel()
 		if err := state.session.ReportWatchtime(ctx, from, to, state.duration, "paused", true); err != nil {
 			log.Printf("playback: could not finish episode progress video_id=%s: %v", state.item.VideoID, err)
 		}
 	})
+	if wait {
+		<-sent
+	}
 }
 
 func (a *app) leaveEpisode() {
