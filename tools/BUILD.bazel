@@ -4,8 +4,6 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 # the root package so the root BUILD stays about the app.
 exports_files(
     srcs = [
-        "clean.sh",
-        "dist.sh",
         "format.sh",
         "lint.sh",
         "workspace.sh",

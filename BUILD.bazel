@@ -1,30 +1,14 @@
-load("@gazelle//:def.bzl", "gazelle", "gazelle_binary")
+load("@gazelle//:def.bzl", "gazelle")
 load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 # Gazelle writes and updates every BUILD file under the workspace, so the Go
 # targets stay in step with go.mod and the packages on disk.
-gazelle_binary(
-    name = "gazelle_binary",
-    languages = ["@gazelle//language/go"],
-)
-
-gazelle(
-    name = "gazelle",
-    gazelle = ":gazelle_binary",
-)
-
-# bazel run //:gazelle_update_repos follows go.mod into MODULE.bazel.
-gazelle(
-    name = "gazelle_update_repos",
-    command = "update-repos",
-    gazelle = ":gazelle_binary",
-)
+gazelle(name = "gazelle")
 
 # --- The commands a contributor runs -----------------------------------------
 #
-# One Bazel command stands in for each recipe the justfile used to hold. They
-# arrange work rather than check it: they need the network, the host
+# These arrange work rather than check it: they need the network, the host
 # toolchain, or the platform's own packaging tools, so they run outside the
 # sandbox. The checks are the go_test targets, which `bazel test` runs
 # hermetically and caches.
@@ -45,17 +29,6 @@ sh_binary(
         "mygo",
         "dev",
     ],
-    tags = ["host-only"],
-    visibility = ["//visibility:public"],
-)
-
-# The playback tools a full build ships: `bazel run //:fetch-tools -- linux-amd64`.
-# (The name cannot be `tools`: a target of that name in the root package would
-# collide with the tools/ package's output directory.)
-sh_binary(
-    name = "fetch-tools",
-    srcs = ["//tools:workspace.sh"],
-    args = ["scripts/fetch-tools.sh"],
     tags = ["host-only"],
     visibility = ["//visibility:public"],
 )

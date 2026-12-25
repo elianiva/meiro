@@ -1,7 +1,5 @@
 # Every build flag lives here, so a local run and a CI run pass the same ones.
 
-common --enable_platform_specific_config
-
 # A build never reaches the network: everything it needs is a declared input,
 # a pinned download, or in the module cache.
 common --sandbox_default_allow_network=false
@@ -13,9 +11,6 @@ test --test_output=errors
 # -race, as `go test -race` would spell it. rules_go exposes the flag as a
 # build setting, so it has to be turned on explicitly.
 test:race --@rules_go//go/config:race=true
-
-# A release is an optimized build.
-build:release --compilation_mode=opt
 
 # Cross-compile the app for one release target:
 #   bazel build --config=darwin-arm64 //:meiro
