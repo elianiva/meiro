@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Refused playlist edits share one message.** When YouTube Music refuses to add or remove a song, Meiro now says that the playlist refused the change, followed by the status YouTube sent.
+
 ### Fixed
 
 - **The Library keeps what it loaded.** When a later part of your library fails to load, Meiro shows the part it has and says so, instead of replacing it with an error.
