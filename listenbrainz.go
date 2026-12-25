@@ -214,18 +214,7 @@ func (a *app) disconnectListenBrainz() {
 	lb.outbox.Clear()
 	a.saveSettings()
 	a.touch(a.t.listenbrainz)
-	store := lb.store
-	spawn(a, func() error {
-		if store.Path == "" {
-			return nil
-		}
-		return store.Delete(context.Background())
-	}, func(err error) {
-		if err != nil {
-			log.Printf("listenbrainz: removing the saved token: %v", err)
-			a.say("Disconnected, but Meiro could not delete the saved ListenBrainz token")
-		}
-	})
+	a.deleteSecret(lb.store, "ListenBrainz token")
 }
 
 func (a *app) setListenBrainzPaused(paused bool) {
@@ -249,9 +238,7 @@ func (a *app) sendListenBrainzNowPlaying(track lastfm.Track) {
 		return
 	}
 	client, token := a.listenBrainzClient(), lb.token
-	spawn(a, func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), scrobbleCallTimeout)
-		defer cancel()
+	spawnTimeout(a, scrobbleCallTimeout, func(ctx context.Context) error {
 		return client.PlayingNow(ctx, token, track)
 	}, func(err error) {
 		if err != nil {
