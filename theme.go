@@ -96,3 +96,11 @@ func (a *app) followArtwork() bool {
 	}
 	return false
 }
+
+// stateFills is the background of owner in each of its states.
+func stateFills(owner ui.Element, container, content s.Color) s.Attr {
+	return s.Of(s.Background(m3.StateFill(container, content, false, false, owner.FocusVisible())),
+		s.Hover(s.Background(m3.StateFill(container, content, true, false, false))),
+		s.Pressed(s.Background(m3.StateFill(container, content, false, true, false))),
+		s.FocusVisible(s.Background(m3.StateFill(container, content, false, false, true))))
+}
