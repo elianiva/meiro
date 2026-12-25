@@ -182,7 +182,7 @@ func (a *app) applyReloadedSettings(previous settings.Settings) {
 		if a.volume > 0 {
 			a.muted.Set(a.volume)
 		}
-		a.player.SetVolume(playbackVolume(a.volume, a.loudness, a.loudnessOK.Peek() && s.NormalizeLoudness, s.LogVolume))
+		a.pushVolume()
 	}
 	if s.NormalizeLoudness != previous.NormalizeLoudness {
 		a.applyLoudness()

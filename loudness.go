@@ -15,6 +15,11 @@ func (a *app) applyLoudness() {
 	value, ok := a.loudnessMap.Get(a.current.Peek().VideoID)
 	a.loudness = value.LoudnessDB
 	a.loudnessOK.Set(ok)
+	a.pushVolume()
+}
+
+// pushVolume gives the player the volume, with the gain of the track playing.
+func (a *app) pushVolume() {
 	a.player.SetVolume(playbackVolume(a.volume, a.loudness, a.loudnessOK.Peek() && a.settings.NormalizeLoudness, a.settings.LogVolume))
 }
 

@@ -130,48 +130,55 @@ func refused(failure string) bool {
 	return strings.Contains(failure, "server returned 403") || strings.Contains(failure, "403 forbidden")
 }
 
-// audioAuth holds the session that plays audio as the account, when
-// "Audio from account" is on: its cookie for yt-dlp and its client.
-type audioAuth struct {
-	mu     sync.Mutex
+// audioSession is a session's saved cookie and its client.
+type audioSession struct {
 	cookie string
 	client *youtube.Client
-
-	// The signed-in session whatever the setting, for tracks YouTube only
-	// plays to an account.
-	accountCookie string
-	accountClient *youtube.Client
 }
 
-func (s *audioAuth) account() (string, *youtube.Client) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.accountClient != nil && s.accountClient.CookieAuth() != nil {
-		return s.accountClient.CookieAuth().Cookie(), s.accountClient
-	}
-	return s.accountCookie, s.accountClient
-}
-
-func (s *audioAuth) get() (string, *youtube.Client) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// current is the session with the client's own cookie, which it renews.
+func (s audioSession) current() (string, *youtube.Client) {
 	if s.client != nil && s.client.CookieAuth() != nil {
 		return s.client.CookieAuth().Cookie(), s.client
 	}
 	return s.cookie, s.client
 }
 
+// audioAuth holds the session that plays audio as the account, when
+// "Audio from account" is on: its cookie for yt-dlp and its client.
+type audioAuth struct {
+	mu   sync.Mutex
+	play audioSession
+
+	// The signed-in session whatever the setting, for tracks YouTube only
+	// plays to an account.
+	signedIn audioSession
+}
+
+func (s *audioAuth) account() (string, *youtube.Client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.signedIn.current()
+}
+
+func (s *audioAuth) get() (string, *youtube.Client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.play.current()
+}
+
 func (s *audioAuth) setAccount(cookie string, client *youtube.Client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.accountCookie, s.accountClient = cookie, client
+	s.signedIn = audioSession{cookie, client}
 }
 
 func (s *audioAuth) set(cookie string, client *youtube.Client) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changed := s.cookie != cookie || s.client != client
-	s.cookie, s.client = cookie, client
+	next := audioSession{cookie, client}
+	changed := s.play != next
+	s.play = next
 	return changed
 }
 
@@ -307,9 +314,16 @@ func (a *app) following() (int, youtube.MusicItem, bool) {
 	return i, a.queue.at(i), true
 }
 
+// holdsPrefetch reports whether next may yet be skipped, so nothing of it is
+// fetched ahead. Unlike excludesItem it holds a song whose AI status is not
+// known yet.
+func (a *app) holdsPrefetch(next youtube.MusicItem) bool {
+	return a.settings.ExcludeAIGenerated && isMusicTrack(next) && a.aiDisclosure(next) != youtube.AINone || a.artistBlocks(next)
+}
+
 func (a *app) syncPreload() {
 	_, next, ok := a.following()
-	if ok && (a.settings.ExcludeAIGenerated && isMusicTrack(next) && a.aiDisclosure(next) != youtube.AINone || a.artistBlocks(next)) {
+	if ok && a.holdsPrefetch(next) {
 		ok = false
 	}
 	if held := a.player.Preloaded(); held != "" && (!ok || held != next.VideoID) {
@@ -489,7 +503,7 @@ func (a *app) warmNext() {
 	if !ok {
 		return
 	}
-	if a.settings.ExcludeAIGenerated && isMusicTrack(next) && a.aiDisclosure(next) != youtube.AINone || a.artistBlocks(next) {
+	if a.holdsPrefetch(next) {
 		return
 	}
 	if next.VideoID == "" || next.VideoID == a.current.Peek().VideoID || a.isDownloaded(next.VideoID) {
