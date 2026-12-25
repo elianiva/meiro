@@ -43,9 +43,6 @@ type DayGroup struct {
 // play to the next day. Entries are the order they were recorded in, newest
 // first within each day.
 func GroupByDay(entries []Entry, loc *time.Location) []DayGroup {
-	if loc == nil {
-		loc = time.Local
-	}
 	// The groups are parts of one reversed copy, each clipped so that
 	// appending to one leaves the next alone.
 	newest := slices.Clone(entries)

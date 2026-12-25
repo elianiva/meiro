@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -168,7 +169,7 @@ func (a *app) captureKey(action keymap.Action, ev ui.KeyEvent) bool {
 	default:
 		b := keymap.FromEvent(ev.Mods, key)
 		if other, taken := a.keyMap().Conflict(action, b); taken {
-			a.keyboard.problem = b.Label(keymap.OS()) + " is already " + keymap.Title(other) + "."
+			a.keyboard.problem = b.Label(runtime.GOOS) + " is already " + keymap.Title(other) + "."
 			a.touch(a.t.keyboard)
 			break
 		}
@@ -184,7 +185,7 @@ func (a *app) keyboardCard() {
 			sc := m3.Live()
 			keys := a.keyMap()
 			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-				settingLabel("Shortcuts", "Choose a shortcut to change it. Hold "+keymap.CmdLabel(keymap.OS())+" anywhere to see the key over each button.").Style(s.Grow(1))
+				settingLabel("Shortcuts", "Choose a shortcut to change it. Hold "+keymap.CmdLabel(runtime.GOOS)+" anywhere to see the key over each button.").Style(s.Grow(1))
 				m3.Button(m3.ButtonSpec{
 					Label: "Reset all", Kind: m3.Outlined, Size: m3.Small40, Key: "shortcuts-reset",
 					OnClick: a.on(func() {
@@ -200,7 +201,7 @@ func (a *app) keyboardCard() {
 				ui.Row().Key(info.Action).Style(s.Gap(16), s.Align(s.Center)).Children(func() {
 					m3.Text(m3.BodyLarge, info.Title).Style(s.TextColor(sc.OnSurface), s.Grow(1))
 					recording := a.keyboard.recording == info.Action
-					label := keys.Labels(info.Action, keymap.OS())
+					label := keys.Labels(info.Action, runtime.GOOS)
 					kind := m3.Tonal
 					if recording {
 						label, kind = "Press the new keys…", m3.Filled
@@ -245,7 +246,7 @@ func (a *app) hintParts(actions ...keymap.Action) []m3.KeyPart {
 		if !ok {
 			continue
 		}
-		for _, p := range b.HintParts(keymap.OS()) {
+		for _, p := range b.HintParts(runtime.GOOS) {
 			parts = append(parts, m3.KeyPart{Text: p.Text, Icon: glyphIcons[p.Glyph]})
 		}
 	}
