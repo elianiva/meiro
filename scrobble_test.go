@@ -86,12 +86,6 @@ func listenTo(a *app, total time.Duration) {
 	}
 }
 
-func scrobbleMust(t interface{ Fatalf(string, ...any) }, ok bool, format string, args ...any) {
-	if !ok {
-		t.Fatalf(format, args...)
-	}
-}
-
 func TestScrobblerFollowsItsModel(t *testing.T) {
 	var lbEvents atomic.Int32
 	lbServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,22 +196,22 @@ func TestScrobblerFollowsItsModel(t *testing.T) {
 		actions["toggle-lastfm"] = func(*rapid.T) { toggle(&lf, connectLF, a.disconnectLastFM) }
 		actions["toggle-listenbrainz"] = func(*rapid.T) { toggle(&lbOn, connectLB, a.disconnectListenBrainz) }
 		actions[""] = func(rt *rapid.T) {
-			scrobbleMust(rt, lf == (a.settings.LastFMUser != "") && lbOn == (a.settings.ListenBrainzUser != ""), "the accounts diverged from the model")
+			must(rt, lf == (a.settings.LastFMUser != "") && lbOn == (a.settings.ListenBrainzUser != ""), "the accounts diverged from the model")
 			l, want := a.scrobble.listen, lastfm.Track{Artist: strings.TrimSpace(track.Artist), Title: strings.TrimSpace(track.Title), Album: strings.TrimSpace(track.Album)}
-			scrobbleMust(rt, !hasTrack || !live || (l != nil && l.Track == want && l.Chosen == chosen), "listen = %+v, want %+v chosen %t", l, want, chosen)
-			scrobbleMust(rt, a.scrobble.outbox.Len() == 0 && a.scrobble.lb.outbox.Len() == 0, "plays are still pending")
-			scrobbleMust(rt, len(f.called("track.updateNowPlaying")) == lfNowWant, "now playing %d, want %d", len(f.called("track.updateNowPlaying")), lfNowWant)
+			must(rt, !hasTrack || !live || (l != nil && l.Track == want && l.Chosen == chosen), "listen = %+v, want %+v chosen %t", l, want, chosen)
+			must(rt, a.scrobble.outbox.Len() == 0 && a.scrobble.lb.outbox.Len() == 0, "plays are still pending")
+			must(rt, len(f.called("track.updateNowPlaying")) == lfNowWant, "now playing %d, want %d", len(f.called("track.updateNowPlaying")), lfNowWant)
 			plays := f.called("track.scrobble")
-			scrobbleMust(rt, len(plays) == len(lfPlays), "%d scrobbles, want %d", len(plays), len(lfPlays))
+			must(rt, len(plays) == len(lfPlays), "%d scrobbles, want %d", len(plays), len(lfPlays))
 			if n := len(lfPlays); n > 0 {
 				call, want, chosenByUser := plays[n-1], lfPlays[n-1], "0"
 				if want.Chosen {
 					chosenByUser = "1"
 				}
 				ts, _ := strconv.ParseInt(call.Get("timestamp[0]"), 10, 64)
-				scrobbleMust(rt, call.Get("artist[0]") == want.Artist && call.Get("track[0]") == want.Title && call.Get("album[0]") == want.Album && call.Get("duration[0]") == strconv.Itoa(int(want.Duration/time.Second)) && call.Get("chosenByUser[0]") == chosenByUser && time.Unix(ts, 0).UTC().Equal(want.Started), "scrobble = %v, want %+v", call, want)
+				must(rt, call.Get("artist[0]") == want.Artist && call.Get("track[0]") == want.Title && call.Get("album[0]") == want.Album && call.Get("duration[0]") == strconv.Itoa(int(want.Duration/time.Second)) && call.Get("chosenByUser[0]") == chosenByUser && time.Unix(ts, 0).UTC().Equal(want.Started), "scrobble = %v, want %+v", call, want)
 			}
-			scrobbleMust(rt, int(lbEvents.Load()) == lbWant, "listenbrainz got %d requests, want %d", lbEvents.Load(), lbWant)
+			must(rt, int(lbEvents.Load()) == lbWant, "listenbrainz got %d requests, want %d", lbEvents.Load(), lbWant)
 		}
 		rt.Repeat(actions)
 	})
@@ -230,7 +224,7 @@ func TestChosenByUserFollowsWhoChoseTheTrack(t *testing.T) {
 		a, _, _ := scrobbleApp(t)
 		deferredRunner(a)
 		check := func(what, want string, chosen bool) {
-			scrobbleMust(rt, a.current.Peek().VideoID == want && a.scrobble.listen.Chosen == chosen, "%s: current %s, chosen %t, want %s chosen %t", what, a.current.Peek().VideoID, a.scrobble.listen.Chosen, want, chosen)
+			must(rt, a.current.Peek().VideoID == want && a.scrobble.listen.Chosen == chosen, "%s: current %s, chosen %t, want %s chosen %t", what, a.current.Peek().VideoID, a.scrobble.listen.Chosen, want, chosen)
 		}
 		step := func(move func(), what, want string, chosen bool) { move(); check(what, want, chosen) }
 		q := []youtube.MusicItem{song(id(0)), song(id(1)), song(id(2)), song(id(3))}
@@ -266,7 +260,7 @@ func TestArtistsAreLookedUpAndRemembered(t *testing.T) {
 			asked.Add(1)
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(panel)), Request: r}, nil
 		}
-		client := youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: playbackRoundTrip(serve)}})
+		client := youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(serve)}})
 		a, f, _ := scrobbleApp(t)
 		a.account.public = client
 		bare := youtube.MusicItem{VideoID: id, Title: "Searched song", Subtitle: "Song"}
@@ -275,8 +269,8 @@ func TestArtistsAreLookedUpAndRemembered(t *testing.T) {
 		a.beginListen(bare, false)
 		listenTo(a, 3*time.Minute)
 		calls := f.called("track.scrobble")
-		scrobbleMust(rt, len(calls) == 1 && calls[0].Get("artist[0]") == artist && calls[0].Get("track[0]") == "Searched song" && calls[0].Get("album[0]") == album && len(f.called("track.updateNowPlaying")) == 1, "scrobbles = %v, want artist %q album %q sent once", calls, artist, album)
-		scrobbleMust(rt, asked.Load() == 1, "%d requests for one track, want 1", asked.Load())
+		must(rt, len(calls) == 1 && calls[0].Get("artist[0]") == artist && calls[0].Get("track[0]") == "Searched song" && calls[0].Get("album[0]") == album && len(f.called("track.updateNowPlaying")) == 1, "scrobbles = %v, want artist %q album %q sent once", calls, artist, album)
+		must(rt, asked.Load() == 1, "%d requests for one track, want 1", asked.Load())
 	})
 }
 
@@ -291,7 +285,7 @@ func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
 			f.reply = func(url.Values) (int, string) { return http.StatusServiceUnavailable, offline }
 			a.beginListen(song(id), automatic)
 			listenTo(a, 3*time.Minute)
-			scrobbleMust(rt, len(f.called("track.scrobble")) == flushAttempts && a.scrobble.outbox.Len() == 1 && !a.scrobble.reconnect, "transient failure: %d attempts, pending %d, reconnect %t", len(f.called("track.scrobble")), a.scrobble.outbox.Len(), a.scrobble.reconnect)
+			must(rt, len(f.called("track.scrobble")) == flushAttempts && a.scrobble.outbox.Len() == 1 && !a.scrobble.reconnect, "transient failure: %d attempts, pending %d, reconnect %t", len(f.called("track.scrobble")), a.scrobble.outbox.Len(), a.scrobble.reconnect)
 			a.scrobble.outbox.Wait()
 			b, f2, _ := scrobbleApp(t)
 			b.openScrobbler(lastFMSession(dir), filepath.Join(dir, "pending.json"))
@@ -300,7 +294,7 @@ func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
 			if automatic {
 				wantChosen = "0"
 			}
-			scrobbleMust(rt, len(calls) == 1 && calls[0].Get("track[0]") == "Song "+id && calls[0].Get("chosenByUser[0]") == wantChosen && calls[0].Get("timestamp[0]") == strconv.FormatInt(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC).Unix(), 10) && b.scrobble.outbox.Len() == 0, "retry = %v, want the play with its original timestamp and choice", calls)
+			must(rt, len(calls) == 1 && calls[0].Get("track[0]") == "Song "+id && calls[0].Get("chosenByUser[0]") == wantChosen && calls[0].Get("timestamp[0]") == strconv.FormatInt(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC).Unix(), 10) && b.scrobble.outbox.Len() == 0, "retry = %v, want the play with its original timestamp and choice", calls)
 		case "refused":
 			f.reply = func(url.Values) (int, string) { return http.StatusForbidden, refused }
 			a.beginListen(song(id), false)
@@ -308,11 +302,11 @@ func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
 			before := len(f.called("track.scrobble")) + len(f.called("track.updateNowPlaying"))
 			a.flushScrobbles()
 			a.beginListen(song(id+"x"), false)
-			scrobbleMust(rt, a.scrobble.reconnect && a.scrobble.outbox.Len() == 1 && len(f.called("track.scrobble"))+len(f.called("track.updateNowPlaying")) == before, "refused session: reconnect %t, pending %d", a.scrobble.reconnect, a.scrobble.outbox.Len())
+			must(rt, a.scrobble.reconnect && a.scrobble.outbox.Len() == 1 && len(f.called("track.scrobble"))+len(f.called("track.updateNowPlaying")) == before, "refused session: reconnect %t, pending %d", a.scrobble.reconnect, a.scrobble.outbox.Len())
 			a.router.Push("/settings")
 			tt := newTester(t, a.view, 1000, 4400)
 			tt.Frame()
-			scrobbleMust(rt, tt.HasText("Connect again"), "settings do not ask to reconnect: %q", tt.Texts())
+			must(rt, tt.HasText("Connect again"), "settings do not ask to reconnect: %q", tt.Texts())
 		case "permanent":
 			n := rapid.IntRange(2, 5).Draw(rt, "n")
 			bad, titles := rapid.IntRange(0, n-1).Draw(rt, "bad"), rapid.SliceOfNDistinct(rapid.StringMatching(`Song [0-9]{3}`), n, n, func(s string) string { return s }).Draw(rt, "titles")
@@ -342,7 +336,7 @@ func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			wantGood := slices.Delete(slices.Clone(titles), bad, bad+1)
-			scrobbleMust(rt, a.scrobble.outbox.Len() == 0 && badRetries == 1 && slices.Equal(delivered, wantGood), "permanent rejection: pending %d, bad retries %d, delivered %v, want %v", a.scrobble.outbox.Len(), badRetries, delivered, wantGood)
+			must(rt, a.scrobble.outbox.Len() == 0 && badRetries == 1 && slices.Equal(delivered, wantGood), "permanent rejection: pending %d, bad retries %d, delivered %v, want %v", a.scrobble.outbox.Len(), badRetries, delivered, wantGood)
 		}
 	})
 }
@@ -356,34 +350,34 @@ func TestConnectingPausingAndDisconnectingInSettings(t *testing.T) {
 	a.router.Push("/settings")
 	tt := newTester(t, a.view, 1000, 4400)
 	tt.Frame()
-	scrobbleMust(t, len(f.called("auth.getToken"))+len(f.called("auth.getSession"))+len(f.called("track.scrobble"))+len(f.called("track.updateNowPlaying")) == 0, "Last.fm was called before the user asked")
-	click := func(label string) { err := tt.Click(label); scrobbleMust(t, err == nil, "click %q: %v", label, err) }
+	must(t, len(f.called("auth.getToken"))+len(f.called("auth.getSession"))+len(f.called("track.scrobble"))+len(f.called("track.updateNowPlaying")) == 0, "Last.fm was called before the user asked")
+	click := func(label string) { err := tt.Click(label); must(t, err == nil, "click %q: %v", label, err) }
 	click("Connect Last.fm")
 	tt.Frame()
-	scrobbleMust(t, len(opened) == 1 && opened[0] == "https://www.last.fm/api/auth/?api_key=key&token=TOKEN", "opened %v", opened)
-	scrobbleMust(t, a.settings.LastFMUser == "neo" && a.scrobble.session == "SESSION-KEY" && a.scrobbling() && len(f.called("auth.getSession")) == 3, "connecting: user %q, session %q, %d getSession calls", a.settings.LastFMUser, a.scrobble.session, len(f.called("auth.getSession")))
+	must(t, len(opened) == 1 && opened[0] == "https://www.last.fm/api/auth/?api_key=key&token=TOKEN", "opened %v", opened)
+	must(t, a.settings.LastFMUser == "neo" && a.scrobble.session == "SESSION-KEY" && a.scrobbling() && len(f.called("auth.getSession")) == 3, "connecting: user %q, session %q, %d getSession calls", a.settings.LastFMUser, a.scrobble.session, len(f.called("auth.getSession")))
 	key, err := a.scrobble.store.Load(context.Background())
-	scrobbleMust(t, err == nil && key == "SESSION-KEY", "saved session = %q, %v", key, err)
+	must(t, err == nil && key == "SESSION-KEY", "saved session = %q, %v", key, err)
 	a.saver.Wait()
 	data, err := os.ReadFile(a.saver.Path)
-	scrobbleMust(t, err == nil, "read settings: %v", err)
-	scrobbleMust(t, !strings.Contains(string(data), "SESSION-KEY") && strings.Contains(string(data), `"lastfmUser": "neo"`), "settings file holds %s: the account's name belongs there, the key does not", data)
+	must(t, err == nil, "read settings: %v", err)
+	must(t, !strings.Contains(string(data), "SESSION-KEY") && strings.Contains(string(data), `"lastfmUser": "neo"`), "settings file holds %s: the account's name belongs there, the key does not", data)
 	tt.Frame()
-	scrobbleMust(t, tt.HasText("Connected as neo"), "settings do not show the connection: %q", tt.Texts())
+	must(t, tt.HasText("Connected as neo"), "settings do not show the connection: %q", tt.Texts())
 	click("Scrobble to Last.fm")
-	scrobbleMust(t, a.settings.LastFMPaused && !a.scrobbling() && a.settings.LastFMUser == "neo" && a.scrobble.session != "", "the switch did not pause scrobbling or disconnected")
+	must(t, a.settings.LastFMPaused && !a.scrobbling() && a.settings.LastFMUser == "neo" && a.scrobble.session != "", "the switch did not pause scrobbling or disconnected")
 	click("Scrobble to Last.fm")
-	scrobbleMust(t, !a.settings.LastFMPaused && a.scrobbling(), "the switch did not resume scrobbling")
+	must(t, !a.settings.LastFMPaused && a.scrobbling(), "the switch did not resume scrobbling")
 	a.scrobble.outbox.Add(lastfm.Scrobble{Track: lastfm.Track{Artist: "A", Title: "T"}, Started: time.Now()})
 	click("Disconnect")
-	scrobbleMust(t, a.settings.LastFMUser == "" && a.scrobble.session == "" && a.scrobble.outbox.Len() == 0, "after disconnecting: user %q, session %q, pending %d", a.settings.LastFMUser, a.scrobble.session, a.scrobble.outbox.Len())
+	must(t, a.settings.LastFMUser == "" && a.scrobble.session == "" && a.scrobble.outbox.Len() == 0, "after disconnecting: user %q, session %q, pending %d", a.settings.LastFMUser, a.scrobble.session, a.scrobble.outbox.Len())
 	_, err = a.scrobble.store.Load(context.Background())
-	scrobbleMust(t, errors.Is(err, secretfile.ErrNotSaved), "the session key is still saved: %v", err)
+	must(t, errors.Is(err, secretfile.ErrNotSaved), "the session key is still saved: %v", err)
 	a.beginListen(song("a"), false)
 	listenTo(a, 3*time.Minute)
-	scrobbleMust(t, len(f.called("track.scrobble")) == 0, "a play was sent after disconnecting")
+	must(t, len(f.called("track.scrobble")) == 0, "a play was sent after disconnecting")
 	tt.Frame()
-	scrobbleMust(t, tt.HasText("Connect Last.fm"), "settings do not offer to connect again: %q", tt.Texts())
+	must(t, tt.HasText("Connect Last.fm"), "settings do not offer to connect again: %q", tt.Texts())
 
 	b, _ := tonesApp(t, 5)
 	b.scrobble.client = &lastfm.Client{Key: "key", Secret: "secret", Root: a.scrobble.client.Root}
@@ -394,7 +388,7 @@ func TestConnectingPausingAndDisconnectingInSettings(t *testing.T) {
 	b.finishConnect(lastfm.Session{Name: "neo", Key: "SK"})
 	pollUntil(t, b, "now playing", func() bool { return len(f.called("track.updateNowPlaying")) > 0 })
 	now := f.called("track.updateNowPlaying")[0]
-	scrobbleMust(t, now.Get("artist") == "Artist a" && now.Get("track") == "Song a" && now.Get("album") == "Album a" && now.Get("sk") == "SK", "now playing %v", now)
+	must(t, now.Get("artist") == "Artist a" && now.Get("track") == "Song a" && now.Get("album") == "Album a" && now.Get("sk") == "SK", "now playing %v", now)
 }
 
 func TestConnectingCanBeCancelled(t *testing.T) {
@@ -428,13 +422,13 @@ func TestConnectingCanBeCancelled(t *testing.T) {
 	for _, d := range pending {
 		<-d
 	}
-	scrobbleMust(t, !a.scrobble.connect.busy() && a.settings.LastFMUser == "", "cancelling left the connection going")
+	must(t, !a.scrobble.connect.busy() && a.settings.LastFMUser == "", "cancelling left the connection going")
 
 	noKey := newTestApp(t)
 	noKey.router.Push("/settings")
 	tt := newTester(t, noKey.view, 1000, 4400)
 	tt.Frame()
-	scrobbleMust(t, tt.HasText("has no Last.fm application key"), "settings do not say why: %q", tt.Texts())
+	must(t, tt.HasText("has no Last.fm application key"), "settings do not say why: %q", tt.Texts())
 	noKey.connectLastFM()
-	scrobbleMust(t, !noKey.scrobble.connect.busy(), "connecting started without a key")
+	must(t, !noKey.scrobble.connect.busy(), "connecting started without a key")
 }

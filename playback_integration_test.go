@@ -1,13 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"image/color"
-	"image/png"
 	"io"
 	"math"
 	"net/http"
@@ -114,43 +111,6 @@ func ids(items []youtube.MusicItem) []string {
 	return out
 }
 
-type playbackRapidTB struct {
-	*testing.T
-	cleanups []func()
-}
-
-func (r *playbackRapidTB) Cleanup(f func()) { r.cleanups = append(r.cleanups, f) }
-func (r *playbackRapidTB) done() {
-	for i := len(r.cleanups) - 1; i >= 0; i-- {
-		r.cleanups[i]()
-	}
-	r.cleanups = nil
-	clear(testM3Active)
-	testM3Springs.m = nil
-}
-
-func playbackCheck(tb *testing.T, prop func(*rapid.T, *playbackRapidTB)) {
-	rapid.Check(tb, func(t *rapid.T) {
-		r := &playbackRapidTB{T: tb}
-		defer r.done()
-		prop(t, r)
-	})
-}
-
-func playbackExpect(t rapid.TB, ok bool, format string, args ...any) {
-	t.Helper()
-	if !ok {
-		t.Fatalf(format, args...)
-	}
-}
-
-func playbackClick(t rapid.TB, tt *ui.Tester, label string) {
-	t.Helper()
-	if err := tt.Click(label); err != nil {
-		t.Fatalf("clicking %q: %v: %q", label, err, tt.Texts())
-	}
-}
-
 func playbackFind(t rapid.TB, tt *ui.Tester, label string) ui.Rect {
 	t.Helper()
 	e, ok := tt.Find(label)
@@ -201,13 +161,13 @@ func playbackOpenPlayer(t testing.TB, width, height float32) *ui.Tester {
 	return tt
 }
 
-func playbackSignedIn(transport playbackRoundTrip) *session {
+func playbackSignedIn(transport roundTripFunc) *session {
 	auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
 	return &session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})}
 }
 
 func TestLoudnessGainAdjustsPlayerVolumeNotUserVolume(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		volume, loudness := float64(rapid.IntRange(0, 100).Draw(t, "volume")), float64(rapid.IntRange(-30, 30).Draw(t, "loudness"))
 		volume = max(volume-float64(rapid.IntRange(0, 9).Draw(t, "tenths"))/10, 0)
 		logVolume := rapid.Bool().Draw(t, "log")
@@ -222,20 +182,20 @@ func TestLoudnessGainAdjustsPlayerVolumeNotUserVolume(t *testing.T) {
 		}
 		near := func(got, want float64) bool { return math.Abs(got-want) <= 1e-9 }
 		a.applyLoudness()
-		playbackExpect(t, near(a.player.Volume(), level) && a.loudness == loudness && a.loudnessOK.Peek() && a.volume == volume && a.settings.Volume == volume, "loaded: player=%v want=%v known=%v value=%v user=%v/%v", a.player.Volume(), level, a.loudnessOK.Peek(), a.loudness, a.volume, a.settings.Volume)
+		must(t, near(a.player.Volume(), level) && a.loudness == loudness && a.loudnessOK.Peek() && a.volume == volume && a.settings.Volume == volume, "loaded: player=%v want=%v known=%v value=%v user=%v/%v", a.player.Volume(), level, a.loudnessOK.Peek(), a.loudness, a.volume, a.settings.Volume)
 		a.setNormalizeLoudness(true)
 		want := min(level*math.Pow(10, -loudness/20), 1)
-		playbackExpect(t, near(a.player.Volume(), want) && a.volume == volume && a.settings.Volume == volume, "normalized: player=%v want=%v user=%v/%v", a.player.Volume(), want, a.volume, a.settings.Volume)
+		must(t, near(a.player.Volume(), want) && a.volume == volume && a.settings.Volume == volume, "normalized: player=%v want=%v user=%v/%v", a.player.Volume(), want, a.volume, a.settings.Volume)
 		a.setNormalizeLoudness(false)
-		playbackExpect(t, near(a.player.Volume(), level), "disabled: player=%v want=%v", a.player.Volume(), level)
+		must(t, near(a.player.Volume(), level), "disabled: player=%v want=%v", a.player.Volume(), level)
 		a.enterTrack(tracks("next")[0], true)
-		playbackExpect(t, a.loudness == 0 && !a.loudnessOK.Peek(), "loudness carried %v known=%v", a.loudness, a.loudnessOK.Peek())
+		must(t, a.loudness == 0 && !a.loudnessOK.Peek(), "loudness carried %v known=%v", a.loudness, a.loudnessOK.Peek())
 	})
 }
 
 func TestSavedVolumeSurvivesARestart(tb *testing.T) {
 	path := filepath.Join(tb.TempDir(), "settings.json")
-	playbackCheck(tb, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		volume := float64(rapid.IntRange(0, 100).Filter(func(v int) bool { return float64(v) != settings.Defaults().Volume }).Draw(t, "volume"))
 		a, _ := playbackApp(r)
 		a.saver.Path = path
@@ -255,12 +215,12 @@ func TestSavedVolumeSurvivesARestart(tb *testing.T) {
 		playbackFind(t, tt, "Volume")
 		restarted.saver.Wait()
 		saved := settings.Load(path).Volume
-		playbackExpect(t, restarted.volume == volume && restarted.vol.Peek() == volume && saved == volume, "restart with %v: volume %v, slider %v, saved %v", volume, restarted.volume, restarted.vol.Peek(), saved)
+		must(t, restarted.volume == volume && restarted.vol.Peek() == volume && saved == volume, "restart with %v: volume %v, slider %v, saved %v", volume, restarted.volume, restarted.vol.Peek(), saved)
 	})
 }
 
 func TestQueueAdvancePreviousAndRepeat(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		names := []string{"a", "b", "c", "d", "e", "f"}
 		n := rapid.IntRange(1, len(names)).Draw(t, "tracks")
 		q := tracks(names[:n]...)
@@ -272,7 +232,7 @@ func TestQueueAdvancePreviousAndRepeat(t *testing.T) {
 		a.play(q[start], q)
 		index := start
 		check := func() {
-			playbackExpect(t, a.queue.index() == index && a.current.Peek().VideoID == q[index].VideoID && a.repeat.Peek() == mode && res.asked(q[index].VideoID), "playing %q at %d repeat %d; want %q at %d repeat %d", a.current.Peek().VideoID, a.queue.index(), a.repeat.Peek(), q[index].VideoID, index, mode)
+			must(t, a.queue.index() == index && a.current.Peek().VideoID == q[index].VideoID && a.repeat.Peek() == mode && res.asked(q[index].VideoID), "playing %q at %d repeat %d; want %q at %d repeat %d", a.current.Peek().VideoID, a.queue.index(), a.repeat.Peek(), q[index].VideoID, index, mode)
 		}
 		check()
 		for _, action := range actions {
@@ -282,7 +242,7 @@ func TestQueueAdvancePreviousAndRepeat(t *testing.T) {
 				a.trackEnded()
 				switch {
 				case mode == repeatTrack:
-					playbackExpect(t, a.stream.gen != gen, "repeating the track did not restart it")
+					must(t, a.stream.gen != gen, "repeating the track did not restart it")
 				case index+1 < n:
 					index++
 				case mode == repeatQueue:
@@ -312,14 +272,14 @@ func TestUnplayableTrackShowsAReadableReason(t *testing.T) {
 		{"context deadline exceeded", "Could not reach YouTube. Check your connection."},
 		{"yt-dlp could not resolve the audio: something new", "This track could not be played: yt-dlp could not resolve the audio: something new"},
 	}
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		c := rapid.SampledFrom(cases).Draw(t, "error")
 		a, res := playbackApp(r)
 		res.err["bad"] = errors.New(c.raw)
 		tt := newTester(r, a.view, 1000, 700)
 		a.play(tracks("bad")[0], nil)
 		tt.Frame()
-		playbackExpect(t, a.playErr.Peek() == c.want && !a.loading() && tt.HasText(c.want) && a.rawPlayErr == c.raw && len(a.history.Peek()) == 0, "%q: playErr=%q loading=%v shown=%v raw=%q history=%d want %q", c.raw, a.playErr.Peek(), a.loading(), tt.HasText(c.want), a.rawPlayErr, len(a.history.Peek()), c.want)
+		must(t, a.playErr.Peek() == c.want && !a.loading() && tt.HasText(c.want) && a.rawPlayErr == c.raw && len(a.history.Peek()) == 0, "%q: playErr=%q loading=%v shown=%v raw=%q history=%d want %q", c.raw, a.playErr.Peek(), a.loading(), tt.HasText(c.want), a.rawPlayErr, len(a.history.Peek()), c.want)
 	})
 }
 
@@ -329,11 +289,11 @@ func TestAPlaybackFailureRetriesOnPlay(t *testing.T) {
 	a.play(tracks("bad")[0], nil)
 	delete(res.err, "bad")
 	a.togglePlay()
-	playbackExpect(t, res.count("bad") == 2 && a.playErr.Peek() == "", "retry resolved %d times with playErr %q", res.count("bad"), a.playErr.Peek())
+	must(t, res.count("bad") == 2 && a.playErr.Peek() == "", "retry resolved %d times with playErr %q", res.count("bad"), a.playErr.Peek())
 }
 
 func TestSkippingStopsAndPlayedTrackResetsRun(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		n := rapid.IntRange(5, 12).Draw(t, "tracks")
 		names := []string{"t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11"}[:n]
 		q := tracks(names...)
@@ -360,9 +320,9 @@ func TestSkippingStopsAndPlayedTrackResetsRun(t *testing.T) {
 			if failing[i] {
 				wantErr = "This track is no longer available."
 			}
-			playbackExpect(t, a.current.Peek().VideoID == q[i].VideoID && a.queue.index() == i && a.playErr.Peek() == wantErr, "from %d: playing %q at %d err=%q, want %q at %d err=%q", from, a.current.Peek().VideoID, a.queue.index(), a.playErr.Peek(), q[i].VideoID, i, wantErr)
-			playbackExpect(t, run == 0 || strings.Contains(a.notice, "Skipped "+q[max(i-1, 0)].Title), "from %d: notice %q does not name skipped", from, a.notice)
-			playbackExpect(t, !slices.ContainsFunc(a.history.Peek(), func(e history.Entry) bool { j := slices.Index(names, e.VideoID); return j >= 0 && failing[j] }), "a skipped track was recorded: %v", a.history.Peek())
+			must(t, a.current.Peek().VideoID == q[i].VideoID && a.queue.index() == i && a.playErr.Peek() == wantErr, "from %d: playing %q at %d err=%q, want %q at %d err=%q", from, a.current.Peek().VideoID, a.queue.index(), a.playErr.Peek(), q[i].VideoID, i, wantErr)
+			must(t, run == 0 || strings.Contains(a.notice, "Skipped "+q[max(i-1, 0)].Title), "from %d: notice %q does not name skipped", from, a.notice)
+			must(t, !slices.ContainsFunc(a.history.Peek(), func(e history.Entry) bool { j := slices.Index(names, e.VideoID); return j >= 0 && failing[j] }), "a skipped track was recorded: %v", a.history.Peek())
 			return i
 		}
 		a.play(q[start], q)
@@ -381,7 +341,7 @@ func TestSkippingStopsAndPlayedTrackResetsRun(t *testing.T) {
 }
 
 func TestFormatUnavailableOffersHelpForTheBuild(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		full := rapid.Bool().Draw(t, "full")
 		a, res := playbackApp(r)
 		a.bundled = func(string) bool { return full }
@@ -391,36 +351,36 @@ func TestFormatUnavailableOffersHelpForTheBuild(t *testing.T) {
 		a.play(q[1], q)
 		a.sync()
 		tt.Frame()
-		playbackClick(t, tt, "Learn more")
+		click(t, tt, "Learn more")
 		tt.Frame()
 		want := "You use the minimal build"
 		if full {
 			want = "You use the full build"
 		}
-		playbackExpect(t, tt.HasText(want), "full=%v: dialog lacks %q: %q", full, want, tt.Texts())
+		must(t, tt.HasText(want), "full=%v: dialog lacks %q: %q", full, want, tt.Texts())
 	})
 }
 
 func TestLoudnessLookupFailureDoesNotBlockPlayback(t *testing.T) {
 	a, res := playbackApp(t)
 	a.settings.NormalizeLoudness = true
-	a.account.session.Set(playbackSignedIn(playbackRoundTrip(func(*http.Request) (*http.Response, error) {
+	a.account.session.Set(playbackSignedIn(roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("metadata unavailable")
 	})))
 	a.play(tracks("song")[0], tracks("song"))
-	playbackExpect(t, res.asked("song") && a.playErr.Peek() == "", "asked=%v error=%q", res.asked("song"), a.playErr.Peek())
+	must(t, res.asked("song") && a.playErr.Peek() == "", "asked=%v error=%q", res.asked("song"), a.playErr.Peek())
 }
 
 func TestLoudnessSurvivesTheStreamResolving(t *testing.T) {
 	a, _ := playbackApp(t)
 	a.settings.NormalizeLoudness = true
-	a.account.session.Set(playbackSignedIn(playbackRoundTrip(func(*http.Request) (*http.Response, error) {
+	a.account.session.Set(playbackSignedIn(roundTripFunc(func(*http.Request) (*http.Response, error) {
 		body := `{"playerConfig":{"audioConfig":{"loudnessDb":6}}}`
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})))
 	want := playbackVolume(a.volume, 6, true, false)
 	check := func(label string) {
-		playbackExpect(t, a.loudnessOK.Peek() && math.Abs(a.player.Volume()-want) <= 1e-9, "%s: known=%v volume=%v want %v", label, a.loudnessOK.Peek(), a.player.Volume(), want)
+		must(t, a.loudnessOK.Peek() && math.Abs(a.player.Volume()-want) <= 1e-9, "%s: known=%v volume=%v want %v", label, a.loudnessOK.Peek(), a.player.Volume(), want)
 	}
 	a.play(tracks("song")[0], tracks("song"))
 	check("first play")
@@ -429,12 +389,12 @@ func TestLoudnessSurvivesTheStreamResolving(t *testing.T) {
 }
 
 func TestVolumeAndMutePersistToSettings(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		a, _ := playbackApp(r)
 		raw := float64(rapid.IntRange(-40, 500).Draw(t, "raw volume"))
 		v := min(max(raw, 0), 100)
 		a.setVolume(raw)
-		playbackExpect(t, a.volume == v && a.settings.Volume == v && math.Abs(a.player.Volume()-v/100) <= 1e-9, "setVolume(%v): volume=%v settings=%v player=%v", raw, a.volume, a.settings.Volume, a.player.Volume())
+		must(t, a.volume == v && a.settings.Volume == v && math.Abs(a.player.Volume()-v/100) <= 1e-9, "setVolume(%v): volume=%v settings=%v player=%v", raw, a.volume, a.settings.Volume, a.player.Volume())
 		if v == 0 {
 			v = 37
 		}
@@ -443,15 +403,15 @@ func TestVolumeAndMutePersistToSettings(t *testing.T) {
 		a.muted.Set(0)
 		a.toggleMute()
 		a.toggleMute()
-		playbackExpect(t, a.volume == v && a.settings.Volume == v && math.Abs(a.player.Volume()-v/100) <= 1e-9, "mute/unmute: volume=%v settings=%v player=%v, want %v", a.volume, a.settings.Volume, a.player.Volume(), v)
+		must(t, a.volume == v && a.settings.Volume == v && math.Abs(a.player.Volume()-v/100) <= 1e-9, "mute/unmute: volume=%v settings=%v player=%v, want %v", a.volume, a.settings.Volume, a.player.Volume(), v)
 		a.setVolume(0)
 		a.toggleMute()
-		playbackExpect(t, a.volume == v && a.settings.Volume == v && math.Abs(a.player.Volume()-v/100) <= 1e-9, "unmuting after 0 restored %v, want %v", a.settings.Volume, v)
+		must(t, a.volume == v && a.settings.Volume == v && math.Abs(a.player.Volume()-v/100) <= 1e-9, "unmuting after 0 restored %v, want %v", a.settings.Volume, v)
 	})
 }
 
 func TestQueueInsertPreservesCurrent(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		names := []string{"a", "b", "c", "d", "e", "f"}
 		n := rapid.IntRange(1, len(names)).Draw(t, "tracks")
 		items := tracks(names[:n]...)
@@ -466,24 +426,24 @@ func TestQueueInsertPreservesCurrent(t *testing.T) {
 		q.replace(items[start], items, start, "Album")
 		want := slices.Insert(ids(items), position, items[target].VideoID)
 		pos := q.insert(items[target], playNext, false)
-		playbackExpect(t, slices.Equal(ids(q.items()), want) && q.index() == start && pos == position, "insert(playNext=%v) = %v at %d, want %v at %d", playNext, ids(q.items()), q.index(), want, start)
+		must(t, slices.Equal(ids(q.items()), want) && q.index() == start && pos == position, "insert(playNext=%v) = %v at %d, want %v at %d", playNext, ids(q.items()), q.index(), want, start)
 		next, ok := q.next(false, repeatOff)
 		wantNext := ""
 		if playNext {
 			wantNext = items[target].VideoID
 		}
-		playbackExpect(t, q.playNext() == wantNext && (!playNext || ok && next == start+1), "playNext=%q next=%d %v", q.playNext(), next, ok)
+		must(t, q.playNext() == wantNext && (!playNext || ok && next == start+1), "playNext=%q next=%d %v", q.playNext(), next, ok)
 	})
 }
 
 func TestEnqueueOnAnIdleAppStartsPlaying(t *testing.T) {
 	a, res := playbackApp(t)
 	a.enqueue(tracks("solo")[0], false)
-	playbackExpect(t, a.current.Peek().VideoID == "solo" && res.asked("solo"), "current=%q asked=%v", a.current.Peek().VideoID, res.asked("solo"))
+	must(t, a.current.Peek().VideoID == "solo" && res.asked("solo"), "current=%q asked=%v", a.current.Peek().VideoID, res.asked("solo"))
 }
 
 func TestQueueEditsPreserveCurrent(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		n := rapid.IntRange(2, 7).Draw(t, "tracks")
 		items := tracks([]string{"t0", "t1", "t2", "t3", "t4", "t5", "t6"}[:n]...)
 		start := rapid.IntRange(0, n-1).Draw(t, "start")
@@ -491,17 +451,17 @@ func TestQueueEditsPreserveCurrent(t *testing.T) {
 		q.replace(items[start], items, start, "Album")
 		current := items[start].VideoID
 		check := func(want []string, index int) {
-			playbackExpect(t, slices.Equal(ids(q.items()), want) && q.index() == index && q.current().VideoID == current, "items=%v index=%d current=%q, want %v at %d", ids(q.items()), q.index(), q.current().VideoID, want, index)
+			must(t, slices.Equal(ids(q.items()), want) && q.index() == index && q.current().VideoID == current, "items=%v index=%d current=%q, want %v at %d", ids(q.items()), q.index(), q.current().VideoID, want, index)
 		}
 		want := ids(q.items())
-		playbackExpect(t, !q.remove(start) && slices.Equal(ids(q.items()), want), "removed the current row")
+		must(t, !q.remove(start) && slices.Equal(ids(q.items()), want), "removed the current row")
 		index := start
 		if target := rapid.IntRange(0, len(want)-1).Draw(t, "remove"); target != index {
 			want = slices.Delete(slices.Clone(want), target, target+1)
 			if target < index {
 				index--
 			}
-			playbackExpect(t, q.remove(target), "remove(%d) returned false", target)
+			must(t, q.remove(target), "remove(%d) returned false", target)
 		}
 		check(want, index)
 		total := len(want)
@@ -518,15 +478,15 @@ func TestQueueEditsPreserveCurrent(t *testing.T) {
 			insert = len(rest)
 		}
 		expected := slices.Insert(rest, insert, moving...)
-		playbackExpect(t, q.moveRows(selected, to), "moveRows(%v, %d) returned false", selected, to)
+		must(t, q.moveRows(selected, to), "moveRows(%v, %d) returned false", selected, to)
 		index = slices.Index(expected, current)
 		check(expected, index)
 		q.clearUpcoming()
 		check(expected[:index+1], index)
 		before := slices.Clone(ids(q.items()))
-		playbackExpect(t, !q.clearUpcoming() && !q.remove(-1) && !q.remove(q.len()) && !q.moveRows([]int{q.rows()}, 0) && slices.Equal(ids(q.items()), before), "edge edits changed %v from %v", ids(q.items()), before)
+		must(t, !q.clearUpcoming() && !q.remove(-1) && !q.remove(q.len()) && !q.moveRows([]int{q.rows()}, 0) && slices.Equal(ids(q.items()), before), "edge edits changed %v from %v", ids(q.items()), before)
 		empty := newQueue()
-		playbackExpect(t, !empty.remove(0) && !empty.shift(0, 1) && !empty.moveRows([]int{0}, 0) && !empty.clearUpcoming(), "edited an empty queue")
+		must(t, !empty.remove(0) && !empty.shift(0, 1) && !empty.moveRows([]int{0}, 0) && !empty.clearUpcoming(), "edited an empty queue")
 	})
 }
 
@@ -558,13 +518,13 @@ func TestTrackNotificationsSkipTracksStartedWhileMeiroIsInFront(t *testing.T) {
 	a.notices = notices
 	q := tracks("a", "b", "c")
 	a.play(q[0], q)
-	playbackExpect(t, slices.Equal(notices.shown, []string{"a"}) && notices.dismissed == 0, "in background: shown %v dismissed %d", notices.shown, notices.dismissed)
+	must(t, slices.Equal(notices.shown, []string{"a"}) && notices.dismissed == 0, "in background: shown %v dismissed %d", notices.shown, notices.dismissed)
 	notices.front = true
 	a.trackEnded()
-	playbackExpect(t, a.current.Peek().VideoID == "b" && slices.Equal(notices.shown, []string{"a"}) && notices.dismissed == 1, "in front: playing %q shown %v dismissed %d", a.current.Peek().VideoID, notices.shown, notices.dismissed)
+	must(t, a.current.Peek().VideoID == "b" && slices.Equal(notices.shown, []string{"a"}) && notices.dismissed == 1, "in front: playing %q shown %v dismissed %d", a.current.Peek().VideoID, notices.shown, notices.dismissed)
 	notices.front = false
 	a.trackEnded()
-	playbackExpect(t, a.current.Peek().VideoID == "c" && slices.Equal(notices.shown, []string{"a", "c"}) && notices.dismissed == 1, "background: playing %q shown %v dismissed %d", a.current.Peek().VideoID, notices.shown, notices.dismissed)
+	must(t, a.current.Peek().VideoID == "c" && slices.Equal(notices.shown, []string{"a", "c"}) && notices.dismissed == 1, "background: playing %q shown %v dismissed %d", a.current.Peek().VideoID, notices.shown, notices.dismissed)
 }
 
 func TestTrackNotificationLooksAtTheFrontWindowOnceItsCoverArrives(t *testing.T) {
@@ -576,7 +536,7 @@ func TestTrackNotificationLooksAtTheFrontWindowOnceItsCoverArrives(t *testing.T)
 	notices := &shownNotices{}
 	a.notices = notices
 	var asked []string
-	a.thumbs = artwork.New(&http.Client{Transport: artworkTransport(func(r *http.Request) (*http.Response, error) {
+	a.thumbs = artwork.New(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		asked = append(asked, r.URL.String())
 		if r.URL.String() == "https://img.test/b=w96-h96" {
 			if notices.front {
@@ -592,10 +552,10 @@ func TestTrackNotificationLooksAtTheFrontWindowOnceItsCoverArrives(t *testing.T)
 		q[i].Thumbnail = "https://img.test/" + q[i].VideoID + "=w544-h544"
 	}
 	a.play(q[0], q)
-	playbackExpect(t, slices.Equal(notices.shown, []string{"a"}) && notices.covers == 1, "background: shown %v covers=%d", notices.shown, notices.covers)
+	must(t, slices.Equal(notices.shown, []string{"a"}) && notices.covers == 1, "background: shown %v covers=%d", notices.shown, notices.covers)
 	a.trackEnded()
-	playbackExpect(t, slices.Contains(asked, "https://img.test/b=w96-h96"), "second track's cover never asked for: %v", asked)
-	playbackExpect(t, a.current.Peek().VideoID == "b" && slices.Equal(notices.shown, []string{"a"}) && notices.dismissed == 1, "focused during download: playing %q shown %v dismissed %d", a.current.Peek().VideoID, notices.shown, notices.dismissed)
+	must(t, slices.Contains(asked, "https://img.test/b=w96-h96"), "second track's cover never asked for: %v", asked)
+	must(t, a.current.Peek().VideoID == "b" && slices.Equal(notices.shown, []string{"a"}) && notices.dismissed == 1, "focused during download: playing %q shown %v dismissed %d", a.current.Peek().VideoID, notices.shown, notices.dismissed)
 }
 
 func TestARepeatedTrackIsRecordedAgain(t *testing.T) {
@@ -612,7 +572,7 @@ func TestARepeatedTrackIsRecordedAgain(t *testing.T) {
 		t.Fatalf("history = %+v, want two plays of the same track", got)
 	}
 	a.historyWriter.Wait()
-	playbackExpect(t, len(history.Read(a.historyPath)) == 2, "saved history has %d plays, want 2", len(history.Read(a.historyPath)))
+	must(t, len(history.Read(a.historyPath)) == 2, "saved history has %d plays, want 2", len(history.Read(a.historyPath)))
 }
 
 func TestLoudnessIsFetchedWhileTheStreamResolves(t *testing.T) {
@@ -621,7 +581,7 @@ func TestLoudnessIsFetchedWhileTheStreamResolves(t *testing.T) {
 	a.volume = 50
 	a.player.SetVolume(a.volume / 100)
 	resolving := make(chan struct{})
-	a.account.session.Set(playbackSignedIn(playbackRoundTrip(func(req *http.Request) (*http.Response, error) {
+	a.account.session.Set(playbackSignedIn(roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		select {
 		case <-resolving:
 		case <-req.Context().Done():
@@ -637,21 +597,15 @@ func TestLoudnessIsFetchedWhileTheStreamResolves(t *testing.T) {
 	})
 	a.play(tracks("song")[0], tracks("song"))
 	want := playbackVolume(50, 6, true, false)
-	playbackExpect(t, a.loudnessOK.Peek() && math.Abs(a.player.Volume()-want) <= 1e-9, "after playing: known=%v volume=%v want %v", a.loudnessOK.Peek(), a.player.Volume(), want)
-}
-
-type playbackRoundTrip func(*http.Request) (*http.Response, error)
-
-func (roundTrip playbackRoundTrip) RoundTrip(request *http.Request) (*http.Response, error) {
-	return roundTrip(request)
+	must(t, a.loudnessOK.Peek() && math.Abs(a.player.Volume()-want) <= 1e-9, "after playing: known=%v volume=%v want %v", a.loudnessOK.Peek(), a.player.Volume(), want)
 }
 
 func TestSignedInPlaybackReportsHistoryOnlyAfterAudioStarts(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		id := fmt.Sprintf("song-%d", rapid.IntRange(0, 999).Draw(t, "id"))
 		a, res := playbackApp(r)
 		var reports atomic.Int32
-		a.account.session.Set(playbackSignedIn(playbackRoundTrip(func(request *http.Request) (*http.Response, error) {
+		a.account.session.Set(playbackSignedIn(roundTripFunc(func(request *http.Request) (*http.Response, error) {
 			get := request.Method == http.MethodGet
 			if get {
 				reports.Add(1)
@@ -664,17 +618,17 @@ func TestSignedInPlaybackReportsHistoryOnlyAfterAudioStarts(t *testing.T) {
 		})))
 		res.err["unavailable"] = errors.New("Requested format is not available")
 		a.play(tracks("unavailable")[0], nil)
-		playbackExpect(t, reports.Load() == 0 && len(a.history.Peek()) == 0, "failed playback reported=%d history=%d", reports.Load(), len(a.history.Peek()))
+		must(t, reports.Load() == 0 && len(a.history.Peek()) == 0, "failed playback reported=%d history=%d", reports.Load(), len(a.history.Peek()))
 		item := tracks(id)[0]
 		a.queue.replace(item, []youtube.MusicItem{item}, 0, "")
 		a.current.Set(item)
 		a.audioStarted(item, resolvedAudio{fromCache: true}, 0, true, nil)
-		playbackExpect(t, reports.Load() == 1 && len(a.history.Peek()) == 1 && a.history.Peek()[0].VideoID == id, "started playback reports=%d history=%v", reports.Load(), a.history.Peek())
+		must(t, reports.Load() == 1 && len(a.history.Peek()) == 1 && a.history.Peek()[0].VideoID == id, "started playback reports=%d history=%v", reports.Load(), a.history.Peek())
 	})
 }
 
 func TestAutoPlayAppendsReturnedRecommendations(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		n := rapid.IntRange(0, 5).Draw(t, "recommendations")
 		recs := []string{"rec-0", "rec-1", "rec-2", "rec-3", "rec-4"}[:n]
 		want := append([]string{"chosen"}, recs...)
@@ -685,7 +639,7 @@ func TestAutoPlayAppendsReturnedRecommendations(t *testing.T) {
 		body := `{"contents":{"playlistPanelRenderer":{"contents":[` + strings.Join(entries, ",") + `]}}}`
 		var requests atomic.Int32
 		a, _ := playbackApp(r)
-		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: playbackRoundTrip(func(request *http.Request) (*http.Response, error) {
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 			requests.Add(1)
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
 		})}})
@@ -696,19 +650,19 @@ func TestAutoPlayAppendsReturnedRecommendations(t *testing.T) {
 		a.resetUpNext(youtube.UpNextOptions{VideoID: "chosen"})
 		a.ensureUpNext()
 		wantBoundary := noRecommendations + min(n, 1)*2
-		playbackExpect(t, requests.Load() == 1 && !a.upNext.load.busy() && a.queue.recStart() == wantBoundary && a.upNext.err.Peek() == "" && slices.Equal(ids(a.queue.items()), want), "requests=%d busy=%v boundary=%d err=%q queue=%v want %v", requests.Load(), a.upNext.load.busy(), a.queue.recStart(), a.upNext.err.Peek(), ids(a.queue.items()), want)
+		must(t, requests.Load() == 1 && !a.upNext.load.busy() && a.queue.recStart() == wantBoundary && a.upNext.err.Peek() == "" && slices.Equal(ids(a.queue.items()), want), "requests=%d busy=%v boundary=%d err=%q queue=%v want %v", requests.Load(), a.upNext.load.busy(), a.queue.recStart(), a.upNext.err.Peek(), ids(a.queue.items()), want)
 	})
 }
 
 func TestAutoPlayRetriesWhenChosenQueueRunsOut(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		names := []string{"chosen-0", "chosen-1", "chosen-2", "chosen-3"}
 		n := rapid.IntRange(2, len(names)).Draw(t, "chosen")
 		q := tracks(names[:n]...)
 		var requests atomic.Int32
 		var freshMix atomic.Bool
 		a, _ := playbackApp(r)
-		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: playbackRoundTrip(func(request *http.Request) (*http.Response, error) {
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 			count := requests.Add(1)
 			response := `{"contents":{"playlistPanelRenderer":{"contents":[]}}}`
 			if count == 2 {
@@ -724,20 +678,20 @@ func TestAutoPlayRetriesWhenChosenQueueRunsOut(t *testing.T) {
 		index := 0
 		a.resetUpNext(youtube.UpNextOptions{VideoID: q[0].VideoID, PlaylistID: "PLchosen", PlaylistIndex: &index})
 		a.ensureUpNext()
-		playbackExpect(t, requests.Load() == 1 && a.queue.len() == n, "initial fetch: requests=%d queue=%v", requests.Load(), ids(a.queue.items()))
+		must(t, requests.Load() == 1 && a.queue.len() == n, "initial fetch: requests=%d queue=%v", requests.Load(), ids(a.queue.items()))
 		a.queue.moveTo(n - 1)
 		a.current.Set(q[n-1])
 		a.ensureUpNext()
-		playbackExpect(t, requests.Load() == 2 && freshMix.Load() && !a.upNext.load.busy() && slices.Equal(ids(a.queue.items()), append(slices.Clone(names[:n]), "recommended")), "retry: requests=%d fresh=%v busy=%v queue=%v", requests.Load(), freshMix.Load(), a.upNext.load.busy(), ids(a.queue.items()))
+		must(t, requests.Load() == 2 && freshMix.Load() && !a.upNext.load.busy() && slices.Equal(ids(a.queue.items()), append(slices.Clone(names[:n]), "recommended")), "retry: requests=%d fresh=%v busy=%v queue=%v", requests.Load(), freshMix.Load(), a.upNext.load.busy(), ids(a.queue.items()))
 	})
 }
 
 func TestAutoPlayStopsWhenEveryRecommendationIsDisliked(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		k := rapid.IntRange(1, 4).Draw(t, "disliked")
 		var requests atomic.Int32
 		a, _ := playbackApp(r)
-		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: playbackRoundTrip(func(request *http.Request) (*http.Response, error) {
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 			count := int(requests.Add(1))
 			body := `{"contents":{"playlistPanelRenderer":{"contents":[],"continuations":[{"nextContinuationData":{"continuation":"disliked-1"}}]}}}`
 			if count > 1 {
@@ -756,18 +710,18 @@ func TestAutoPlayStopsWhenEveryRecommendationIsDisliked(t *testing.T) {
 		a.current.Set(q[0])
 		a.resetUpNext(youtube.UpNextOptions{VideoID: "chosen"})
 		a.ensureUpNext()
-		playbackExpect(t, requests.Load() == 1 && a.upNext.token == "disliked-1", "initial recommendations: requests=%d token=%q", requests.Load(), a.upNext.token)
+		must(t, requests.Load() == 1 && a.upNext.token == "disliked-1", "initial recommendations: requests=%d token=%q", requests.Load(), a.upNext.token)
 		a.upNext.waiting = true
 		a.ensureUpNext()
 		want := append([]string{"chosen"}, []string{"disliked-1", "disliked-2", "disliked-3", "disliked-4"}[:k]...)
-		playbackExpect(t, requests.Load() == int32(k+1) && !a.upNext.waiting && !a.upNext.load.busy() && slices.Equal(ids(a.queue.items()), want) && !a.player.Playing() && a.notice == "Playback stopped because every remaining track is disliked", "requests=%d waiting=%v busy=%v queue=%v want=%v playing=%v notice=%q", requests.Load(), a.upNext.waiting, a.upNext.load.busy(), ids(a.queue.items()), want, a.player.Playing(), a.notice)
+		must(t, requests.Load() == int32(k+1) && !a.upNext.waiting && !a.upNext.load.busy() && slices.Equal(ids(a.queue.items()), want) && !a.player.Playing() && a.notice == "Playback stopped because every remaining track is disliked", "requests=%d waiting=%v busy=%v queue=%v want=%v playing=%v notice=%q", requests.Load(), a.upNext.waiting, a.upNext.load.busy(), ids(a.queue.items()), want, a.player.Playing(), a.notice)
 	})
 }
 
 func TestExpiredRestoredPlaylistAllowsAutoPlay(t *testing.T) {
 	a, _ := playbackApp(t)
 	var continuations, recommendations int
-	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: playbackRoundTrip(func(request *http.Request) (*http.Response, error) {
+	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		asked, _ := io.ReadAll(request.Body)
 		status, body := http.StatusOK, `{"contents":{"playlistPanelRenderer":{"contents":[{"playlistPanelVideoRenderer":{"videoId":"recommended","title":{"runs":[{"text":"Recommended track"}]}}}]}}}`
 		switch {
@@ -789,13 +743,13 @@ func TestExpiredRestoredPlaylistAllowsAutoPlay(t *testing.T) {
 	a.settings.AutoPlay = true
 	a.restorePlayback(path)
 	tt := newTester(t, a.view, 1000, 700)
-	playbackClick(t, tt, "Play")
-	playbackExpect(t, a.queue.playlistMore() == "" && continuations == 1 && recommendations == 1 && a.queue.recStart() == 2, "token=%q browse=%d next=%d queue=%v", a.queue.playlistMore(), continuations, recommendations, ids(a.queue.items()))
-	playbackClick(t, tt, "Next")
-	playbackExpect(t, continuations == 1 && a.current.Peek().VideoID == "last", "browse=%d current=%q", continuations, a.current.Peek().VideoID)
+	click(t, tt, "Play")
+	must(t, a.queue.playlistMore() == "" && continuations == 1 && recommendations == 1 && a.queue.recStart() == 2, "token=%q browse=%d next=%d queue=%v", a.queue.playlistMore(), continuations, recommendations, ids(a.queue.items()))
+	click(t, tt, "Next")
+	must(t, continuations == 1 && a.current.Peek().VideoID == "last", "browse=%d current=%q", continuations, a.current.Peek().VideoID)
 	a.persistPlayback()
 	a.playSave.writer.Wait()
-	playbackExpect(t, playstate.Load(path).PlaylistMore == "", "expired continuation was persisted again")
+	must(t, playstate.Load(path).PlaylistMore == "", "expired continuation was persisted again")
 }
 
 func TestPlayingATrackThroughToTheEnd(t *testing.T) {
@@ -810,18 +764,13 @@ func TestPlayingATrackThroughToTheEnd(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	playbackExpect(t, a.queue.index() == 1 && heard["a"] && heard["b"] && !a.player.Active(), "heard %v, index %d, active %v", heard, a.queue.index(), a.player.Active())
-	playbackExpect(t, a.playErr.Peek() == "", "playErr = %q", a.playErr.Peek())
-	playbackExpect(t, len(a.history.Peek()) == 2 && a.history.Peek()[0].VideoID == "a" && a.history.Peek()[1].VideoID == "b", "history = %+v", a.history.Peek())
+	must(t, a.queue.index() == 1 && heard["a"] && heard["b"] && !a.player.Active(), "heard %v, index %d, active %v", heard, a.queue.index(), a.player.Active())
+	must(t, a.playErr.Peek() == "", "playErr = %q", a.playErr.Peek())
+	must(t, len(a.history.Peek()) == 2 && a.history.Peek()[0].VideoID == "a" && a.history.Peek()[1].VideoID == "b", "history = %+v", a.history.Peek())
 	a.togglePlay()
-	waitPlaying := time.Now().Add(5 * time.Second)
-	for !a.player.Playing() && time.Now().Before(waitPlaying) {
-		a.update(a.poll)
-		time.Sleep(10 * time.Millisecond)
-	}
-	playbackExpect(t, a.player.Playing(), "play did not restart the ended track")
+	pollUntil(t, a, "the ended track to restart", a.player.Playing)
 	a.togglePlay()
-	playbackExpect(t, a.player.Paused(), "play did not pause a playing track")
+	must(t, a.player.Paused(), "play did not pause a playing track")
 }
 
 func deferredRunner(a *app) (drain func()) {
@@ -844,14 +793,14 @@ func TestSeekingMovesThePlayerOffTheMainThread(t *testing.T) {
 	q := tracks("a", "b")
 	a.play(q[0], q)
 	drain()
-	playbackExpect(t, a.player.Active(), "the track never reached the player")
+	must(t, a.player.Active(), "the track never reached the player")
 	a.seek(3 * time.Second)
-	playbackExpect(t, a.player.Position() <= 2*time.Second, "the player moved to %v on the main thread", a.player.Position())
+	must(t, a.player.Position() <= 2*time.Second, "the player moved to %v on the main thread", a.player.Position())
 	a.seek(9 * time.Second)
 	drain()
-	playbackExpect(t, a.player.Position() >= 2*time.Second && a.player.Position() < 8*time.Second, "position after first seek = %v", a.player.Position())
+	must(t, a.player.Position() >= 2*time.Second && a.player.Position() < 8*time.Second, "position after first seek = %v", a.player.Position())
 	drain()
-	playbackExpect(t, a.player.Position() >= 8*time.Second, "position after second seek = %v", a.player.Position())
+	must(t, a.player.Position() >= 8*time.Second, "position after second seek = %v", a.player.Position())
 	a.player.Pause()
 	a.total.Set(15 * time.Second)
 	a.scrub = 9
@@ -860,14 +809,14 @@ func TestSeekingMovesThePlayerOffTheMainThread(t *testing.T) {
 	tabTo(t, tt, "Position")
 	tt.Key(0, ui.KeyHome)
 	drain()
-	playbackExpect(t, a.player.Position() <= time.Second, "Home left playback at %v", a.player.Position())
+	must(t, a.player.Position() <= time.Second, "Home left playback at %v", a.player.Position())
 	tt.Key(0, ui.KeyRight)
 	drain()
-	playbackExpect(t, a.player.Position() >= 100*time.Millisecond && a.player.Position() <= time.Second, "Right sought to %v", a.player.Position())
+	must(t, a.player.Position() >= 100*time.Millisecond && a.player.Position() <= time.Second, "Right sought to %v", a.player.Position())
 }
 
 func TestTheSeekBarNamesTheTimeUnderThePointer(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		length := rapid.IntRange(30, 3*3600).Draw(t, "length")
 		// Past 0:00, which the elapsed time beside the bar shows.
 		second := rapid.IntRange(1, length-1).Draw(t, "second")
@@ -889,7 +838,7 @@ func TestTheSeekBarNamesTheTimeUnderThePointer(t *testing.T) {
 		if second >= 3600 {
 			want = fmt.Sprintf("%d:%02d:%02d", second/3600, second/60%60, second%60)
 		}
-		playbackExpect(t, tt.HasExactText(want), "pointer over second %d of %d: want %q among %q", second, length, want, tt.Texts())
+		must(t, tt.HasExactText(want), "pointer over second %d of %d: want %q among %q", second, length, want, tt.Texts())
 	})
 }
 
@@ -900,15 +849,15 @@ func TestACachedTrackPlaysWithoutResolving(t *testing.T) {
 	}))
 	defer media.Close()
 	cache, _, err := audio.Open(t.TempDir(), 2)
-	playbackExpect(t, err == nil, "open audio cache: %v", err)
+	must(t, err == nil, "open audio cache: %v", err)
 	defer cache.Close()
 	cache.Add("three", media.URL+"/three")
 	waitFor(t, func() bool { _, ok := cache.Get("three"); return ok })
 	a, res := playbackApp(t)
 	a.replaceAudioCache(cache)
 	a.play(tracks("three")[0], nil)
-	playbackExpect(t, !res.asked("three"), "a cached track was resolved anyway")
-	playbackExpect(t, a.current.Peek().VideoID == "three" && !a.stream.busy(), "current=%q resolving=%v", a.current.Peek().VideoID, a.stream.busy())
+	must(t, !res.asked("three"), "a cached track was resolved anyway")
+	must(t, a.current.Peek().VideoID == "three" && !a.stream.busy(), "current=%q resolving=%v", a.current.Peek().VideoID, a.stream.busy())
 }
 
 func TestABrokenStreamResumesFromItsPosition(t *testing.T) {
@@ -924,8 +873,8 @@ func TestABrokenStreamResumesFromItsPosition(t *testing.T) {
 	a.player.Seek(12 * time.Second)
 	waitFor(t, func() bool { return a.player.Failure() != "" })
 	waitFor(t, func() bool { a.update(a.poll); return a.player.Playing() && a.player.Failure() == "" })
-	playbackExpect(t, res.count("a") == 2, "resolved %d times, want 2", res.count("a"))
-	playbackExpect(t, a.player.Position() >= 12*time.Second && a.playErr.Peek() == "" && a.current.Peek().VideoID == "a", "position=%v playErr=%q current=%q", a.player.Position(), a.playErr.Peek(), a.current.Peek().VideoID)
+	must(t, res.count("a") == 2, "resolved %d times, want 2", res.count("a"))
+	must(t, a.player.Position() >= 12*time.Second && a.playErr.Peek() == "" && a.current.Peek().VideoID == "a", "position=%v playErr=%q current=%q", a.player.Position(), a.playErr.Peek(), a.current.Peek().VideoID)
 }
 
 func TestAPodcastEpisodeComesBackWhereItStopped(t *testing.T) {
@@ -937,23 +886,23 @@ func TestAPodcastEpisodeComesBackWhereItStopped(t *testing.T) {
 	a.router.Push("/podcast/MPSPPLshow")
 	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
-	playbackExpect(t, tt.HasText("Slow Talk") && tt.HasText("Episode One") && !tt.HasText("Shuffle"), "the show page reads %q", tt.Texts())
+	must(t, tt.HasText("Slow Talk") && tt.HasText("Episode One") && !tt.HasText("Shuffle"), "the show page reads %q", tt.Texts())
 	playing := func(id string) func() bool {
 		return func() bool { a.update(a.poll); return a.current.Peek().VideoID == id && a.player.Playing() }
 	}
-	playbackClick(t, tt, "Episode One")
+	click(t, tt, "Episode One")
 	waitFor(t, playing("ep-1"))
 	a.player.Seek(70 * time.Second)
 	waitFor(t, func() bool { return a.player.Position() >= 70*time.Second })
-	playbackClick(t, tt, "Episode Two")
+	click(t, tt, "Episode Two")
 	waitFor(t, playing("ep-2"))
 	a.savePlayback(0)
 	a.playSave.writer.Wait()
 	episodes := playstate.Load(saved).Episodes
-	playbackExpect(t, len(episodes) == 1 && episodes[0].VideoID == "ep-1" && episodes[0].Position >= 70*time.Second, "saved episodes = %v", episodes)
-	playbackClick(t, tt, "Episode One")
+	must(t, len(episodes) == 1 && episodes[0].VideoID == "ep-1" && episodes[0].Position >= 70*time.Second, "saved episodes = %v", episodes)
+	click(t, tt, "Episode One")
 	waitFor(t, playing("ep-1"))
-	playbackExpect(t, a.player.Position() >= 70*time.Second, "episode one came back at %v", a.player.Position())
+	must(t, a.player.Position() >= 70*time.Second, "episode one came back at %v", a.player.Position())
 }
 
 func TestEpisodesAndMusicPlayAtTheirOwnChosenSpeeds(t *testing.T) {
@@ -969,26 +918,26 @@ func TestEpisodesAndMusicPlayAtTheirOwnChosenSpeeds(t *testing.T) {
 	chooseSpeed := func(from, to string) {
 		for _, label := range []string{"Playback speed: " + from, "Playback speed", to} {
 			tt.Frame()
-			playbackClick(t, tt, label)
+			click(t, tt, label)
 		}
 		tt.Frame()
 	}
-	playbackClick(t, tt, "Episode One")
+	click(t, tt, "Episode One")
 	waitFor(t, playing("ep-1"))
 	a.player.Seek(70 * time.Second)
 	waitFor(t, func() bool { return a.player.Position() >= 70*time.Second })
 	chooseSpeed("1×", "2×")
 	waitFor(t, func() bool { a.update(a.poll); return a.player.Speed() == 2 && a.player.Playing() })
-	playbackExpect(t, a.current.Peek().VideoID == "ep-1" && a.player.Position() >= 70*time.Second && tt.HasText("Playback speed: 2×") && a.settings.PodcastSpeed == 2, "episode speed=%v position=%v speedText=%v setting=%v", a.player.Speed(), a.player.Position(), tt.HasText("Playback speed: 2×"), a.settings.PodcastSpeed)
+	must(t, a.current.Peek().VideoID == "ep-1" && a.player.Position() >= 70*time.Second && tt.HasText("Playback speed: 2×") && a.settings.PodcastSpeed == 2, "episode speed=%v position=%v speedText=%v setting=%v", a.player.Speed(), a.player.Position(), tt.HasText("Playback speed: 2×"), a.settings.PodcastSpeed)
 	a.play(tracks("song")[0], nil)
 	waitFor(t, playing("song"))
-	playbackExpect(t, a.player.Speed() == 1, "a song plays at %v×", a.player.Speed())
+	must(t, a.player.Speed() == 1, "a song plays at %v×", a.player.Speed())
 	chooseSpeed("1×", "1.5×")
 	waitFor(t, func() bool { a.update(a.poll); return a.player.Speed() == 1.5 && a.player.Playing() })
-	playbackExpect(t, a.settings.MusicSpeed == 1.5 && a.settings.PodcastSpeed == 2, "music speed %v podcast speed %v", a.settings.MusicSpeed, a.settings.PodcastSpeed)
-	playbackClick(t, tt, "Episode Two")
+	must(t, a.settings.MusicSpeed == 1.5 && a.settings.PodcastSpeed == 2, "music speed %v podcast speed %v", a.settings.MusicSpeed, a.settings.PodcastSpeed)
+	click(t, tt, "Episode Two")
 	waitFor(t, playing("ep-2"))
-	playbackExpect(t, a.player.Speed() == 2, "next episode plays at %v×", a.player.Speed())
+	must(t, a.player.Speed() == 2, "next episode plays at %v×", a.player.Speed())
 }
 
 func TestPodcastEpisodeSyncsResumeProgressWithTheAccount(t *testing.T) {
@@ -1008,7 +957,7 @@ func TestPodcastEpisodeSyncsResumeProgressWithTheAccount(t *testing.T) {
 			res.url = func(string, int) (string, error) { return tone, nil }
 			var tracking []*http.Request
 			if tc.signedIn {
-				a.account.session.Set(playbackSignedIn(playbackRoundTrip(func(request *http.Request) (*http.Response, error) {
+				a.account.session.Set(playbackSignedIn(roundTripFunc(func(request *http.Request) (*http.Response, error) {
 					get := request.Method == http.MethodGet
 					if get {
 						tracking = append(tracking, request)
@@ -1027,11 +976,11 @@ func TestPodcastEpisodeSyncsResumeProgressWithTheAccount(t *testing.T) {
 			}
 			a.play(item, []youtube.MusicItem{item})
 			waitFor(t, a.player.Playing)
-			playbackExpect(t, a.player.Position() >= tc.want, "episode started at %s, want >= %s", a.player.Position(), tc.want)
+			must(t, a.player.Position() >= tc.want, "episode started at %s, want >= %s", a.player.Position(), tc.want)
 			if tc.signedIn {
-				playbackExpect(t, len(tracking) == 1 && tracking[0].URL.Path == "/api/stats/playback", "start pings = %v", tracking)
+				must(t, len(tracking) == 1 && tracking[0].URL.Path == "/api/stats/playback", "start pings = %v", tracking)
 				a.pause()
-				playbackExpect(t, len(tracking) == 2 && tracking[1].URL.Path == "/api/stats/watchtime" && tracking[1].URL.Query().Get("final") == "1", "pause pings = %v", tracking)
+				must(t, len(tracking) == 2 && tracking[1].URL.Path == "/api/stats/watchtime" && tracking[1].URL.Query().Get("final") == "1", "pause pings = %v", tracking)
 			}
 		})
 	}
@@ -1055,14 +1004,14 @@ func TestAStreamThatStaysBrokenGivesUpAfterTheRetries(t *testing.T) {
 	q := tracks("a")
 	a.play(q[0], q)
 	waitFor(t, func() bool { a.update(a.poll); return a.playErr.Peek() != "" && !a.stream.busy() })
-	playbackExpect(t, res.count("a") == 1+maxRecoveries && a.playErr.Peek() != "" && a.current.Peek().VideoID == "a", "resolved=%d playErr=%q current=%q", res.count("a"), a.playErr.Peek(), a.current.Peek().VideoID)
+	must(t, res.count("a") == 1+maxRecoveries && a.playErr.Peek() != "" && a.current.Peek().VideoID == "a", "resolved=%d playErr=%q current=%q", res.count("a"), a.playErr.Peek(), a.current.Peek().VideoID)
 }
 
 func TestAStreamThatBreaksOffAtTheEndPlaysTheNextTrack(t *testing.T) {
 	data, err := os.ReadFile(playbackTone(t, 3))
-	playbackExpect(t, err == nil, "read tone: %v", err)
+	must(t, err == nil, "read tone: %v", err)
 	broken := filepath.Join(t.TempDir(), "broken.wav")
-	playbackExpect(t, os.WriteFile(broken, data[:len(data)-4000], 0o644) == nil, "write broken tone")
+	must(t, os.WriteFile(broken, data[:len(data)-4000], 0o644) == nil, "write broken tone")
 	a, res := playbackApp(t)
 	res.file = broken
 	q := tracks("a", "b")
@@ -1070,7 +1019,7 @@ func TestAStreamThatBreaksOffAtTheEndPlaysTheNextTrack(t *testing.T) {
 	waitFor(t, func() bool { return a.player.Failure() != "" })
 	waitFor(t, func() bool { return a.total.Peek()-a.player.Position() <= endOfTrackLead })
 	a.update(a.poll)
-	playbackExpect(t, res.count("a") == 1 && a.current.Peek().VideoID == "b" && a.queue.index() == 1 && a.playErr.Peek() == "", "resolved=%d current=%q index=%d playErr=%q", res.count("a"), a.current.Peek().VideoID, a.queue.index(), a.playErr.Peek())
+	must(t, res.count("a") == 1 && a.current.Peek().VideoID == "b" && a.queue.index() == 1 && a.playErr.Peek() == "", "resolved=%d current=%q index=%d playErr=%q", res.count("a"), a.current.Peek().VideoID, a.queue.index(), a.playErr.Peek())
 }
 
 func waitFor(t testing.TB, done func() bool) {
@@ -1120,9 +1069,9 @@ func TestTheNextTrackIsReadiedAndFollowsWithoutAPause(t *testing.T) {
 	q := tracks("a", "b", "c")
 	a.play(q[0], q)
 	pollUntil(t, a, "the next track to be readied", func() bool { return a.player.Preloaded() == "b" })
-	playbackExpect(t, a.current.Peek().VideoID == "a", "b was readied after a ended")
+	must(t, a.current.Peek().VideoID == "a", "b was readied after a ended")
 	followsWithoutPause(t, a, "b")
-	playbackExpect(t, a.queue.index() == 1 && a.playErr.Peek() == "" && !a.stream.busy() && res.count("b") == 1, "index=%d playErr=%q busy=%v b-resolves=%d", a.queue.index(), a.playErr.Peek(), a.stream.busy(), res.count("b"))
+	must(t, a.queue.index() == 1 && a.playErr.Peek() == "" && !a.stream.busy() && res.count("b") == 1, "index=%d playErr=%q busy=%v b-resolves=%d", a.queue.index(), a.playErr.Peek(), a.stream.busy(), res.count("b"))
 	pollUntil(t, a, "c to be readied", func() bool { return a.player.Preloaded() == "c" })
 	followsWithoutPause(t, a, "c")
 }
@@ -1134,9 +1083,9 @@ func TestTheLastTrackIsNotFollowedByAnything(t *testing.T) {
 	pollUntil(t, a, "the track to play", a.player.Playing)
 	time.Sleep(50 * time.Millisecond)
 	a.update(a.poll)
-	playbackExpect(t, a.player.Preloaded() == "", "preloaded %q after the last track", a.player.Preloaded())
+	must(t, a.player.Preloaded() == "", "preloaded %q after the last track", a.player.Preloaded())
 	pollUntil(t, a, "the queue to stop", func() bool { return !a.player.Active() })
-	playbackExpect(t, a.current.Peek().VideoID == "a" && a.playErr.Peek() == "", "current=%q playErr=%q", a.current.Peek().VideoID, a.playErr.Peek())
+	must(t, a.current.Peek().VideoID == "a" && a.playErr.Peek() == "", "current=%q playErr=%q", a.current.Peek().VideoID, a.playErr.Peek())
 }
 
 func TestARepeatedTrackIsReadiedAgain(t *testing.T) {
@@ -1148,7 +1097,7 @@ func TestARepeatedTrackIsReadiedAgain(t *testing.T) {
 	pollUntil(t, a, "the hand over", func() bool {
 		return a.player.Preloaded() == "" && a.player.Playing() && a.player.Position() < 500*time.Millisecond && !a.stream.busy() && a.preloaded.id == ""
 	})
-	playbackExpect(t, a.current.Peek().VideoID == "a" && a.queue.index() == 0 && !a.player.Ended(), "repeat: current=%q index=%d ended=%v", a.current.Peek().VideoID, a.queue.index(), a.player.Ended())
+	must(t, a.current.Peek().VideoID == "a" && a.queue.index() == 0 && !a.player.Ended(), "repeat: current=%q index=%d ended=%v", a.current.Peek().VideoID, a.queue.index(), a.player.Ended())
 }
 
 func TestEditingTheQueueChangesWhatIsReadied(t *testing.T) {
@@ -1157,9 +1106,9 @@ func TestEditingTheQueueChangesWhatIsReadied(t *testing.T) {
 	a.play(q[0], q)
 	pollUntil(t, a, "b to be readied", func() bool { return a.player.Preloaded() == "b" })
 	a.removeFromQueue(1)
-	playbackExpect(t, a.player.Preloaded() != "b", "still holding b after it left the queue")
+	must(t, a.player.Preloaded() != "b", "still holding b after it left the queue")
 	followsWithoutPause(t, a, "c")
-	playbackExpect(t, a.queue.index() == 1, "index %d, want 1", a.queue.index())
+	must(t, a.queue.index() == 1, "index %d, want 1", a.queue.index())
 }
 
 func TestATrackThatCannotBeResolvedIsLeftToTheSkip(t *testing.T) {
@@ -1168,13 +1117,13 @@ func TestATrackThatCannotBeResolvedIsLeftToTheSkip(t *testing.T) {
 	q := tracks("a", "b", "c")
 	a.play(q[0], q)
 	pollUntil(t, a, "the failed attempt", func() bool { return a.preloadFailed == "b" })
-	playbackExpect(t, a.player.Preloaded() == "", "something is preloaded for a track that did not resolve")
+	must(t, a.player.Preloaded() == "", "something is preloaded for a track that did not resolve")
 	n := res.count("b")
 	a.update(a.poll)
 	a.update(a.poll)
-	playbackExpect(t, res.count("b") == n, "a failed preload was retried on every poll")
+	must(t, res.count("b") == n, "a failed preload was retried on every poll")
 	pollUntil(t, a, "c to play", func() bool { return a.current.Peek().VideoID == "c" && a.player.Playing() })
-	playbackExpect(t, strings.Contains(a.notice, "Skipped Track b"), "notice = %q, want b skipped", a.notice)
+	must(t, strings.Contains(a.notice, "Skipped Track b"), "notice = %q, want b skipped", a.notice)
 }
 
 func TestSkippingWhileATrackIsReadiedPlaysTheTrackChosen(t *testing.T) {
@@ -1185,7 +1134,7 @@ func TestSkippingWhileATrackIsReadiedPlaysTheTrackChosen(t *testing.T) {
 	a.playVideoID("c")
 	pollUntil(t, a, "c to play", func() bool { return a.current.Peek().VideoID == "c" && a.player.Playing() })
 	_, advanced := a.player.Advanced()
-	playbackExpect(t, a.queue.index() == 2 && !advanced, "index=%d advanced=%v", a.queue.index(), advanced)
+	must(t, a.queue.index() == 2 && !advanced, "index=%d advanced=%v", a.queue.index(), advanced)
 }
 
 func TestSeekingNearTheEndStillHandsOver(t *testing.T) {
@@ -1210,11 +1159,11 @@ func TestEditingTheQueueFromItsPanel(t *testing.T) {
 	labels := []string{"Play next", "Move up", "Move down", "Remove from queue", "Start radio", "Add to playlist", "Copy"}
 	height := playbackFind(t, tt, labels[0]).H
 	for _, label := range labels {
-		playbackExpect(t, playbackFind(t, tt, label).H == height, "menu entry %q has a different height", label)
+		must(t, playbackFind(t, tt, label).H == height, "menu entry %q has a different height", label)
 	}
-	playbackClick(t, tt, "Remove from queue")
+	click(t, tt, "Remove from queue")
 	tt.Frame()
-	playbackExpect(t, slices.Equal(ids(a.queue.items()), []string{"a", "c", "d"}), "after remove: %v", ids(a.queue.items()))
+	must(t, slices.Equal(ids(a.queue.items()), []string{"a", "c", "d"}), "after remove: %v", ids(a.queue.items()))
 	from, to := playbackCenter(playbackFind(t, tt, "Track d")), playbackFind(t, tt, "Track c")
 	tt.Press(from, 0)
 	for y := from.Y; y > to.Y; y -= 4 {
@@ -1222,19 +1171,19 @@ func TestEditingTheQueueFromItsPanel(t *testing.T) {
 	}
 	tt.MoveTo(ui.Point{X: from.X, Y: to.Y + 2})
 	tt.Release(ui.Point{X: from.X, Y: to.Y + 2})
-	playbackExpect(t, slices.Equal(ids(a.queue.items()), []string{"a", "d", "c"}), "after drag: %v", ids(a.queue.items()))
+	must(t, slices.Equal(ids(a.queue.items()), []string{"a", "d", "c"}), "after drag: %v", ids(a.queue.items()))
 	tt.RightClickAt(playbackCenter(playbackFind(t, tt, "Track a")))
 	tt.Frame()
-	playbackExpect(t, !tt.HasText("Remove from queue"), "the track playing offers a remove: %q", tt.Texts())
+	must(t, !tt.HasText("Remove from queue"), "the track playing offers a remove: %q", tt.Texts())
 	a.menu.close()
 	a.sync()
 	tt.Frame()
-	playbackClick(t, tt, "Clear queue")
-	playbackExpect(t, slices.Equal(ids(a.queue.items()), []string{"a"}) && a.current.Peek().VideoID == "a", "after clear: %v, playing %q", ids(a.queue.items()), a.current.Peek().VideoID)
+	click(t, tt, "Clear queue")
+	must(t, slices.Equal(ids(a.queue.items()), []string{"a"}) && a.current.Peek().VideoID == "a", "after clear: %v, playing %q", ids(a.queue.items()), a.current.Peek().VideoID)
 }
 
 func TestPlayingAQueuedTrackNext(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		names := []string{"p0", "p1", "p2", "p3", "p4", "p5"}
 		n := rapid.IntRange(2, len(names)).Draw(t, "tracks")
 		q := tracks(names[:n]...)
@@ -1244,17 +1193,17 @@ func TestPlayingAQueuedTrackNext(t *testing.T) {
 		tt := playbackQueuePanel(r, a)
 		tt.RightClickAt(playbackCenter(playbackFind(t, tt, q[target].Title)))
 		tt.Frame()
-		playbackClick(t, tt, "Play next")
+		click(t, tt, "Play next")
 		tt.Frame()
 		want := slices.Insert(ids(q), 1, q[target].VideoID)
-		playbackExpect(t, slices.Equal(ids(a.queue.items()), want) && !a.menu.open.Peek() && a.current.Peek().VideoID == q[0].VideoID && a.queue.index() == 0, "after Play next: queue=%v want=%v menu=%v current=%q index=%d", ids(a.queue.items()), want, a.menu.open.Peek(), a.current.Peek().VideoID, a.queue.index())
+		must(t, slices.Equal(ids(a.queue.items()), want) && !a.menu.open.Peek() && a.current.Peek().VideoID == q[0].VideoID && a.queue.index() == 0, "after Play next: queue=%v want=%v menu=%v current=%q index=%d", ids(a.queue.items()), want, a.menu.open.Peek(), a.current.Peek().VideoID, a.queue.index())
 		tt.RightClickAt(playbackCenter(playbackFind(t, tt, q[target].Title)))
 		tt.Frame()
-		playbackExpect(t, tt.HasText("Play next"), "the song that plays next offers no Play next: %q", tt.Texts())
+		must(t, tt.HasText("Play next"), "the song that plays next offers no Play next: %q", tt.Texts())
 		a.menu.close()
 		a.sync()
 		tt.Frame()
-		playbackExpect(t, slices.Equal(ids(a.queue.items()), want), "opening the menu changed the queue: %v", ids(a.queue.items()))
+		must(t, slices.Equal(ids(a.queue.items()), want), "opening the menu changed the queue: %v", ids(a.queue.items()))
 	})
 }
 
@@ -1271,16 +1220,16 @@ func TestAQueueRowShowsItsActionsUnderThePointer(t *testing.T) {
 	row := playbackFind(t, tt, "Track b")
 	tt.MoveTo(playbackCenter(row))
 	tt.Frame()
-	playbackExpect(t, !tt.HasText("Downloaded"), "a queue row carries the download mark: %q", tt.Texts())
+	must(t, !tt.HasText("Downloaded"), "a queue row carries the download mark: %q", tt.Texts())
 	length, cross := playbackFind(t, tt, "2:18"), playbackFind(t, tt, "Remove Track b from queue")
 	menu := playbackFind(t, tt, "More options for Track b")
-	playbackExpect(t, cross.X < length.X && cross.X+cross.W <= length.X && length.X-(cross.X+cross.W) <= 24 && menu.X < length.X, "cross %.0f..%.0f, length %.0f, menu %.0f", cross.X, cross.X+cross.W, length.X, menu.X)
+	must(t, cross.X < length.X && cross.X+cross.W <= length.X && length.X-(cross.X+cross.W) <= 24 && menu.X < length.X, "cross %.0f..%.0f, length %.0f, menu %.0f", cross.X, cross.X+cross.W, length.X, menu.X)
 	gap := row.X + row.W - (length.X + length.W)
-	playbackExpect(t, gap >= 0 && gap <= 12, "length ends %.0f DIPs from the row edge", gap)
-	playbackExpect(t, menu.X+menu.W >= length.X+length.W, "menu ends at %.0f before the length edge %.0f", menu.X+menu.W, length.X+length.W)
-	playbackClick(t, tt, "More options for Track b")
+	must(t, gap >= 0 && gap <= 12, "length ends %.0f DIPs from the row edge", gap)
+	must(t, menu.X+menu.W >= length.X+length.W, "menu ends at %.0f before the length edge %.0f", menu.X+menu.W, length.X+length.W)
+	click(t, tt, "More options for Track b")
 	tt.Frame()
-	playbackExpect(t, a.menu.open.Peek() && tt.HasText("Remove from queue"), "menu open=%v texts=%q", a.menu.open.Peek(), tt.Texts())
+	must(t, a.menu.open.Peek() && tt.HasText("Remove from queue"), "menu open=%v texts=%q", a.menu.open.Peek(), tt.Texts())
 	a.menu.close()
 	a.sync()
 }
@@ -1294,10 +1243,10 @@ func TestAMusicListRowPlaysASongNext(t *testing.T) {
 	tt.Frame()
 	tt.MoveTo(playbackCenter(playbackFind(t, tt, "Linked Track")))
 	tt.Frame()
-	playbackExpect(t, tt.HasText("Add Linked Track to queue") && tt.HasText("Play Linked Track next"), "row hover buttons missing: %q", tt.Texts())
-	playbackClick(t, tt, "Play Linked Track next")
+	must(t, tt.HasText("Add Linked Track to queue") && tt.HasText("Play Linked Track next"), "row hover buttons missing: %q", tt.Texts())
+	click(t, tt, "Play Linked Track next")
 	tt.Frame()
-	playbackExpect(t, slices.Equal(ids(a.queue.items()), []string{"a", "linked-track", "b"}) && a.current.Peek().VideoID == "a" && a.queue.index() == 0, "queue=%v current=%q index=%d", ids(a.queue.items()), a.current.Peek().VideoID, a.queue.index())
+	must(t, slices.Equal(ids(a.queue.items()), []string{"a", "linked-track", "b"}) && a.current.Peek().VideoID == "a" && a.queue.index() == 0, "queue=%v current=%q index=%d", ids(a.queue.items()), a.current.Peek().VideoID, a.queue.index())
 }
 
 func TestADownloadedSongKeepsItsMarkOnAPage(t *testing.T) {
@@ -1306,7 +1255,7 @@ func TestADownloadedSongKeepsItsMarkOnAPage(t *testing.T) {
 	a.router.Push("/playlist/VLPL_metadata")
 	tt := newTester(t, a.view, 1000, 700)
 	tt.Frame()
-	playbackExpect(t, tt.HasText("Downloaded"), "the playlist row lost its download mark: %q", tt.Texts())
+	must(t, tt.HasText("Downloaded"), "the playlist row lost its download mark: %q", tt.Texts())
 }
 
 func TestQueueSelectionCursorUsesRenderedRowWithRecommendations(t *testing.T) {
@@ -1315,11 +1264,11 @@ func TestQueueSelectionCursorUsesRenderedRowWithRecommendations(t *testing.T) {
 	a.play(q[0], q)
 	a.queue.appendGenerated(tracks("recommended"))
 	tt := playbackQueuePanel(t, a)
-	playbackExpect(t, clickWith(tt, ui.Cmd, "Track recommended") == nil, "cmd-click Track recommended")
+	must(t, clickWith(tt, ui.Cmd, "Track recommended") == nil, "cmd-click Track recommended")
 	row := a.queue.rowOf(3)
-	playbackExpect(t, a.nowPlaying.queueSelectionCursor == row && a.current.Peek().VideoID == "a", "cursor %d current %q, want row %d and a", a.nowPlaying.queueSelectionCursor, a.current.Peek().VideoID, row)
-	playbackExpect(t, clickWith(tt, ui.Shift, "Track b") == nil, "shift-click Track b")
-	playbackExpect(t, a.nowPlaying.queueSelection.Len() == 3 && a.nowPlaying.queueSelectionCursor == a.queue.rowOf(1), "selection=%d cursor=%d", a.nowPlaying.queueSelection.Len(), a.nowPlaying.queueSelectionCursor)
+	must(t, a.nowPlaying.queueSelectionCursor == row && a.current.Peek().VideoID == "a", "cursor %d current %q, want row %d and a", a.nowPlaying.queueSelectionCursor, a.current.Peek().VideoID, row)
+	must(t, clickWith(tt, ui.Shift, "Track b") == nil, "shift-click Track b")
+	must(t, a.nowPlaying.queueSelection.Len() == 3 && a.nowPlaying.queueSelectionCursor == a.queue.rowOf(1), "selection=%d cursor=%d", a.nowPlaying.queueSelection.Len(), a.nowPlaying.queueSelectionCursor)
 }
 
 func TestQueueSelectionMovesAndRemovesTogether(t *testing.T) {
@@ -1328,10 +1277,10 @@ func TestQueueSelectionMovesAndRemovesTogether(t *testing.T) {
 	a.play(q[0], q)
 	tt := playbackQueuePanel(t, a)
 	tt.Frame()
-	playbackExpect(t, clickWith(tt, ui.Cmd, "Track b") == nil, "cmd-click Track b")
-	playbackExpect(t, clickWith(tt, ui.Cmd, "Track c") == nil, "cmd-click Track c")
+	must(t, clickWith(tt, ui.Cmd, "Track b") == nil, "cmd-click Track b")
+	must(t, clickWith(tt, ui.Cmd, "Track c") == nil, "cmd-click Track c")
 	tt.Frame()
-	playbackExpect(t, a.current.Peek().VideoID == "a" && a.nowPlaying.queueSelection.Len() == 2, "selected %d tracks and started %q", a.nowPlaying.queueSelection.Len(), a.current.Peek().VideoID)
+	must(t, a.current.Peek().VideoID == "a" && a.nowPlaying.queueSelection.Len() == 2, "selected %d tracks and started %q", a.nowPlaying.queueSelection.Len(), a.current.Peek().VideoID)
 	from, to := playbackCenter(playbackFind(t, tt, "Track b")), playbackFind(t, tt, "Track d")
 	endY := to.Y + to.H - 1
 	tt.Press(from, 0)
@@ -1340,19 +1289,19 @@ func TestQueueSelectionMovesAndRemovesTogether(t *testing.T) {
 	}
 	tt.MoveTo(ui.Point{X: from.X, Y: endY})
 	tt.Release(ui.Point{X: from.X, Y: endY})
-	playbackExpect(t, slices.Equal(ids(a.queue.items()), []string{"a", "d", "b", "c"}) && a.nowPlaying.queueSelection.Len() == 0, "dragging selected row left queue %v selection %d", ids(a.queue.items()), a.nowPlaying.queueSelection.Len())
-	playbackExpect(t, clickWith(tt, ui.Cmd, "Track b") == nil, "cmd-click Track b")
-	playbackExpect(t, clickWith(tt, ui.Cmd, "Track c") == nil, "cmd-click Track c")
+	must(t, slices.Equal(ids(a.queue.items()), []string{"a", "d", "b", "c"}) && a.nowPlaying.queueSelection.Len() == 0, "dragging selected row left queue %v selection %d", ids(a.queue.items()), a.nowPlaying.queueSelection.Len())
+	must(t, clickWith(tt, ui.Cmd, "Track b") == nil, "cmd-click Track b")
+	must(t, clickWith(tt, ui.Cmd, "Track c") == nil, "cmd-click Track c")
 	tt.RightClickAt(playbackCenter(playbackFind(t, tt, "Track d")))
 	tt.Frame()
-	playbackExpect(t, a.nowPlaying.queueSelection.Len() == 2 && tt.HasText("Remove 2 tracks"), "context menu dropped selection: %d, %q", a.nowPlaying.queueSelection.Len(), tt.Texts())
-	playbackClick(t, tt, "Remove 2 tracks")
-	playbackExpect(t, slices.Equal(ids(a.queue.items()), []string{"a", "d"}) && a.current.Peek().VideoID == "a", "batch remove left queue %v current %q", ids(a.queue.items()), a.current.Peek().VideoID)
+	must(t, a.nowPlaying.queueSelection.Len() == 2 && tt.HasText("Remove 2 tracks"), "context menu dropped selection: %d, %q", a.nowPlaying.queueSelection.Len(), tt.Texts())
+	click(t, tt, "Remove 2 tracks")
+	must(t, slices.Equal(ids(a.queue.items()), []string{"a", "d"}) && a.current.Peek().VideoID == "a", "batch remove left queue %v current %q", ids(a.queue.items()), a.current.Peek().VideoID)
 }
 
 func TestPlayerMetadataLinksNavigateWithoutInterruptingPlayback(t *testing.T) {
 	tone := playbackTone(t, 600)
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		full, guest := rapid.Bool().Draw(t, "full"), rapid.Bool().Draw(t, "guest")
 		label := "Go to artist: Aurora Vale"
 		if guest {
@@ -1366,58 +1315,58 @@ func TestPlayerMetadataLinksNavigateWithoutInterruptingPlayback(t *testing.T) {
 		res.url = func(string, int) (string, error) { return tone, nil }
 		a.router.Push("/playlist/VLPL_metadata")
 		tt := newTester(r, a.view, 1440, 900)
-		playbackClick(t, tt, "Linked Track")
+		click(t, tt, "Linked Track")
 		pollUntil(r, a, "playing", func() bool { return a.player.Playing() && a.player.Position() > 0 })
 		tt.Frame()
 		if full {
-			playbackClick(t, tt, "Open the player")
+			click(t, tt, "Open the player")
 			tt.Advance(time.Second)
 		}
 		position, resolves, seek := a.player.Position(), res.count("linked-track"), a.seekVersion
 		queue, index := ids(a.queue.items()), a.queue.index()
 		if full {
-			tabTo(r.T, tt, label)
+			tabTo(r, tt, label)
 			tt.Key(0, ui.KeyEnter)
-			playbackExpect(t, a.nowPlaying.closing.Peek(), "metadata navigation skipped the close animation")
+			must(t, a.nowPlaying.closing.Peek(), "metadata navigation skipped the close animation")
 		} else {
-			playbackClick(t, tt, label)
+			click(t, tt, label)
 		}
 		tt.Advance(time.Second)
-		playbackExpect(t, a.router.Path() == path && !a.nowPlaying.open.Peek() && tt.HasText("Artist Track"), "metadata page: path=%s open=%v texts=%q", a.router.Path(), a.nowPlaying.open.Peek(), tt.Texts())
-		playbackExpect(t, a.player.Playing() && a.player.Position() >= position && a.current.Peek().VideoID == "linked-track" && a.queue.index() == index && slices.Equal(queue, ids(a.queue.items())) && a.seekVersion == seek && res.count("linked-track") == resolves, "metadata navigation changed playback")
-		playbackClick(t, tt, "Back")
+		must(t, a.router.Path() == path && !a.nowPlaying.open.Peek() && tt.HasText("Artist Track"), "metadata page: path=%s open=%v texts=%q", a.router.Path(), a.nowPlaying.open.Peek(), tt.Texts())
+		must(t, a.player.Playing() && a.player.Position() >= position && a.current.Peek().VideoID == "linked-track" && a.queue.index() == index && slices.Equal(queue, ids(a.queue.items())) && a.seekVersion == seek && res.count("linked-track") == resolves, "metadata navigation changed playback")
+		click(t, tt, "Back")
 		tt.Advance(time.Second)
-		playbackExpect(t, a.router.Path() == "/playlist/VLPL_metadata" && tt.HasText("Unlinked Track"), "Back path=%s texts=%q", a.router.Path(), tt.Texts())
+		must(t, a.router.Path() == "/playlist/VLPL_metadata" && tt.HasText("Unlinked Track"), "Back path=%s texts=%q", a.router.Path(), tt.Texts())
 	})
 }
 
 func TestAlbumTrackLinksToTheAlbumArtist(t *testing.T) {
 	tone := playbackTone(t, 30)
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		full := rapid.Bool().Draw(t, "full")
 		a, res := playbackApp(r)
 		res.url = func(string, int) (string, error) { return tone, nil }
 		a.router.Push("/album/MPREb_nested")
 		tt := newTester(r, a.view, 1440, 900)
-		playbackClick(t, tt, "Album Track One")
+		click(t, tt, "Album Track One")
 		pollUntil(r, a, "playing", a.player.Playing)
 		tt.Frame()
 		if full {
-			playbackClick(t, tt, "Open the player")
+			click(t, tt, "Open the player")
 			tt.Advance(time.Second)
 		}
-		playbackExpect(t, hasLink(tt, "Go to artist: Aurora Vale") && hasLink(tt, "Go to album: After Hours"), "album track has no credits in the player: %q", tt.Texts())
+		must(t, hasLink(tt, "Go to artist: Aurora Vale") && hasLink(tt, "Go to album: After Hours"), "album track has no credits in the player: %q", tt.Texts())
 		mini := newTester(r, a.miniPlayer, miniWidth, miniHeight)
 		mini.Frame()
-		playbackExpect(t, mini.HasText("Aurora Vale • After Hours") && a.trayTip() == "Album Track One — Aurora Vale • After Hours", "mini player %q, tray %q", mini.Texts(), a.trayTip())
+		must(t, mini.HasText("Aurora Vale • After Hours") && a.trayTip() == "Album Track One — Aurora Vale • After Hours", "mini player %q, tray %q", mini.Texts(), a.trayTip())
 		if full {
-			tabTo(r.T, tt, "Go to artist: Aurora Vale")
+			tabTo(r, tt, "Go to artist: Aurora Vale")
 			tt.Key(0, ui.KeyEnter)
 		} else {
-			playbackClick(t, tt, "Go to artist: Aurora Vale")
+			click(t, tt, "Go to artist: Aurora Vale")
 		}
 		tt.Advance(time.Second)
-		playbackExpect(t, a.router.Path() == "/artist/UCartist" && a.player.Playing() && a.current.Peek().VideoID == "nested-track", "artist link opened %q, playing %v", a.router.Path(), a.player.Playing())
+		must(t, a.router.Path() == "/artist/UCartist" && a.player.Playing() && a.current.Peek().VideoID == "nested-track", "artist link opened %q, playing %v", a.router.Path(), a.player.Playing())
 	})
 }
 
@@ -1425,38 +1374,38 @@ func TestPlayerMetadataLinksStayInMainAppAndDisappearWithTheTrack(t *testing.T) 
 	a, _ := tonesApp(t, 30)
 	a.router.Push("/playlist/VLPL_metadata")
 	tt := newTester(t, a.view, 1000, 700)
-	playbackClick(t, tt, "Linked Track")
+	click(t, tt, "Linked Track")
 	pollUntil(t, a, "playing", a.player.Playing)
-	playbackClick(t, tt, "Open the player")
+	click(t, tt, "Open the player")
 	tt.Advance(time.Second)
-	playbackExpect(t, hasLink(tt, "Go to album: Deep Focus") && hasLink(tt, "Go to artist: Aurora Vale"), "main player has no metadata links")
+	must(t, hasLink(tt, "Go to album: Deep Focus") && hasLink(tt, "Go to artist: Aurora Vale"), "main player has no metadata links")
 	a.notch.cutout.Set(mygo.Rectangle{Width: 180, Height: 32})
 	a.settings.ShowNotch = true
 	notch := newTester(t, a.notchView, 284, 38)
-	playbackClick(t, notch, "Open notch lyrics")
+	click(t, notch, "Open notch lyrics")
 	notch.Resize(480, 190)
 	notch.Advance(time.Second)
 	mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	for _, panel := range []*ui.Tester{mini, notch} {
-		playbackExpect(t, !hasLink(panel, "Go to album: Deep Focus") && !hasLink(panel, "Go to artist: Aurora Vale"), "metadata links leaked into a secondary player")
+		must(t, !hasLink(panel, "Go to album: Deep Focus") && !hasLink(panel, "Go to artist: Aurora Vale"), "metadata links leaked into a secondary player")
 	}
-	playbackClick(t, tt, "Next")
+	click(t, tt, "Next")
 	tt.Advance(time.Second)
-	playbackExpect(t, a.current.Peek().VideoID == "unlinked-track" && !hasLink(tt, "Go to album: Deep Focus") && !hasLink(tt, "Go to artist: Aurora Vale") && tt.HasText("Unknown artist • Unknown album"), "unlinked track inherited destinations or lost metadata")
+	must(t, a.current.Peek().VideoID == "unlinked-track" && !hasLink(tt, "Go to album: Deep Focus") && !hasLink(tt, "Go to artist: Aurora Vale") && tt.HasText("Unknown artist • Unknown album"), "unlinked track inherited destinations or lost metadata")
 	a.player.Pause()
 	a.seek(0)
 	pollUntil(t, a, "the seek to the start", func() bool { return !a.seeking.busy() })
-	playbackClick(t, tt, "Previous")
+	click(t, tt, "Previous")
 	tt.Advance(time.Second)
-	playbackExpect(t, hasLink(tt, "Go to artist: Aurora Vale"), "links did not return with the track")
+	must(t, hasLink(tt, "Go to artist: Aurora Vale"), "links did not return with the track")
 	a.playErr.Set("This track is unavailable.")
 	a.sync()
 	tt.Frame()
-	playbackExpect(t, tt.HasText(a.playErr.Peek()) && !hasLink(tt, "Go to artist: Aurora Vale"), "metadata links hid the playback error")
+	must(t, tt.HasText(a.playErr.Peek()) && !hasLink(tt, "Go to artist: Aurora Vale"), "metadata links hid the playback error")
 }
 
 func TestNarrowPlayerBarRevealsVerticalVolumeSliderOnHover(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		w := float32(rapid.IntRange(820, 1180).Draw(t, "width"))
 		h := float32(rapid.IntRange(600, 1000).Draw(t, "height"))
 		a, _ := playbackApp(r)
@@ -1465,35 +1414,35 @@ func TestNarrowPlayerBarRevealsVerticalVolumeSliderOnHover(t *testing.T) {
 		tt.Frame()
 		mute := playbackFind(t, tt, "Mute")
 		_, shown := tt.Find("Volume")
-		playbackExpect(t, !shown, "volume slider visible before hover at %.0fx%.0f", w, h)
+		must(t, !shown, "volume slider visible before hover at %.0fx%.0f", w, h)
 		tt.MoveTo(playbackCenter(mute))
 		volume := playbackFind(t, tt, "Volume")
-		playbackExpect(t, volume.H > volume.W, "narrow volume slider is not vertical: %+v", volume)
+		must(t, volume.H > volume.W, "narrow volume slider is not vertical: %+v", volume)
 		tt.MoveTo(playbackCenter(volume))
 		_, shown = tt.Find("Volume")
-		playbackExpect(t, shown, "moving onto the slider closes its hover panel")
+		must(t, shown, "moving onto the slider closes its hover panel")
 		tt.ClickAt(ui.Point{X: volume.X + volume.W/2, Y: volume.Y + 8})
-		playbackExpect(t, a.volume >= 95, "clicking the vertical slider up left volume %v", a.volume)
+		must(t, a.volume >= 95, "clicking the vertical slider up left volume %v", a.volume)
 		tt.MoveTo(ui.Point{X: 24, Y: 24})
 		tt.Advance(200 * time.Millisecond)
 		_, shown = tt.Find("Volume")
-		playbackExpect(t, !shown, "moving away leaves the slider open")
+		must(t, !shown, "moving away leaves the slider open")
 	})
 }
 
 func TestTheWindowTitleNamesTheTrackPlaying(t *testing.T) {
 	a, _ := tonesApp(t, 3)
 	item := youtube.MusicItem{VideoID: "a", Title: "All Because of You", Artist: "Bill", Artists: "Bill Withers, Grover Washington"}
-	playbackExpect(t, a.windowTitle() == "Meiro", "before playing the title is %q", a.windowTitle())
+	must(t, a.windowTitle() == "Meiro", "before playing the title is %q", a.windowTitle())
 	a.play(item, []youtube.MusicItem{item})
 	pollUntil(t, a, "a to play", func() bool { return a.player.Playing() })
-	playbackExpect(t, a.windowTitle() == "Bill Withers, Grover Washington - All Because of You", "while playing the title is %q", a.windowTitle())
+	must(t, a.windowTitle() == "Bill Withers, Grover Washington - All Because of You", "while playing the title is %q", a.windowTitle())
 	radio := youtube.MusicItem{VideoID: "b", Title: "Kitto Coaster", Subtitle: "Ado", Kind: youtube.KindTrack}
 	a.play(radio, []youtube.MusicItem{radio})
 	pollUntil(t, a, "b to play", func() bool { return a.current.Peek().VideoID == "b" && a.player.Playing() })
-	playbackExpect(t, a.windowTitle() == "Ado - Kitto Coaster", "a row without artist leaves the title %q", a.windowTitle())
+	must(t, a.windowTitle() == "Ado - Kitto Coaster", "a row without artist leaves the title %q", a.windowTitle())
 	a.togglePlay()
-	playbackExpect(t, a.windowTitle() == "Meiro", "once paused the title is %q", a.windowTitle())
+	must(t, a.windowTitle() == "Meiro", "once paused the title is %q", a.windowTitle())
 }
 
 type recordingMedia struct {
@@ -1515,14 +1464,14 @@ func TestSystemMediaAndHistoryNameTheArtist(t *testing.T) {
 	a.media = media
 	a.router.Push("/playlist/VLPL_metadata")
 	tt := newTester(t, a.view, 1000, 700)
-	playbackClick(t, tt, "Linked Track")
+	click(t, tt, "Linked Track")
 	pollUntil(t, a, "the track to play", a.player.Playing)
-	playbackExpect(t, len(media.states) > 0, "nothing was published to the media controls")
+	must(t, len(media.states) > 0, "nothing was published to the media controls")
 	last := media.states[len(media.states)-1]
-	playbackExpect(t, last.Artist == "Aurora Vale, Guest Artist" && last.Album == "Deep Focus", "media controls name %q / %q", last.Artist, last.Album)
+	must(t, last.Artist == "Aurora Vale, Guest Artist" && last.Album == "Deep Focus", "media controls name %q / %q", last.Artist, last.Album)
 	a.historyWriter.Wait()
 	saved := history.Read(a.historyPath)
-	playbackExpect(t, len(saved) == 1 && saved[0].Artist == "Aurora Vale, Guest Artist", "saved history = %+v", saved)
+	must(t, len(saved) == 1 && saved[0].Artist == "Aurora Vale, Guest Artist", "saved history = %+v", saved)
 }
 
 func TestClickingThePlayingQueueRowTogglesPlayback(t *testing.T) {
@@ -1532,41 +1481,28 @@ func TestClickingThePlayingQueueRowTogglesPlayback(t *testing.T) {
 	pollUntil(t, a, "a to play", func() bool { return a.player.Playing() })
 	tt := newTester(t, a.view, 1180, 850)
 	tt.Frame()
-	playbackClick(t, tt, "Track a")
+	click(t, tt, "Track a")
 	tt.Frame()
 	next := playbackFind(t, tt, "Track b")
 	rowA := func() { tt.ClickAt(ui.Point{X: next.X + next.W/2, Y: next.Y + next.H/2 - rowHeight}) }
 	rowA()
-	playbackExpect(t, a.player.Paused(), "clicking the playing row did not pause")
+	must(t, a.player.Paused(), "clicking the playing row did not pause")
 	rowA()
-	playbackExpect(t, a.player.Playing() && a.current.Peek().VideoID == "a", "clicking again: playing=%v current=%q", a.player.Playing(), a.current.Peek().VideoID)
-	playbackClick(t, tt, "Track b")
+	must(t, a.player.Playing() && a.current.Peek().VideoID == "a", "clicking again: playing=%v current=%q", a.player.Playing(), a.current.Peek().VideoID)
+	click(t, tt, "Track b")
 	pollUntil(t, a, "b to play", func() bool { return a.current.Peek().VideoID == "b" && a.player.Playing() })
-}
-
-type twoCovers struct{}
-
-func (twoCovers) RoundTrip(request *http.Request) (*http.Response, error) {
-	fill := color.RGBA{R: 220, A: 255}
-	if strings.HasSuffix(request.URL.Path, "blue") {
-		fill = color.RGBA{B: 220, A: 255}
-	}
-	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
-	for i := 0; i < len(img.Pix); i += 4 {
-		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = fill.R, fill.G, fill.B, fill.A
-	}
-	var body bytes.Buffer
-	if err := png.Encode(&body, img); err != nil {
-		return nil, err
-	}
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"image/png"}}, Body: io.NopCloser(&body), Request: request}, nil
 }
 
 func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 	a := newTestApp(t)
 	a.thumbs.Close()
 	var art artFlag
-	a.thumbs = artwork.New(&http.Client{Transport: twoCovers{}}, art.loaded)
+	a.thumbs = artwork.New(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "blue") {
+			return redArt{B: 220}.RoundTrip(r)
+		}
+		return redArt{}.RoundTrip(r)
+	})}, art.loaded)
 	t.Cleanup(a.thumbs.Close)
 	red, blue := "https://img.test/red", "https://img.test/blue"
 	a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: "fade-a", Title: "Fade A", Thumbnail: red, Kind: youtube.KindTrack}, {VideoID: "fade-b", Title: "Fade B", Thumbnail: blue, Kind: youtube.KindTrack}}, Index: 0, RecStart: -1})
@@ -1574,7 +1510,7 @@ func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 	a.router.Push("/home")
 	tt := newTester(t, a.view, 1000, 700)
 	info, ok := tt.AccessNamed("Open the player")
-	playbackExpect(t, ok, "no player bar: %q", tt.Texts())
+	must(t, ok, "no player bar: %q", tt.Texts())
 	pixel := func() color.RGBA { return tt.Image().RGBAAt(int(info.Bounds.X+30), int(info.Bounds.Y+info.Bounds.H/2)) }
 	waitPixel := func(what string, ok func(color.RGBA) bool) {
 		deadline := time.Now().Add(3 * time.Second)
@@ -1598,7 +1534,7 @@ func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 		tt.Frame()
 		time.Sleep(5 * time.Millisecond)
 	}
-	playbackClick(t, tt, "Next")
+	click(t, tt, "Next")
 	faded := false
 	for range 20 {
 		tt.Advance(25 * time.Millisecond)
@@ -1607,7 +1543,7 @@ func TestThePlayerCoverCrossfadesBetweenTracks(t *testing.T) {
 			faded = true
 		}
 	}
-	playbackExpect(t, faded, "the cover cut to the next track instead of fading")
+	must(t, faded, "the cover cut to the next track instead of fading")
 	tt.Advance(time.Second)
 	waitPixel("the next cover is not blue", func(c color.RGBA) bool { return c.R <= 20 && c.B >= 200 })
 }
@@ -1627,18 +1563,18 @@ func TestRemovingAQueuedTrackGlidesTheRowsBelowIntoPlace(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	end := top()
-	playbackExpect(t, end < mid && mid < start, "Track d was at %v, %v after removal and %v settled", start, mid, end)
+	must(t, end < mid && mid < start, "Track d was at %v, %v after removal and %v settled", start, mid, end)
 }
 
 func TestNowPlayingStacksThePanelBelowInATallWindow(t *testing.T) {
-	playbackCheck(t, func(t *rapid.T, r *playbackRapidTB) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		w := rapid.IntRange(700, 1200).Draw(t, "width")
 		h := rapid.IntRange(max(900, int(float64(w)*1.2)+1), 2000).Draw(t, "height")
 		tt := playbackOpenPlayer(r, float32(w), float32(h))
 		volume, upNext, related := playbackFind(t, tt, "Volume"), playbackFind(t, tt, "Up next"), playbackFind(t, tt, "Related")
-		playbackExpect(t, upNext.Y >= volume.Y+volume.H, "%dx%d: panel tabs at %.0f not below controls ending %.0f", w, h, upNext.Y, volume.Y+volume.H)
-		playbackExpect(t, upNext.Y <= float32(h)*0.75, "%dx%d: panel starts at %.0f", w, h, upNext.Y)
-		playbackExpect(t, related.X+related.W-upNext.X >= float32(w)-220, "%dx%d: panel tabs span %.0f", w, h, related.X+related.W-upNext.X)
+		must(t, upNext.Y >= volume.Y+volume.H, "%dx%d: panel tabs at %.0f not below controls ending %.0f", w, h, upNext.Y, volume.Y+volume.H)
+		must(t, upNext.Y <= float32(h)*0.75, "%dx%d: panel starts at %.0f", w, h, upNext.Y)
+		must(t, related.X+related.W-upNext.X >= float32(w)-220, "%dx%d: panel tabs span %.0f", w, h, related.X+related.W-upNext.X)
 	})
 }
 
@@ -1651,13 +1587,13 @@ func TestNowPlayingGrowsWithALargeWindow(t *testing.T) {
 		return position.W, button.H, shuffle.H, related.X + related.W - upNext.X
 	}
 	controls, play, side, _ := measure(1000, 800)
-	playbackExpect(t, controls == 280 && play == 72 && side == 48, "medium window controls=%v play=%v side=%v", controls, play, side)
+	must(t, controls == 280 && play == 72 && side == 48, "medium window controls=%v play=%v side=%v", controls, play, side)
 	controls, play, side, panel := measure(1920, 1045)
-	playbackExpect(t, controls >= 480 && play == 72 && side == 56 && panel >= 560, "full HD controls=%v play=%v side=%v panel=%v", controls, play, side, panel)
+	must(t, controls >= 480 && play == 72 && side == 56 && panel >= 560, "full HD controls=%v play=%v side=%v panel=%v", controls, play, side, panel)
 }
 
 func TestNowPlayingArtworkStaysBesideTheNavigationRail(t *testing.T) {
 	tt := playbackOpenPlayer(t, 1200, 1040)
 	closePlayer, title := playbackFind(t, tt, "Close the player"), playbackFind(t, tt, "Track a")
-	playbackExpect(t, title.X >= closePlayer.X, "artwork title starts at %.0f, left of player edge %.0f", title.X, closePlayer.X)
+	must(t, title.X >= closePlayer.X, "artwork title starts at %.0f, left of player edge %.0f", title.X, closePlayer.X)
 }

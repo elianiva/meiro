@@ -11,7 +11,7 @@ import (
 
 func hoverRow(rt *rapid.T, tt *ui.Tester, title string) ui.Rect {
 	row, ok := tt.Find(title)
-	likeCheck(rt, ok, "no row %q: %q", title, tt.Texts())
+	must(rt, ok, "no row %q: %q", title, tt.Texts())
 	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	return row
@@ -68,10 +68,10 @@ func TestASongRowAddsItsTrackToTheQueue(t *testing.T) {
 		if swipe {
 			swipeRowGesture(tt, row, dx, 0)
 		} else {
-			likeCheck(rt, tt.Click("Add Linked Track to queue") == nil, "no add button: %q", tt.Texts())
+			must(rt, tt.Click("Add Linked Track to queue") == nil, "no add button: %q", tt.Texts())
 			tt.Frame()
 		}
-		likeCheck(rt, slices.Equal(ids(a.queue.items()), []string{"a", "linked-track"}) && a.current.Peek().VideoID == "a" && tt.HasText("Added Linked Track to the queue"),
+		must(rt, slices.Equal(ids(a.queue.items()), []string{"a", "linked-track"}) && a.current.Peek().VideoID == "a" && tt.HasText("Added Linked Track to the queue"),
 			"queue %v, current %q, texts %q", ids(a.queue.items()), a.current.Peek().VideoID, tt.Texts())
 	})
 }
@@ -90,7 +90,7 @@ func TestAFullSwipeOnAQueueRowRemovesIt(t *testing.T) {
 		tt.Advance(5 * time.Second)
 		row := hoverRow(rt, tt, "Track b")
 		if button {
-			likeCheck(rt, tt.Click("Remove Track b from queue") == nil, "no remove button: %q", tt.Texts())
+			must(rt, tt.Click("Remove Track b from queue") == nil, "no remove button: %q", tt.Texts())
 			tt.Frame()
 		} else {
 			a.swipeMods = mods
@@ -100,7 +100,7 @@ func TestAFullSwipeOnAQueueRowRemovesIt(t *testing.T) {
 			swipeRowGesture(tt, row, dx, mods)
 			tt.HoldModifiers(0)
 		}
-		likeCheck(rt, slices.Equal(ids(a.queue.items()), []string{"a", "c"}) && tt.HasText("Removed Track b from the queue"), "queue %v, texts %q", ids(a.queue.items()), tt.Texts())
+		must(rt, slices.Equal(ids(a.queue.items()), []string{"a", "c"}) && tt.HasText("Removed Track b from the queue"), "queue %v, texts %q", ids(a.queue.items()), tt.Texts())
 	})
 }
 
@@ -117,7 +117,7 @@ func TestAShortSwipeLeavesTheQueueAlone(t *testing.T) {
 		tt.Advance(5 * time.Second)
 		row := hoverRow(rt, tt, "Linked Track")
 		swipeRowGesture(tt, row, dx, 0)
-		likeCheck(rt, slices.Equal(ids(a.queue.items()), []string{"a"}), "a short swipe of %v left the queue holding %v", dx, ids(a.queue.items()))
+		must(rt, slices.Equal(ids(a.queue.items()), []string{"a"}), "a short swipe of %v left the queue holding %v", dx, ids(a.queue.items()))
 	})
 }
 
@@ -144,7 +144,7 @@ func TestADragWithoutTheModifierLeavesTheQueueAlone(t *testing.T) {
 		tt.Release(ui.Point{X: x + dx, Y: y})
 		tt.Frame()
 		tt.HoldModifiers(0)
-		likeCheck(rt, slices.Equal(ids(a.queue.items()), []string{"a", "b", "c"}), "a plain drag of %v left the queue holding %v", dx, ids(a.queue.items()))
+		must(rt, slices.Equal(ids(a.queue.items()), []string{"a", "b", "c"}), "a plain drag of %v left the queue holding %v", dx, ids(a.queue.items()))
 	})
 }
 
@@ -156,10 +156,10 @@ func TestARowStaysHoveredWhileItsMenuIsOpen(t *testing.T) {
 		a.menu.close()
 		tt.Advance(5 * time.Second)
 		hoverRow(rt, tt, title)
-		likeCheck(rt, tt.Click("More options for "+title) == nil, "no menu button: %q", tt.Texts())
+		must(rt, tt.Click("More options for "+title) == nil, "no menu button: %q", tt.Texts())
 		tt.Frame()
 		_, button := tt.Find("Add " + title + " to queue")
-		likeCheck(rt, tt.HasText("Play next") && button, "the row lost its buttons while its menu is open: %q", tt.Texts())
+		must(rt, tt.HasText("Play next") && button, "the row lost its buttons while its menu is open: %q", tt.Texts())
 	})
 }
 
@@ -174,13 +174,13 @@ func TestAMenuNearTheEdgeEndsInsideTheWindow(t *testing.T) {
 		tt.Resize(float32(width), 700)
 		hoverRow(rt, tt, title)
 		button, ok := tt.Find("More options for " + title)
-		likeCheck(rt, ok, "no menu button: %q", tt.Texts())
-		likeCheck(rt, tt.Click("More options for "+title) == nil, "the menu did not open: %q", tt.Texts())
+		must(rt, ok, "no menu button: %q", tt.Texts())
+		must(rt, tt.Click("More options for "+title) == nil, "the menu did not open: %q", tt.Texts())
 		tt.Frame()
 		item, ok := tt.Find("Play next")
-		likeCheck(rt, ok, "the menu is not open: %q", tt.Texts())
+		must(rt, ok, "the menu is not open: %q", tt.Texts())
 		got := item.X + item.W + 8
-		likeCheck(rt, got == button.X+button.W && item.X >= 0 && got <= float32(width), "the menu ends at %v, its button at %v in a %d wide window", got, button.X+button.W, width)
+		must(rt, got == button.X+button.W && item.X >= 0 && got <= float32(width), "the menu ends at %v, its button at %v in a %d wide window", got, button.X+button.W, width)
 	})
 }
 
@@ -214,8 +214,8 @@ func TestALetGoSwipeCarriesThePointersSpeedIntoTheSpringBack(t *testing.T) {
 			furthest = max(furthest, sw.x.Peek())
 		}
 		tt.Advance(2 * time.Second)
-		likeCheck(rt, released == dx, "the row had slid %v at release, want %v", released, dx)
-		likeCheck(rt, fast == (furthest > released+1), "fast=%v went back from %v to %v", fast, released, furthest)
-		likeCheck(rt, sw.x.Peek() == 0, "the row rests %v from its place", sw.x.Peek())
+		must(rt, released == dx, "the row had slid %v at release, want %v", released, dx)
+		must(rt, fast == (furthest > released+1), "fast=%v went back from %v to %v", fast, released, furthest)
+		must(rt, sw.x.Peek() == 0, "the row rests %v from its place", sw.x.Peek())
 	})
 }

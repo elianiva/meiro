@@ -19,10 +19,6 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-type streamRoundTrip func(*http.Request) (*http.Response, error)
-
-func (f streamRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 // addStandInNode puts a fake Node.js on PATH whose rewrite of the player
 // reverses the n challenge.
 func addStandInNode(t *testing.T) {
@@ -42,11 +38,9 @@ printf '%s\n' '{"type":"result","preprocessed_player":"_result.n = n => n.split(
 	t.Setenv("PATH", dir)
 }
 
-// signedInCookie is a signed-in session's cookie header; SAPISID signs its requests.
-const signedInCookie = "SID=s; SAPISID=abc/def"
-
-func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
-	addStandInNode(t)
+// standInSite serves the player page that addStandInNode's runtime solves.
+func standInSite(t *testing.T) *playerjs.Solver {
+	t.Helper()
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/iframe_api" {
 			_, _ = w.Write([]byte(`'\/s\/player\/1a2b3c4d\/www-widgetapi.vflset'`))
@@ -55,13 +49,21 @@ func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 		_, _ = w.Write([]byte(`var c={signatureTimestamp:20795};`))
 	}))
 	t.Cleanup(site.Close)
-	js := playerjs.New(site.URL)
+	return playerjs.New(site.URL)
+}
+
+// signedInCookie is a signed-in session's cookie header; SAPISID signs its requests.
+const signedInCookie = "SID=s; SAPISID=abc/def"
+
+func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
+	addStandInNode(t)
+	js := standInSite(t)
 	rapid.Check(t, func(t *rapid.T) {
 		visionOK, banned, signedIn := rapid.Bool().Draw(t, "visionOK"), rapid.Bool().Draw(t, "banned"), rapid.Bool().Draw(t, "signedIn")
 		n := rapid.StringMatching(`[A-Za-z0-9_-]{1,16}`).Draw(t, "n")
 		var asked, visitorIDs []string
 		accountHeaders := false
-		httpClient := &http.Client{Transport: streamRoundTrip(func(r *http.Request) (*http.Response, error) {
+		httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			body, status := `{"responseContext":{"visitorData":"V"}}`, http.StatusOK
 			switch r.URL.Path {
 			case "/youtubei/v1/visitor_id":
@@ -117,12 +119,14 @@ func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 		slices.Reverse(reversed)
 		wantURL, wantSource, wantAsked := "https://media.test/tv?n="+url.QueryEscape(string(reversed)), solvedSource, []string{"TVHTML5"}
 		switch {
-		case signedIn:
-			wantAsked = []string{"TVHTML5 as account"}
 		case visionOK && !banned:
 			wantURL, wantSource, wantAsked = "https://media.test/direct", directSource, []string{"VISIONOS"}
 		case !banned:
 			wantAsked = []string{"VISIONOS", "TVHTML5"}
+		}
+		anonURL, anonSource, anonAsked := wantURL, wantSource, wantAsked
+		if signedIn {
+			wantURL, wantSource, wantAsked = "https://media.test/tv?n="+url.QueryEscape(string(reversed)), solvedSource, []string{"TVHTML5 as account"}
 		}
 		if err != nil || got != wantURL || trace.Source != wantSource || trace.Signed != signedIn || !slices.Equal(asked, wantAsked) {
 			t.Fatalf("visionOK=%t banned=%t signedIn=%t: got %q (%s) %v after asking %v; want %q (%s) after %v", visionOK, banned, signedIn, got, trace.Source, err, asked, wantURL, wantSource, wantAsked)
@@ -138,35 +142,20 @@ func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 		auth.set("", nil)
 		got, _, err = resolve(context.Background(), "vid")
 		trace, _ = traces.get("vid")
-		wantURL, wantSource, wantAsked = "https://media.test/tv?n="+url.QueryEscape(string(reversed)), solvedSource, []string{"TVHTML5"}
-		switch {
-		case visionOK && !banned:
-			wantURL, wantSource, wantAsked = "https://media.test/direct", directSource, []string{"VISIONOS"}
-		case !banned:
-			wantAsked = []string{"VISIONOS", "TVHTML5"}
-		}
-		if err != nil || got != wantURL || trace.Source != wantSource || trace.Signed || accountHeaders || !slices.Equal(asked, wantAsked) || len(visitorIDs) == 0 {
-			t.Fatalf("after sign-out: got %q (%s signed=%t) %v after asking %v accountHeaders=%t visitorIDs=%d; want %q (%s) after %v", got, trace.Source, trace.Signed, err, asked, accountHeaders, len(visitorIDs), wantURL, wantSource, wantAsked)
+		if err != nil || got != anonURL || trace.Source != anonSource || trace.Signed || accountHeaders || !slices.Equal(asked, anonAsked) || len(visitorIDs) == 0 {
+			t.Fatalf("after sign-out: got %q (%s signed=%t) %v after asking %v accountHeaders=%t visitorIDs=%d; want %q (%s) after %v", got, trace.Source, trace.Signed, err, asked, accountHeaders, len(visitorIDs), anonURL, anonSource, anonAsked)
 		}
 	})
 }
 
 func TestAnonymousTracksYouTubeGatesAreRetriedAsTheAccount(t *testing.T) {
 	addStandInNode(t)
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/iframe_api" {
-			_, _ = w.Write([]byte(`'\/s\/player\/1a2b3c4d\/www-widgetapi.vflset'`))
-			return
-		}
-		_, _ = w.Write([]byte(`var c={signatureTimestamp:20795};`))
-	}))
-	t.Cleanup(site.Close)
-	js := playerjs.New(site.URL)
+	js := standInSite(t)
 	rapid.Check(t, func(t *rapid.T) {
 		hasAccount := rapid.Bool().Draw(t, "hasAccount")
 		reason := rapid.SampledFrom([]string{"Sign in to confirm you're not a bot", "Sign in to confirm your age"}).Draw(t, "reason")
 		var asAccountAsked bool
-		httpClient := &http.Client{Transport: streamRoundTrip(func(r *http.Request) (*http.Response, error) {
+		httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			body := `{"responseContext":{"visitorData":"V"}}`
 			if r.URL.Path == "/youtubei/v1/player" {
 				if r.Header.Get("Cookie") == signedInCookie {

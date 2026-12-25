@@ -33,37 +33,42 @@ var testM3Springs struct {
 	m map[any]any
 }
 
+// rootUIRapidTB is a testing.TB for one check of a property: it runs its
+// cleanups as the check ends, and hands a failure to rapid, which then shrinks
+// the input. testing.T's own Fatalf would end the test before that.
 type rootUIRapidTB struct {
 	*testing.T
+	rt       *rapid.T
 	cleanups []func()
 }
 
-func (r *rootUIRapidTB) Cleanup(f func()) { r.cleanups = append(r.cleanups, f) }
+func (r *rootUIRapidTB) Cleanup(f func())                  { r.cleanups = append(r.cleanups, f) }
+func (r *rootUIRapidTB) Fatalf(format string, args ...any) { r.rt.Fatalf(format, args...) }
+func (r *rootUIRapidTB) Fatal(args ...any)                 { r.rt.Fatal(args...) }
+func (r *rootUIRapidTB) Errorf(format string, args ...any) { r.rt.Errorf(format, args...) }
+func (r *rootUIRapidTB) Error(args ...any)                 { r.rt.Error(args...) }
+
 func (r *rootUIRapidTB) done() {
 	for i := len(r.cleanups) - 1; i >= 0; i-- {
 		r.cleanups[i]()
 	}
 	r.cleanups = nil
+	clearM3()
+}
+
+func clearM3() {
 	clear(testM3Active)
 	testM3Springs.m = nil
 }
 
-func (r *rootUIRapidTB) signedIn() *app {
-	a := newTestApp(r)
-	auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
-	a.account.session.Set(&session{client: a.account.newClient(auth)})
-	return a
-}
-
 func (r *rootUIRapidTB) must(ok bool, format string, args ...any) {
-	if !ok {
-		r.Fatalf(format, args...)
-	}
+	r.Helper()
+	must(r, ok, format, args...)
 }
 
 func rootUICheck(tb *testing.T, prop func(*rapid.T, *rootUIRapidTB)) {
 	rapid.Check(tb, func(t *rapid.T) {
-		r := &rootUIRapidTB{T: tb}
+		r := &rootUIRapidTB{T: tb, rt: t}
 		defer r.done()
 		prop(t, r)
 	})
@@ -89,7 +94,7 @@ func TestSelectingAChannelSwitchesToIt(tb *testing.T) {
 			channels[i] = youtube.AccountChannel{Name: names[i], ChannelID: fmt.Sprintf("UC-brand-%d-%d", i, rapid.IntRange(1, 99).Draw(t, "brand")), Selected: i == 0, AccountIndex: rapid.IntRange(0, 1).Draw(t, "index")}
 		}
 		target := channels[rapid.IntRange(1, n-1).Draw(t, "target")]
-		a := r.signedIn()
+		a := signedInApp(r)
 		a.account.session.Peek().channels = channels
 		tt := newTester(r, a.view, 1000, 700)
 		r.must(tt.Click("Account") == nil, "no Account button: %q", tt.Texts())
@@ -155,7 +160,7 @@ func TestUnnamedChannelSaysWhyItCannotSwitch(tb *testing.T) {
 	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		resetFakes()
 		name := rapid.SampledFrom([]string{"Brand channel", "Music channel", "Studio channel"}).Draw(t, "name")
-		a := r.signedIn()
+		a := signedInApp(r)
 		a.account.session.Peek().channels = []youtube.AccountChannel{{Name: "Main channel", Selected: true}, {Name: name}}
 		tt := newTester(r, a.view, 1000, 700)
 		r.must(tt.Click("Account") == nil && tt.Click(name) == nil, "no Account or %q: %q", name, tt.Texts())
@@ -171,7 +176,7 @@ func TestRotatedCookiesPersistAndPeriodicCheckConfirmsExpiry(tb *testing.T) {
 		menuStatus := http.StatusOK
 		menuBody := `{"activeAccountHeaderRenderer":{"accountName":{"simpleText":"Me"},"email":{"simpleText":"me@example.test"}}}`
 		sendRotation := true
-		transport := artworkTransport(func(req *http.Request) (*http.Response, error) {
+		transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			h := make(http.Header)
 			switch {
 			case strings.HasSuffix(req.URL.Path, "/account/account_menu"):
