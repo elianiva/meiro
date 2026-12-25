@@ -84,20 +84,13 @@ func MkdirTemp(pattern string) (string, error) {
 	return os.MkdirTemp(root, pattern)
 }
 
-func SweepStale(dir string, keep func(path string) bool, prefixes ...string) {
+func SweepStale(dir string, keep func(path string) bool, prefix string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	for _, entry := range entries {
-		matched := false
-		for _, prefix := range prefixes {
-			if strings.HasPrefix(entry.Name(), prefix) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
+		if !strings.HasPrefix(entry.Name(), prefix) {
 			continue
 		}
 		info, err := entry.Info()
