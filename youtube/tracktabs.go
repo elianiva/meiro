@@ -12,14 +12,14 @@ import (
 )
 
 type Lyrics struct {
-	Description string      `json:"description,omitempty"`
-	Footer      string      `json:"footer,omitempty"`
-	Timed       []TimedLine `json:"timed,omitempty"`
+	Description string
+	Footer      string
+	Timed       []TimedLine
 }
 
 type TimedLine struct {
-	Start time.Duration `json:"start"`
-	Text  string        `json:"text"`
+	Start time.Duration
+	Text  string
 }
 
 func (c *Client) GetLyrics(ctx context.Context, videoID string) (*Lyrics, error) {
@@ -78,19 +78,19 @@ func milliseconds(value any) (time.Duration, bool) {
 }
 
 type EpisodeDetails struct {
-	Strapline     string           `json:"strapline,omitempty"`
-	Title         string           `json:"title,omitempty"`
-	Show          string           `json:"show,omitempty"`
-	ShowID        string           `json:"showId,omitempty"`
-	ShowThumbnail string           `json:"showThumbnail,omitempty"`
-	Description   []DescriptionRun `json:"description,omitempty"`
+	Strapline     string
+	Title         string
+	Show          string
+	ShowID        string
+	ShowThumbnail string
+	Description   []DescriptionRun
 }
 
 type DescriptionRun struct {
-	Text      string        `json:"text"`
-	URL       string        `json:"url,omitempty"`
-	At        time.Duration `json:"at,omitempty"`
-	Timestamp bool          `json:"timestamp,omitempty"`
+	Text      string
+	URL       string
+	At        time.Duration
+	Timestamp bool
 }
 
 func (c *Client) GetEpisodeDetails(ctx context.Context, videoID string) (*EpisodeDetails, error) {

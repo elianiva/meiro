@@ -11,15 +11,15 @@ import (
 )
 
 type BrowseResult struct {
-	Title             string         `json:"title,omitempty"`
-	Thumbnail         string         `json:"thumbnail,omitempty"`
-	Description       string         `json:"description,omitempty"`
-	Items             []MusicItem    `json:"items"`
-	Sections          []MusicSection `json:"sections,omitempty"`
-	ContinuationToken string         `json:"continuationToken,omitempty"`
-	Library           LibraryState   `json:"-"`
-	Subscription      Subscription   `json:"-"`
-	QueuePlaylistID   string         `json:"queuePlaylistId,omitempty"`
+	Title             string
+	Thumbnail         string
+	Description       string
+	Items             []MusicItem
+	Sections          []MusicSection
+	ContinuationToken string
+	Library           LibraryState
+	Subscription      Subscription
+	QueuePlaylistID   string
 }
 
 func pageHeading(root any) (title, thumbnail string) {
@@ -62,11 +62,11 @@ func responsiveBrowseHeader(root any) *jsonObject {
 }
 
 type MusicSection struct {
-	Title             string      `json:"title,omitempty"`
-	Kind              string      `json:"kind"`
-	Items             []MusicItem `json:"items"`
-	ContinuationToken string      `json:"continuationToken,omitempty"`
-	MoreID            string      `json:"moreId,omitempty"`
+	Title             string
+	Kind              string
+	Items             []MusicItem
+	ContinuationToken string
+	MoreID            string
 }
 
 // quickPicksPages is how many more pages of the home feed to read for its
@@ -141,7 +141,7 @@ func (c *Client) StreamLibrary(ctx context.Context, progress func(*BrowseResult)
 	if progress != nil && (result.ContinuationToken != "" || slices.ContainsFunc(result.Sections, func(s MusicSection) bool { return s.ContinuationToken != "" })) {
 		progress(result.snapshot())
 	}
-	if err := c.drainBrowse(ctx, result, "library", progress); err != nil {
+	if err := c.drainBrowse(ctx, result, progress); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -159,7 +159,7 @@ func (r *BrowseResult) snapshot() *BrowseResult {
 
 const drainConcurrency = 4
 
-func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult, label string, progress func(*BrowseResult)) error {
+func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult, progress func(*BrowseResult)) error {
 	queue := browseContinuationQueue(result)
 	seen := make(map[string]struct{})
 	for len(queue) > 0 {
@@ -204,7 +204,7 @@ func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult, label st
 			}
 		}
 		if exceeded {
-			return fmt.Errorf("youtube: %s exceeded 1000 continuation pages", label)
+			return errors.New("youtube: library exceeded 1000 continuation pages")
 		}
 		if progress != nil && len(queue) > 0 {
 			progress(result.snapshot())
@@ -354,10 +354,6 @@ func (c *Client) GetPodcast(ctx context.Context, showID string) (*BrowseResult, 
 	root := decodeResponse(raw)
 	result := episodePage(browseResult(root))
 	if header := findRenderer(root, "musicResponsiveHeaderRenderer"); header != nil {
-		if result.Title == "" {
-			result.Title = rendererText(header.get("title"))
-			result.Thumbnail = rendererThumbnail(header.get("thumbnail"))
-		}
 		if shelf, ok := nestedObject(header.get("description"), "musicDescriptionShelfRenderer"); ok {
 			result.Description = strings.Join(strings.Fields(rendererText(shelf.get("description"))), " ")
 		}

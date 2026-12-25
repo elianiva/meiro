@@ -301,9 +301,7 @@ func parseMusicItem(kind ItemKind, renderer *jsonObject) MusicItem {
 	default:
 		item.ID = item.PlaylistID
 	}
-	if item.Thumbnail == "" {
-		item.Thumbnail = rendererThumbnail(renderer.get("thumbnail"))
-	}
+	item.Thumbnail = rendererThumbnail(renderer.get("thumbnail"))
 	if item.Thumbnail == "" {
 		item.Thumbnail = rendererThumbnail(renderer)
 	}
