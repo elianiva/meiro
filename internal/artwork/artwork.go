@@ -89,7 +89,6 @@ type thumbRequest struct {
 type thumbKeys struct {
 	sized string
 	base  string
-	fetch string
 	size  int
 }
 
@@ -146,7 +145,6 @@ type thumb struct {
 type thumbColour struct {
 	colour s.Color
 	has    bool
-	ready  bool
 }
 
 const thumbColours = 256
@@ -208,11 +206,9 @@ func (t *Cache) Bitmap(url string, size int) *ui.Bitmap {
 			job.tick = t.seq
 			t.queue[key.sized] = job
 		}
-	} else if source, ok := t.source(key.fetch); ok {
-		t.pending[key.sized] = true
+	} else if source, ok := t.source(key.sized); ok {
 		t.enqueueLocked(key, source)
 	} else if t.retryDue(key.sized) {
-		t.pending[key.sized] = true
 		t.enqueueLocked(key, nil)
 	}
 	for _, other := range t.sizes[key.base] {
@@ -228,8 +224,8 @@ func (t *Cache) keyLocked(url string, size int) thumbKeys {
 	if key, ok := t.keys[request]; ok {
 		return key
 	}
-	fetch := thumbnailURL(url, size)
-	key := thumbKeys{sized: fetch, base: sizeless(fetch), fetch: fetch, size: size}
+	sized := thumbnailURL(url, size)
+	key := thumbKeys{sized: sized, base: sizeless(sized), size: size}
 	if len(t.keys) >= thumbKeyMemo {
 		t.keys = make(map[thumbRequest]thumbKeys)
 	}
@@ -251,9 +247,7 @@ func (t *Cache) retryDue(url string) bool {
 func (t *Cache) touch(entry *thumb) *ui.Bitmap {
 	t.tick++
 	entry.used = t.tick
-	if entry.element != nil {
-		t.recent.MoveToFront(entry.element)
-	}
+	t.recent.MoveToFront(entry.element)
 	return entry.bitmap
 }
 
@@ -289,18 +283,18 @@ func (t *Cache) worker() {
 			continue
 		}
 		if store != nil {
-			if data, ok := store.Get(job.keys.fetch); ok {
+			if data, ok := store.Get(job.keys.sized); ok {
 				t.decode(job.keys, data, true)
 				continue
 			}
 		}
-		data, err := t.download(job.keys.fetch)
+		data, err := t.download(context.Background(), job.keys.sized)
 		if err != nil {
 			t.failedFetch(job.keys.sized, err)
 			continue
 		}
 		if t.decode(job.keys, data, true) && store != nil {
-			store.Put(job.keys.fetch, data)
+			store.Put(job.keys.sized, data)
 		}
 	}
 }
@@ -334,18 +328,11 @@ func (t *Cache) dropStaleLocked() {
 			stale, found = url, true
 		}
 	}
-	if !found {
-		return
-	}
 	delete(t.queue, stale)
 	delete(t.pending, stale)
 }
 
-func (t *Cache) download(url string) ([]byte, error) {
-	return t.downloadContext(context.Background(), url)
-}
-
-func (t *Cache) downloadContext(ctx context.Context, url string) ([]byte, error) {
+func (t *Cache) download(ctx context.Context, url string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -381,7 +368,7 @@ func (t *Cache) NotificationIcon(ctx context.Context, url string) ([]byte, error
 	if url == "" {
 		return nil, errors.New("track has no artwork URL")
 	}
-	data, err := t.downloadContext(ctx, thumbnailURL(url, notificationIconSize))
+	data, err := t.download(ctx, thumbnailURL(url, notificationIconSize))
 	if err != nil {
 		return nil, err
 	}
@@ -425,7 +412,7 @@ func (t *Cache) decode(keys thumbKeys, data []byte, keepSource bool) bool {
 	delete(t.pending, url)
 	delete(t.failed, url)
 	if keepSource {
-		t.storeSource(keys.fetch, data)
+		t.storeSource(keys.sized, data)
 	}
 	t.store(url, &thumb{bitmap: bitmap, base: keys.base, bytes: thumbBytes(bitmap)})
 	t.mu.Unlock()
@@ -487,9 +474,6 @@ func (t *Cache) pruneFailedLocked() {
 				oldest, found = url, true
 			}
 		}
-		if !found {
-			break
-		}
 		delete(t.failed, oldest)
 	}
 }
@@ -510,9 +494,6 @@ func (t *Cache) storeSource(url string, data []byte) {
 			if key != url && (!found || entry.used < t.sources[oldest].used) {
 				oldest, found = key, true
 			}
-		}
-		if !found {
-			break
 		}
 		t.sourceHeld -= len(t.sources[oldest].data)
 		delete(t.sources, oldest)
@@ -546,10 +527,7 @@ func (t *Cache) evictLeastRecent(keep string) {
 func (t *Cache) forgetLocked(url string, entry *thumb) {
 	t.held -= entry.bytes
 	delete(t.bitmaps, url)
-	if entry.element != nil {
-		t.recent.Remove(entry.element)
-		entry.element = nil
-	}
+	t.recent.Remove(entry.element)
 	kept := t.sizes[entry.base][:0]
 	for _, other := range t.sizes[entry.base] {
 		if other != url {
@@ -653,7 +631,7 @@ func (t *Cache) Colour(url string) (colour s.Color, has, ready bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	base := sizeless(url)
-	if taken, ok := t.colours[base]; ok && taken.ready {
+	if taken, ok := t.colours[base]; ok {
 		return taken.colour, taken.has, true
 	}
 	fetch, ok := t.colourSourceLocked(base)
@@ -698,7 +676,7 @@ func (t *Cache) takeColour(base, fetch string, data []byte, store Store) {
 	if len(t.colours) >= thumbColours {
 		t.colours = make(map[string]thumbColour)
 	}
-	t.colours[base] = thumbColour{colour: colour, has: has, ready: true}
+	t.colours[base] = thumbColour{colour: colour, has: has}
 	t.mu.Unlock()
 	t.notify()
 }
@@ -742,12 +720,6 @@ func dominantColour(img image.Image) (s.Color, bool) {
 	return s.RGB(uint8(sumR[best]/weight[best]), uint8(sumG[best]/weight[best]), uint8(sumB[best]/weight[best])), true
 }
 
-type Stats struct {
-	Bitmaps, Bytes                int
-	Sources, SourceBytes          int
-	Queued, Failed, Keys, Colours int
-}
-
 func (t *Cache) Purge() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -758,14 +730,4 @@ func (t *Cache) Purge() {
 	t.sourceHeld = 0
 	t.sizes = make(map[string][]string)
 	t.keys = make(map[thumbRequest]thumbKeys)
-}
-
-func (t *Cache) Stats() Stats {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return Stats{
-		Bitmaps: len(t.bitmaps), Bytes: t.held,
-		Sources: len(t.sources), SourceBytes: t.sourceHeld,
-		Queued: len(t.queue), Failed: len(t.failed), Keys: len(t.keys), Colours: len(t.colours),
-	}
 }
