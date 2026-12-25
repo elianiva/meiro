@@ -45,7 +45,6 @@ const (
 
 type WindowOptions struct {
 	Executable string
-	URL        string
 	Poll       time.Duration
 	Settle     time.Duration
 
@@ -56,9 +55,6 @@ type WindowOptions struct {
 }
 
 func SignInWindow(ctx context.Context, options WindowOptions) (string, error) {
-	if options.URL == "" {
-		options.URL = signInURL
-	}
 	if options.Poll == 0 {
 		options.Poll = time.Second
 	}
@@ -84,9 +80,6 @@ func SignInWindow(ctx context.Context, options WindowOptions) (string, error) {
 		return "", ErrNoBrowser
 	}
 	if b.family == firefoxFamily && read == nil {
-		if _, err := proc.Tool("yt-dlp"); err != nil {
-			return "", errFirefoxNeedsYtDlp
-		}
 		read = firefoxProfileCookie
 	}
 	profile, err := b.privateProfile()
@@ -103,7 +96,7 @@ func SignInWindow(ctx context.Context, options WindowOptions) (string, error) {
 
 	ctx, cancel := context.WithTimeout(ctx, SignInTimeout)
 	defer cancel()
-	cmd := hostCommand(ctx, b.path, b.windowArgs(profile, options.URL)...)
+	cmd := hostCommand(ctx, b.path, b.windowArgs(profile, signInURL)...)
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("start the browser: %w", err)
 	}
