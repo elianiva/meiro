@@ -38,12 +38,12 @@ func TestRetryAfterIsNeverNegative(t *testing.T) {
 func TestPrivateReadsAreNotRefusedWrites(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
-		endpoint, body := rapid.SampledFrom([]string{"browse", "continuation", "next", "playlist/create", "like/like", "subscription/subscribe"}).Draw(t, "endpoint"), rapid.SampledFrom([]string{`{"error":{"code":400}}`, `{"actions":[{"showEngagementPanelEndpoint":{}}]}`, `{}`}).Draw(t, "body")
+		endpoint, body := rapid.SampledFrom([]string{"browse", "next", "playlist/create", "like/like", "subscription/subscribe"}).Draw(t, "endpoint"), rapid.SampledFrom([]string{`{"error":{"code":400}}`, `{"actions":[{"showEngagementPanelEndpoint":{}}]}`, `{}`}).Draw(t, "body")
 		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		})}})
 		_, err := client.execute(PrivateRequest(context.Background()), endpoint, map[string]any{})
-		read := endpoint == "browse" || endpoint == "continuation" || endpoint == "next"
+		read := endpoint == "browse" || endpoint == "next"
 		if want := !read && body != `{}`; errors.Is(err, ErrCollectionWriteRefused) != want {
 			t.Fatalf("%s with %s: err %v, want refused=%t", endpoint, body, err, want)
 		}

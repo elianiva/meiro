@@ -117,7 +117,7 @@ func TestImportedAccountChoiceSurvivesRestartAndRefresh(tb *testing.T) {
 			r.Cleanup(a.saver.Wait)
 			a.saver.Path, a.account.creds.store = path, store
 			a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-				return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})
+				return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})
 			}
 			a.account.sources = func() []cookies.Source {
 				return []cookies.Source{{Label: "Helium", Read: func(context.Context) (string, error) { return transport.fresh, nil }}}
@@ -192,7 +192,7 @@ func TestRotatedCookiesPersistAndPeriodicCheckConfirmsExpiry(tb *testing.T) {
 		a.account.creds.store = store
 		a.account.sources = func() []cookies.Source { return nil }
 		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-			return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})
+			return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})
 		}
 		a.restoreAccount()
 		r.must(a.signedIn(), "restoreAccount failed")

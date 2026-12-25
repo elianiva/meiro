@@ -28,7 +28,7 @@ func mcpLibraryResponse(body string) *http.Response {
 func setMCPLibraryTransport(t rapid.TB, a *app, route func(*http.Request, map[string]any) *http.Response) {
 	auth, err := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
 	mcpRequire(t, err == nil, "%v", err)
-	a.account.session.Peek().client = youtube.NewClient(youtube.Options{CookieAuth: auth, APIKey: "test", HTTPClient: &http.Client{Transport: artworkTransport(func(r *http.Request) (*http.Response, error) {
+	a.account.session.Peek().client = youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: artworkTransport(func(r *http.Request) (*http.Response, error) {
 		var body map[string]any
 		if r.Body != nil {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -523,7 +523,7 @@ func TestMCPLibraryAccessChangesAndSessionRecheck(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader("private-diagnostic")), Header: make(http.Header)}
 		})
 		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-			return youtube.NewClient(youtube.Options{CookieAuth: auth, APIKey: "test", HTTPClient: &http.Client{Transport: artworkTransport(func(r *http.Request) (*http.Response, error) {
+			return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: artworkTransport(func(r *http.Request) (*http.Response, error) {
 				if strings.HasSuffix(r.URL.Path, "/account/account_menu") {
 					checks++
 					if renew && r.Header.Get("Cookie") == "SAPISID=fresh" {

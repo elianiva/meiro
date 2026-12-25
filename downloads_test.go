@@ -100,7 +100,7 @@ func TestADownloadedAlbumPlaysOffline(t *testing.T) {
 	b.openDownloads(dir)
 	offline := &resolved{err: map[string]error{}, url: func(string, int) (string, error) { return "", errors.New("offline") }}
 	b.streams = audio.NewURLs(offline.resolve)
-	b.account.public = youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: downloadUnreachable{}}})
+	b.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: downloadUnreachable{}}})
 	tb := newTester(t, b.view, 1000, 700)
 	rapid.Check(t, func(rt *rapid.T) {
 		width := rapid.IntRange(900, 1200).Draw(rt, "width")

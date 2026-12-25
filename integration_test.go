@@ -410,7 +410,7 @@ func TestSettingsSearch(tb *testing.T) {
 
 func (r *integrationsRapidTB) openPlaylist(m integrationsPlaylistMusic) (*app, *ui.Tester) {
 	a := r.playback()
-	a.account.public = youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: m}})
+	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: m}})
 	a.router.Push("/playlist/VLPL_rapid")
 	tt := newTester(r, a.view, 1000, 800)
 	tt.Frame()
@@ -656,7 +656,7 @@ func TestPlaylistSuggestions(tb *testing.T) {
 		r := &integrationsRapidTB{T: tb, rt: t}
 		defer r.done()
 		a := r.playback()
-		a.account.public = youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: integrationsPlaylistMusic{
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: integrationsPlaylistMusic{
 			tracks: tracks, suggestions: suggestions, pageSize: total,
 		}}})
 		a.router.Push("/playlist/VLPL_rapid")
@@ -718,7 +718,7 @@ func TestPlaylistDownloads(tb *testing.T) {
 		r := &integrationsRapidTB{T: tb, rt: t}
 		defer r.done()
 		a := newTestApp(r)
-		a.account.public = youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: integrationsPlaylistMusic{
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: integrationsPlaylistMusic{
 			tracks: tracks, pageSize: rapid.IntRange(1, 20).Draw(t, "page size"),
 		}}})
 		got, token := []youtube.MusicItem(nil), ""
@@ -1336,7 +1336,7 @@ func TestSessionRestoreAndSignOut(t *testing.T) {
 	store := &memoryStore{cookie: "SAPISID=fresh"}
 	a.account.creds.store = store
 	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=fresh"}}})
+		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=fresh"}}})
 	}
 	a.restoreAccount()
 	if !a.signedIn() {
@@ -1356,7 +1356,7 @@ func TestRefusedSessionStaysSignedOut(t *testing.T) {
 		return []cookies.Source{{Label: "Browser", Read: func(context.Context) (string, error) { return "SAPISID=stale", nil }}}
 	}
 	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=fresh"}}})
+		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=fresh"}}})
 	}
 	a.restoreAccount()
 	if a.signedIn() || !strings.Contains(a.notice, "session expired") {
@@ -1560,7 +1560,7 @@ func (rejectingMusic) RoundTrip(request *http.Request) (*http.Response, error) {
 func TestRejectedSessionAsksToSignInAgain(t *testing.T) {
 	a := newTestApp(t)
 	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: rejectingMusic{}}})
+		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: rejectingMusic{}}})
 	}
 	auth, err := youtube.NewCookieAuth("SAPISID=stale", youtube.CookieOptions{})
 	if err != nil {
@@ -1585,7 +1585,7 @@ func TestFailedBrowserImportOffersPastingTheCookieHeader(t *testing.T) {
 		return []cookies.Source{{Label: "Fakefox", Read: func(context.Context) (string, error) { return "", errors.New("no profile found") }}}
 	}
 	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=pasted"}}})
+		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=pasted"}}})
 	}
 	a.openSignIn()
 	tt := newTester(t, a.view, 1000, 900)
@@ -1665,7 +1665,7 @@ func TestEscapeClosesTheBrowserMenuBeforeTheDialog(t *testing.T) {
 func TestSignInWithABrowserWindow(t *testing.T) {
 	a := newTestApp(t)
 	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{APIKey: "test", CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=window"}}})
+		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=window"}}})
 	}
 	a.account.window = func(context.Context) (string, error) { return "", cookies.ErrWindowClosed }
 	a.settings.SignInSource = "Fakefox"

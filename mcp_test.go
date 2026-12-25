@@ -400,7 +400,7 @@ func TestMCPSearchKindsAndAccess(t *testing.T) {
 		a := r.newApp()
 		a.settings.MCPControl = true
 		k := rapid.SampledFrom(kinds).Draw(rt, "kind")
-		a.account.public = youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: artworkTransport(func(req *http.Request) (*http.Response, error) {
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: artworkTransport(func(req *http.Request) (*http.Response, error) {
 			var payload struct{ Params string }
 			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
 				return nil, fmt.Errorf("search params %+v: %w", payload, err)

@@ -223,13 +223,13 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 func TestUnreachableIsToldFromABadAnswer(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		status, body := rapid.IntRange(400, 599).Draw(t, "status"), rapid.SampledFrom([]string{"boom", "<html>error</html>", ""}).Draw(t, "body")
-		client := NewClient(Options{APIKey: "k", HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		})}})
 		if _, err := client.GetHomeFeed(context.Background()); err == nil || errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", status)) {
 			t.Fatalf("HTTP %d: err = %v", status, err)
 		}
-		failing := NewClient(Options{APIKey: "k", HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		failing := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			return nil, errors.New("connection refused")
 		})}})
 		if _, err := failing.GetHomeFeed(context.Background()); !errors.Is(err, ErrUnreachable) {

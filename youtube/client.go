@@ -30,30 +30,17 @@ const defaultResponseHeaderTimeout = 30 * time.Second
 const browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 type Options struct {
-	HTTPClient              *http.Client
-	BaseURL                 string
-	APIKey                  string
-	ClientVersion           string
-	WebClientVersion        string
-	VisitorData             string
-	Language                string
-	Country                 string
-	CookieAuth              *CookieAuth
-	AllowInsecureCookieAuth bool
+	HTTPClient *http.Client
+	BaseURL    string
+	CookieAuth *CookieAuth
 }
 
 type Client struct {
-	httpClient              *http.Client
-	baseURL                 string
-	apiKey                  string
-	clientVersion           string
-	webClientVersion        string
-	visitorDataMu           sync.RWMutex
-	visitorData             string
-	language                string
-	country                 string
-	cookieAuth              *CookieAuth
-	allowInsecureCookieAuth bool
+	httpClient    *http.Client
+	baseURL       string
+	visitorDataMu sync.RWMutex
+	visitorData   string
+	cookieAuth    *CookieAuth
 }
 
 var defaultHTTPClient = func() *http.Client {
@@ -73,29 +60,10 @@ func NewClient(options Options) *Client {
 	if options.BaseURL == "" {
 		options.BaseURL = defaultAPIURL
 	}
-	if options.ClientVersion == "" {
-		options.ClientVersion = defaultMusicVersion
-	}
-	if options.WebClientVersion == "" {
-		options.WebClientVersion = defaultWebVersion
-	}
-	if options.Language == "" {
-		options.Language = "en"
-	}
-	if options.Country == "" {
-		options.Country = "US"
-	}
 	return &Client{
-		httpClient:              options.HTTPClient,
-		baseURL:                 strings.TrimRight(options.BaseURL, "/"),
-		apiKey:                  options.APIKey,
-		clientVersion:           options.ClientVersion,
-		webClientVersion:        options.WebClientVersion,
-		visitorData:             options.VisitorData,
-		language:                options.Language,
-		country:                 options.Country,
-		cookieAuth:              options.CookieAuth,
-		allowInsecureCookieAuth: options.AllowInsecureCookieAuth,
+		httpClient: options.HTTPClient,
+		baseURL:    strings.TrimRight(options.BaseURL, "/"),
+		cookieAuth: options.CookieAuth,
 	}
 }
 
@@ -121,8 +89,8 @@ type clientUserContext struct {
 
 func (c *Client) context() clientContext {
 	var ctx clientContext
-	ctx.Client.HL = c.language
-	ctx.Client.GL = c.country
+	ctx.Client.HL = "en"
+	ctx.Client.GL = "US"
 	if c.cookieAuth == nil {
 		ctx.Client.VisitorData = c.currentVisitorData()
 	}
@@ -196,9 +164,9 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	var clientName, clientID, clientVersion string
 	switch client {
 	case musicClient:
-		clientName, clientID, clientVersion = defaultMusicContext, defaultMusicClientID, c.clientVersion
+		clientName, clientID, clientVersion = defaultMusicContext, defaultMusicClientID, defaultMusicVersion
 	case webClient:
-		clientName, clientID, clientVersion = "WEB", "1", c.webClientVersion
+		clientName, clientID, clientVersion = "WEB", "1", defaultWebVersion
 	case androidMusicClient:
 		clientName, clientID, clientVersion = "ANDROID_MUSIC", "21", androidMusicVersion
 	case visionOSClient:
@@ -235,14 +203,9 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	if err != nil {
 		return nil, fmt.Errorf("youtube: invalid API URL: %w", err)
 	}
-	if c.cookieAuth != nil && !c.allowInsecureCookieAuth && !isYouTubeURL(parsedURL) {
+	if c.cookieAuth != nil && !isYouTubeURL(parsedURL) {
 		return nil, errors.New("youtube: refusing to send cookie authentication to a non-YouTube or non-HTTPS URL")
 	}
-	query := parsedURL.Query()
-	if c.apiKey != "" {
-		query.Set("key", c.apiKey)
-	}
-	parsedURL.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, parsedURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -311,7 +274,7 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 }
 
 func readEndpoint(endpoint string) bool {
-	return endpoint == "browse" || endpoint == "continuation" || endpoint == "next"
+	return endpoint == "browse" || endpoint == "next"
 }
 
 func (c *Client) CookieAuth() *CookieAuth { return c.cookieAuth }

@@ -354,7 +354,7 @@ func TestArrowKeysChooseASuggestion(t *testing.T) {
 		if scenario == 7 {
 			sw := &switchable{mode: "empty"}
 			makeClient := func(auth *youtube.CookieAuth) *youtube.Client {
-				return youtube.NewClient(youtube.Options{APIKey: "test", HTTPClient: &http.Client{Transport: sw}, CookieAuth: auth})
+				return youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: sw}, CookieAuth: auth})
 			}
 			a.account.newClient, a.account.public = makeClient, makeClient(nil)
 		}
