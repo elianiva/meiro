@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/fsutil"
@@ -86,12 +85,6 @@ func (l *Library) sweep(dir string) {
 }
 
 func Write(dir string, lib Library) error {
-	if lib.Songs == nil {
-		lib.Songs = []Song{}
-	}
-	if lib.Collections == nil {
-		lib.Collections = []Collection{}
-	}
 	data, err := json.Marshal(lib)
 	if err != nil {
 		return err
@@ -223,57 +216,10 @@ func Download(ctx context.Context, dir, videoID, streamURL string) (string, erro
 	return name, nil
 }
 
-type Writer struct {
-	mu      sync.Mutex
-	dir     string
-	next    Library
-	pending bool
-	running bool
-	done    chan struct{}
-}
+type Writer struct{ fsutil.Writer }
 
 func (w *Writer) Save(dir string, lib Library) {
-	if dir == "" {
-		return
+	if dir != "" {
+		w.Writer.Save(0, "saving downloads", func() error { return Write(dir, lib) })
 	}
-	w.mu.Lock()
-	w.dir, w.next, w.pending = dir, lib, true
-	if w.running {
-		w.mu.Unlock()
-		return
-	}
-	w.running = true
-	w.done = make(chan struct{})
-	done := w.done
-	w.mu.Unlock()
-	go w.drain(done)
-}
-
-func (w *Writer) drain(done chan struct{}) {
-	defer close(done)
-	for {
-		w.mu.Lock()
-		if !w.pending {
-			w.running = false
-			w.mu.Unlock()
-			return
-		}
-		dir, lib := w.dir, w.next
-		w.next, w.pending = Library{}, false
-		w.mu.Unlock()
-		if err := Write(dir, lib); err != nil {
-			log.Printf("saving downloads: %v", err)
-		}
-	}
-}
-
-func (w *Writer) Wait() {
-	w.mu.Lock()
-	if !w.running {
-		w.mu.Unlock()
-		return
-	}
-	done := w.done
-	w.mu.Unlock()
-	<-done
 }

@@ -41,11 +41,9 @@ func (s stored) scrobble() Scrobble {
 type Outbox struct {
 	path string
 
-	mu      sync.Mutex
-	items   []stored
-	dirty   bool
-	running bool
-	done    chan struct{}
+	mu     sync.Mutex
+	items  []stored
+	writer fsutil.Writer
 }
 
 func OpenOutbox(path string) *Outbox {
@@ -122,48 +120,20 @@ func (o *Outbox) Clear() {
 }
 
 func (o *Outbox) changedLocked() {
-	if o.path == "" {
-		return
-	}
-	o.dirty = true
-	if o.running {
-		return
-	}
-	o.running, o.done = true, make(chan struct{})
-	go o.drain(o.done)
-}
-
-func (o *Outbox) drain(done chan struct{}) {
-	defer close(done)
-	for {
-		o.mu.Lock()
-		if !o.dirty {
-			o.running = false
-			o.mu.Unlock()
-			return
-		}
-		items := slices.Clone(o.items)
-		o.dirty = false
-		o.mu.Unlock()
-		if items == nil {
-			items = []stored{}
-		}
-		data, err := json.Marshal(items)
-		if err == nil {
-			err = fsutil.WriteFileAtomic(o.path, data, 0o600)
-		}
-		if err != nil {
-			log.Printf("last.fm: saving pending scrobbles: %v", err)
-		}
+	if o.path != "" {
+		o.writer.Save(0, "last.fm: saving pending scrobbles", o.save)
 	}
 }
 
-func (o *Outbox) Wait() {
+func (o *Outbox) save() error {
 	o.mu.Lock()
-	done := o.done
-	running := o.running
+	items := slices.Clone(o.items)
 	o.mu.Unlock()
-	if running {
-		<-done
+	data, err := json.Marshal(items)
+	if err != nil {
+		return err
 	}
+	return fsutil.WriteFileAtomic(o.path, data, 0o600)
 }
+
+func (o *Outbox) Wait() { o.writer.Wait() }
