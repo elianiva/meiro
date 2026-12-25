@@ -1,7 +1,6 @@
 package ytdlp
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -162,63 +161,7 @@ func readCookieFile(path string, now time.Time) string {
 	return parseNetscapeCookies(string(data), now)
 }
 
-func parseNetscapeCookies(text string, now time.Time) string {
-	type cookieSlot struct {
-		index int
-		spec  int
-	}
-	var pairs []string
-	seen := make(map[string]cookieSlot)
-	scanner := bufio.NewScanner(strings.NewReader(text))
-	scanner.Buffer(make([]byte, 0, 64*1024), len(text)+1)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		line = strings.TrimPrefix(line, "#HttpOnly_")
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		fields := strings.Split(line, "\t")
-		if len(fields) != 7 {
-			continue
-		}
-		domain := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(fields[0]), "."))
-		var spec int
-		switch domain {
-		case "music.youtube.com":
-			spec = 2
-		case "youtube.com":
-			spec = 1
-		default:
-			continue
-		}
-		if path := fields[2]; path != "" && path != "/" {
-			continue
-		}
-		if expiry, err := strconv.ParseInt(fields[4], 10, 64); err == nil && expiry > 0 && time.Unix(expiry, 0).Before(now) {
-			continue
-		}
-		name, value := fields[5], fields[6]
-		if name == "" || value == "" {
-			continue
-		}
-		pair := name + "=" + value
-		if prev, ok := seen[name]; ok {
-			if spec >= prev.spec {
-				pairs[prev.index] = pair
-				seen[name] = cookieSlot{index: prev.index, spec: spec}
-			}
-			continue
-		}
-		seen[name] = cookieSlot{index: len(pairs), spec: spec}
-		pairs = append(pairs, pair)
-	}
-	if scanner.Err() != nil {
-		return ""
-	}
-	return strings.Join(pairs, "; ")
-}
-
-func BrowserCookie(ctx context.Context, spec string, parse func(netscape string) (string, error)) (string, error) {
+func BrowserCookie(ctx context.Context, spec string) (string, error) {
 	path, err := proc.Tool("yt-dlp")
 	if err != nil {
 		return "", errors.New("importing needs yt-dlp on PATH")
@@ -234,11 +177,7 @@ func BrowserCookie(ctx context.Context, spec string, parse func(netscape string)
 		"--skip-download", "--no-warnings", "--no-playlist", "--playlist-items", "0",
 		"https://music.youtube.com/").CombinedOutput()
 	if data, err := os.ReadFile(file); err == nil {
-		cookie, parseErr := parse(string(data))
-		if parseErr != nil {
-			return "", parseErr
-		}
-		if cookie != "" {
+		if cookie := parseNetscapeCookies(string(data), time.Now()); cookie != "" {
 			return cookie, nil
 		}
 	}

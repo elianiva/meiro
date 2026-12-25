@@ -1,16 +1,13 @@
 package cookies
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/elianiva/meiro/internal/ytdlp"
 )
@@ -41,7 +38,7 @@ func Sources() []Source {
 	var sources []Source
 	for _, browser := range browserImports() {
 		sources = append(sources, Source{browser.label, func(ctx context.Context) (string, error) {
-			return firstSession(ctx, browser.label, browser.selectors(), ytDlpCookie)
+			return firstSession(ctx, browser.label, browser.selectors(), ytdlp.BrowserCookie)
 		}})
 	}
 	if helium, ok := heliumSource(); ok {
@@ -69,7 +66,7 @@ func heliumSource() (Source, bool) {
 	}
 	selectors := profileSelectors(chromiumSpec("chromium", sessionKeyring()), profiles, false)
 	return Source{"Helium", func(ctx context.Context) (string, error) {
-		return firstSession(ctx, "Helium", selectors, ytDlpCookie)
+		return firstSession(ctx, "Helium", selectors, ytdlp.BrowserCookie)
 	}}, true
 }
 
@@ -336,35 +333,4 @@ func firstSession(ctx context.Context, label string, places []string, read func(
 		return "", failure
 	}
 	return "", fmt.Errorf("%s has no YouTube session; sign in at music.youtube.com there first", label)
-}
-
-func ytDlpCookie(ctx context.Context, spec string) (string, error) {
-	return ytdlp.BrowserCookie(ctx, spec, func(netscape string) (string, error) {
-		return fromNetscape(netscape, time.Now())
-	})
-}
-
-func fromNetscape(text string, now time.Time) (string, error) {
-	var b cookieHeaderBuilder
-	scanner := bufio.NewScanner(strings.NewReader(text))
-	scanner.Buffer(make([]byte, 0, 64*1024), len(text)+1)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		line = strings.TrimPrefix(line, "#HttpOnly_")
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		fields := strings.Split(line, "\t")
-		if len(fields) != 7 {
-			continue
-		}
-		if expiry, err := strconv.ParseInt(fields[4], 10, 64); err == nil && expiry > 0 && time.Unix(expiry, 0).Before(now) {
-			continue
-		}
-		b.add(fields[0], fields[2], fields[5], fields[6])
-	}
-	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("read Netscape cookies: %w", err)
-	}
-	return b.string(), nil
 }

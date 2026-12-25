@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/elianiva/meiro/internal/ytdlp"
 )
 
 type devtools struct {
@@ -71,13 +73,13 @@ func (d *devtools) closeBrowser(ctx context.Context) {
 }
 
 func youtubeHeader(all []devtoolsCookie, now time.Time) string {
-	var b cookieHeaderBuilder
+	var header ytdlp.CookieHeader
 	for _, c := range all {
 		isSessionCookie := c.Expires <= 0
 		if !isSessionCookie && time.Unix(int64(c.Expires), 0).Before(now) {
 			continue
 		}
-		b.add(c.Domain, c.Path, c.Name, c.Value)
+		header.Add(c.Domain, c.Path, c.Name, c.Value)
 	}
-	return b.string()
+	return header.String()
 }

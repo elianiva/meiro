@@ -21,6 +21,7 @@ import (
 
 	"github.com/elianiva/meiro/internal/fsutil"
 	"github.com/elianiva/meiro/internal/proc"
+	"github.com/elianiva/meiro/internal/ytdlp"
 )
 
 type keychainKey struct{ service, account string }
@@ -96,9 +97,9 @@ func readChromiumCookies(ctx context.Context, profile string, aesKey []byte) (st
 	}
 
 	now := time.Now()
-	var b cookieHeaderBuilder
+	var header ytdlp.CookieHeader
 	for _, row := range rows {
-		if musicCookieSpecificity(row.Host) == 0 || !isRootCookiePath(row.Path) {
+		if !ytdlp.IsMusicCookie(row.Host, row.Path) {
 			continue
 		}
 		if row.Expires > 0 && time.Unix(row.Expires/1_000_000-windowsEpochToUnixSeconds, 0).Before(now) {
@@ -116,9 +117,9 @@ func readChromiumCookies(ctx context.Context, profile string, aesKey []byte) (st
 			}
 			value = plain
 		}
-		b.add(row.Host, row.Path, row.Name, value)
+		header.Add(row.Host, row.Path, row.Name, value)
 	}
-	return b.string(), nil
+	return header.String(), nil
 }
 
 func chromiumKey(ctx context.Context, key keychainKey) ([]byte, error) {
