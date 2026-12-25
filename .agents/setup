@@ -6,42 +6,40 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 GO_VERSION="1.27.5"
 GO_ROOT="$HOME/.local/share/go/$GO_VERSION"
 GO_ARCHIVE_DIR="$HOME/.cache/amp/downloads"
-GO_ARCHIVE="$GO_ARCHIVE_DIR/go${GO_VERSION}.linux-$(uname -m).tar.gz"
 # Bazelisk reads the repository's .bazelversion, so this is the only Bazel
 # version the repository needs to agree on.
 BAZELISK_VERSION="1.31.0"
 BAZELISK_ROOT="$HOME/.local/share/bazelisk/$BAZELISK_VERSION"
-BAZELISK_ARCHIVE_DIR="$GO_ARCHIVE_DIR"
 
 log() {
 	printf '[meiro setup] %s %s\n' "$(date --iso-8601=seconds)" "$*"
 }
 
-log "Checking GTK 4 runtime"
-if ! dpkg-query -W -f='${Status}' libgtk-4-1 2>/dev/null | grep -q 'install ok installed'; then
+apt_install() {
 	if [[ "$(id -u)" -eq 0 ]]; then
-		APT=(apt-get)
+		apt-get update && apt-get install -y "$@"
 	elif command -v sudo >/dev/null 2>&1; then
-		APT=(sudo -n apt-get)
+		sudo -n apt-get update && sudo -n apt-get install -y "$@"
 	else
-		printf 'GTK 4 is missing and neither root nor sudo is available.\n' >&2
+		printf 'Missing packages (%s) and neither root nor sudo is available.\n' "$*" >&2
 		exit 1
 	fi
-	"${APT[@]}" update
-	"${APT[@]}" install -y libgtk-4-1
+}
+
+log "Checking GTK 4 runtime"
+if ! dpkg-query -W -f='${Status}' libgtk-4-1 2>/dev/null | grep -q 'install ok installed'; then
+	apt_install libgtk-4-1
 fi
 
 case "$(uname -m)" in
 	x86_64)
 		GO_SHA256="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
 		GO_PLATFORM="amd64"
-		BAZELISK_PLATFORM="amd64"
 		BAZELISK_SHA256="37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1"
 		;;
 	aarch64 | arm64)
 		GO_SHA256="6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
 		GO_PLATFORM="arm64"
-		BAZELISK_PLATFORM="arm64"
 		BAZELISK_SHA256="202bd85dfd6b427187ffa0cf4892dbae7796ddd37a66f69c75519260492c4aaf"
 		;;
 	*)
@@ -75,10 +73,10 @@ ln -sfn "$GO_ROOT/bin/gofmt" "$HOME/.local/bin/gofmt"
 # A single release binary, so there is no archive to unpack.
 bazelisk="$BAZELISK_ROOT/bazelisk"
 if [[ ! -x "$bazelisk" ]] || [[ "$("$bazelisk" version 2>/dev/null | head -n 1 || true)" != "Bazelisk version: v${BAZELISK_VERSION}" ]]; then
-	BAZELISK_ARCHIVE="$BAZELISK_ARCHIVE_DIR/bazelisk-linux-${BAZELISK_PLATFORM}"
+	BAZELISK_ARCHIVE="$GO_ARCHIVE_DIR/bazelisk-linux-${GO_PLATFORM}"
 	log "Installing bazelisk ${BAZELISK_VERSION}"
 	if [[ ! -f "$BAZELISK_ARCHIVE" ]] || [[ "$(sha256sum "$BAZELISK_ARCHIVE" | cut -d ' ' -f 1)" != "$BAZELISK_SHA256" ]]; then
-		curl -fsSL "https://github.com/bazelbuild/bazelisk/releases/download/v${BAZELISK_VERSION}/bazelisk-linux-${BAZELISK_PLATFORM}" -o "$BAZELISK_ARCHIVE"
+		curl -fsSL "https://github.com/bazelbuild/bazelisk/releases/download/v${BAZELISK_VERSION}/bazelisk-linux-${GO_PLATFORM}" -o "$BAZELISK_ARCHIVE"
 	fi
 	echo "$BAZELISK_SHA256  $BAZELISK_ARCHIVE" | sha256sum --check --status || {
 		rm -f "$BAZELISK_ARCHIVE"
@@ -93,7 +91,7 @@ ln -sfn "$bazelisk" "$HOME/.local/bin/bazel"
 
 PROFILE="$HOME/.bash_profile"
 PROFILE_MARKER='# meiro Go and Bazel toolchains'
-if ! grep -Fqx "$PROFILE_MARKER" "$PROFILE" 2>/dev/null && ! grep -Fqx '# meiro Go toolchain' "$PROFILE" 2>/dev/null; then
+if ! grep -Fqx "$PROFILE_MARKER" "$PROFILE" 2>/dev/null; then
 	cat >> "$PROFILE" <<'EOF'
 
 # meiro Go and Bazel toolchains
@@ -120,17 +118,6 @@ go test -run '^$' ./... >/dev/null || log "Some tests did not compile; continuin
 # and a pointer injector (wlrctl, which no Debian 12 package ships).
 YTDLP_VERSION="2026.12.12"
 WLRCTL_COMMIT="c6bc60820bb8786c7509e651bcae9393a738f180"
-
-apt_install() {
-	if [[ "$(id -u)" -eq 0 ]]; then
-		apt-get update && apt-get install -y "$@"
-	elif command -v sudo >/dev/null 2>&1; then
-		sudo -n apt-get update && sudo -n apt-get install -y "$@"
-	else
-		printf 'Missing packages (%s) and neither root nor sudo is available.\n' "$*" >&2
-		exit 1
-	fi
-}
 
 missing=()
 for pkg in grim wtype; do
