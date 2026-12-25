@@ -203,7 +203,7 @@ func playbackOpenPlayer(t testing.TB, width, height float32) *ui.Tester {
 
 func playbackSignedIn(transport playbackRoundTrip) *session {
 	auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
-	return &session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}}), cookie: "SAPISID=test"}
+	return &session{client: youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: transport}})}
 }
 
 func TestPlaybackVolumeGain(t *testing.T) {

@@ -51,7 +51,7 @@ func (r *rootUIRapidTB) done() {
 func (r *rootUIRapidTB) signedIn() *app {
 	a := newTestApp(r)
 	auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
-	a.account.session.Set(&session{client: a.account.newClient(auth), cookie: "SAPISID=test"})
+	a.account.session.Set(&session{client: a.account.newClient(auth)})
 	return a
 }
 
