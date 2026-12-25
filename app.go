@@ -207,7 +207,7 @@ func newApp() *app {
 		openURL:        mygo.Shell.OpenExternal,
 		keepRunning:    mygo.Power.KeepRunning,
 		bundled:        proc.Bundled,
-		nowPlaying:     nowPlayingState{open: ui.NewSignal(false), closing: ui.NewSignal(false), tab: ui.NewSignal(tabQueue), queueOnly: ui.NewSignal(false), miniOpen: ui.NewSignal(false), volumePopup: ui.NewSignal(false), speedMenu: ui.NewSignal(""), queueFollow: ui.NewSignal(0), queueDrops: ui.NewSignal(0), queueSelectionAnchor: -1, queueSelectionCursor: -1, queueSelection: ui.NewSet[string](), lyricsFollow: newLyricFollow(), miniLyricsFollow: newLyricFollow(), lyrics: lyricsState{explain: ui.NewSignal(false)}},
+		nowPlaying:     nowPlayingState{open: ui.NewSignal(false), closing: ui.NewSignal(false), tab: ui.NewSignal(tabQueue), queueOnly: ui.NewSignal(false), miniOpen: ui.NewSignal(false), volumePopup: ui.NewSignal(false), speedMenu: ui.NewSignal(""), queueFollow: ui.NewSignal(0), queueDrops: ui.NewSignal(0), queueCursorRev: ui.NewSignal(0), queueSelectionAnchor: -1, queueSelectionCursor: -1, queueSelection: ui.NewSet[string](), lyricsFollow: newLyricFollow(), miniLyricsFollow: newLyricFollow(), lyrics: lyricsState{explain: ui.NewSignal(false)}},
 		pages:          lru.New[string, *pageData](pageCacheLimit),
 		details:        lru.New[string, detail](pageCacheLimit),
 		carousels:      lru.New[string, *m3.CarouselState](pageCacheLimit * 4),

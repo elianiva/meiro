@@ -29,7 +29,7 @@ func (a *app) listenBrainzCard() {
 		region(a, "the ListenBrainz settings", func() listenBrainzKey {
 			a.t.listenbrainz.Get()
 			a.t.settings.Get()
-			return listenBrainzKey{lb.connect.busy(), lb.reconnect, a.settings.ListenBrainzUser, a.listenBrainzServer(), lb.outbox.Len()}
+			return listenBrainzKey{lb.connect.busy(), lb.reconnect, a.settings.ListenBrainzUser, listenbrainz.ServerName(a.settings.ListenBrainzURL), lb.outbox.Len()}
 		}, func(k listenBrainzKey) {
 			ui.Column().Style(style.Gap(22)).Children(func() {
 				if k.user != "" {
@@ -118,9 +118,6 @@ func (a *app) listenBrainzConnected(k listenBrainzKey) {
 		m3.Switch(scrobbling, "Scrobble to ListenBrainz")
 	})
 }
-
-// listenBrainzServer names the server plays go to.
-func (a *app) listenBrainzServer() string { return listenbrainz.ServerName(a.settings.ListenBrainzURL) }
 
 func (a *app) connectListenBrainz() {
 	lb := &a.scrobble.lb

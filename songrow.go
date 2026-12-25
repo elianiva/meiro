@@ -100,7 +100,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 		if o.list != queueList {
 			return false
 		}
-		a.nowPlaying.cursorMoved().Get()
+		a.nowPlaying.queueCursorRev.Get()
 		list := a.nowPlaying.queueList
 		return list != nil && list.Focused() && a.nowPlaying.queueSelectionCursor == now().row
 	}

@@ -296,8 +296,8 @@ func TestMergeHistory(tb *testing.T) {
 			t.Fatalf("sections = %d, want %q", len(sections), wantTitles)
 		}
 		for i, section := range sections {
-			if section.title != wantTitles[i] || !slices.Equal(ids(section.items), wantIDs[i]) {
-				t.Fatalf("section %d = %q %v, want %q %v", i, section.title, ids(section.items), wantTitles[i], wantIDs[i])
+			if section.Title != wantTitles[i] || !slices.Equal(ids(section.Items), wantIDs[i]) {
+				t.Fatalf("section %d = %q %v, want %q %v", i, section.Title, ids(section.Items), wantTitles[i], wantIDs[i])
 			}
 		}
 	})

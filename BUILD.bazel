@@ -284,6 +284,7 @@ go_test(
         "//internal/history",
         "//internal/keymap",
         "//internal/lastfm",
+        "//internal/listenbrainz",
         "//internal/lru",
         "//internal/lyrics",
         "//internal/mcpcontrol",
