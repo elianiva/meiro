@@ -38,7 +38,7 @@ func likeApp(t testing.TB, signedIn bool) *app {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a.account.session.Set(&session{client: a.account.newClient(auth), cookie: "SAPISID=test"})
+		a.account.session.Set(&session{client: a.account.newClient(auth)})
 	}
 	return a
 }

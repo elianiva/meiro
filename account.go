@@ -19,8 +19,6 @@ import (
 
 type session struct {
 	client       *youtube.Client
-	auth         *youtube.CookieAuth
-	cookie       string
 	details      youtube.AccountDetails
 	channel      string
 	accountIndex int
@@ -28,9 +26,6 @@ type session struct {
 }
 
 func (s *session) cookieAuth() *youtube.CookieAuth {
-	if s.auth != nil {
-		return s.auth
-	}
 	if s.client != nil {
 		return s.client.CookieAuth()
 	}
@@ -38,10 +33,7 @@ func (s *session) cookieAuth() *youtube.CookieAuth {
 }
 
 func (s *session) currentCookie() string {
-	if auth := s.cookieAuth(); auth != nil {
-		return auth.Cookie()
-	}
-	return s.cookie
+	return s.cookieAuth().Cookie()
 }
 
 func (s *session) mergeCookies(header string) {
@@ -204,7 +196,7 @@ func (s *accountState) openSession(ctx context.Context, cookie string, from sess
 		if err != nil {
 			return nil, err
 		}
-		return &session{client: client, auth: auth, cookie: auth.Cookie(), details: *details, channel: channel, accountIndex: from.accountIndex}, nil
+		return &session{client: client, details: *details, channel: channel, accountIndex: from.accountIndex}, nil
 	}
 	opened, err := open(from.channel)
 	if err != nil && from.channel != "" && !errors.Is(err, errSessionGone) {
@@ -302,11 +294,10 @@ func (a *app) useSession(s *session, from sessionSource) {
 		a.cancelMCPLibrary()
 		a.finishEpisodeProgress(false)
 	}
-	s.cookie = s.currentCookie()
-	a.account.savedCookie = s.cookie
+	a.account.savedCookie = s.currentCookie()
 	if auth := s.cookieAuth(); auth != nil {
-		auth.SetOnCookies(func(updated string) {
-			a.update(func() { a.sessionCookiesUpdated(s, updated) })
+		auth.SetOnCookies(func(string) {
+			a.update(func() { a.saveSessionCookies(s) })
 		})
 	}
 	a.account.session.Set(s)
@@ -328,14 +319,6 @@ func (a *app) useSession(s *session, from sessionSource) {
 		}
 		return list.Items
 	}, func(channels []youtube.AccountChannel) { s.channels = channels })
-}
-
-func (a *app) sessionCookiesUpdated(s *session, updated string) {
-	if a.account.session.Peek() != s {
-		return
-	}
-	s.cookie = updated
-	a.saveSessionCookies(s)
 }
 
 func (a *app) saveSessionCookies(s *session) {
@@ -490,7 +473,6 @@ func (a *app) verifySession(periodic bool) {
 			current.details = res.details
 			if res.session != current {
 				current.mergeCookies(res.session.currentCookie())
-				current.cookie = current.currentCookie()
 			}
 		case err == nil:
 			acc.sessionMisses = 0
@@ -542,7 +524,7 @@ func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
 		if updated := auth.Cookie(); updated != beforeCookie {
 			_ = a.account.creds.saveRestored(ctx, updated, attempt)
 		}
-		return &session{client: client, auth: auth, cookie: auth.Cookie(), details: *details, channel: channel.ChannelID, accountIndex: channel.AccountIndex}, nil
+		return &session{client: client, details: *details, channel: channel.ChannelID, accountIndex: channel.AccountIndex}, nil
 	}, func(s *session, err error) {
 		if err != nil {
 			a.say("Could not switch channel: " + err.Error())

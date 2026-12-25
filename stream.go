@@ -179,12 +179,12 @@ func (a *app) syncAudioAuth() {
 	cookie, client := "", (*youtube.Client)(nil)
 	s := a.account.session.Peek()
 	if s != nil {
-		a.audioAuth.setAccount(s.cookie, s.client)
+		a.audioAuth.setAccount(s.currentCookie(), s.client)
 	} else {
 		a.audioAuth.setAccount("", nil)
 	}
 	if a.settings.AccountAudio && s != nil {
-		cookie, client = s.cookie, s.client
+		cookie, client = s.currentCookie(), s.client
 	}
 	if a.audioAuth.set(cookie, client) {
 		a.streams.Reset()

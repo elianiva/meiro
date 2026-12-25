@@ -137,7 +137,7 @@ func signedInApp(t testing.TB) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session.Set(&session{client: a.account.newClient(auth), cookie: "SAPISID=test"})
+	a.account.session.Set(&session{client: a.account.newClient(auth)})
 	return a
 }
 
@@ -1566,7 +1566,7 @@ func TestRejectedSessionAsksToSignInAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.account.session.Set(&session{client: a.account.newClient(auth), cookie: "SAPISID=stale"})
+	a.account.session.Set(&session{client: a.account.newClient(auth)})
 	a.router.Push("/library")
 	tt := newTester(t, a.view, 1000, 700)
 	u := integrationUI{t, tt}

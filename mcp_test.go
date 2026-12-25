@@ -40,7 +40,7 @@ func (r *mcpRapidTB) newApp() *app { return newTestApp(r) }
 func (r *mcpRapidTB) auth(a *app) *app {
 	auth, err := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
 	mcpRequire(r, err == nil, "%v", err)
-	a.account.session.Set(&session{client: a.account.newClient(auth), cookie: "SAPISID=test"})
+	a.account.session.Set(&session{client: a.account.newClient(auth)})
 	return a
 }
 func (r *mcpRapidTB) signedIn() *app { return r.auth(r.newApp()) }

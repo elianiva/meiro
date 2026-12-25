@@ -41,7 +41,7 @@ func stateApp(t *testing.T, s *switchable, signedIn bool) *app {
 	a.account.newClient, a.account.public = make, make(nil)
 	if signedIn {
 		auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
-		a.account.session.Set(&session{client: make(auth), cookie: "SAPISID=test"})
+		a.account.session.Set(&session{client: make(auth)})
 	}
 	return a
 }
@@ -181,7 +181,7 @@ func TestTheLibraryKeepsThePagesThatLoaded(tb *testing.T) {
 		a := signedInApp(tb)
 		auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
 		client := youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: shortLibrary{status}}, CookieAuth: auth})
-		a.account.session.Set(&session{client: client, cookie: "SAPISID=test"})
+		a.account.session.Set(&session{client: client})
 		tt := open(tb, a, "/library")
 		mustShow(t, tt, "Liked Music", "Could not load your whole library")
 		mustNotShow(t, tt, "Could not load this page", "Your library is empty")
