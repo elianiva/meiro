@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -211,6 +212,20 @@ func TestLyricWordsLightAsTheyAreSung(t *testing.T) {
 			if span.Text != words[i].Text || (span.Style == s.TextColor(sc.OnSurface)) != (i < lit) {
 				t.Fatalf("word %d at %v, position %v: %q lit=%v, want %q lit=%v", i, words[i].At, position, span.Text, span.Style == s.TextColor(sc.OnSurface), words[i].Text, i < lit)
 			}
+		}
+	})
+}
+
+func TestPlainLyricsNameTheirSource(t *testing.T) {
+	client := youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: &switchable{mode: "empty"}}})
+	rapid.Check(t, func(t *rapid.T) {
+		source, text := rapid.StringMatching(`[A-Z][a-z]{2,8}`).Draw(t, "source"), rapid.StringMatching(`[a-z]{1,20}`).Draw(t, "text")
+		lookup := func(context.Context, lyrics.Query) (lyrics.Result, error) {
+			return lyrics.Result{Plain: text, Source: source}, nil
+		}
+		found, err := findLyrics(t.Context(), lookup, client, youtube.MusicItem{VideoID: "plain", Title: "Plain"}, time.Minute)
+		if err != nil || found.text != text || found.footer != "Source: "+source {
+			t.Fatalf("lyrics %q from %q (%v), want %q from %q", found.text, found.footer, err, text, source)
 		}
 	})
 }
