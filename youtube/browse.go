@@ -2,7 +2,6 @@ package youtube
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -246,18 +245,18 @@ func (c *Client) ContinueBrowse(ctx context.Context, token string) (*BrowseResul
 	if err != nil {
 		return nil, err
 	}
-	return c.newBrowseResult(raw), nil
+	return browseResult(decodeResponse(raw)), nil
 }
 
 func (c *Client) GetArtist(ctx context.Context, artistID string) (*BrowseResult, error) {
-	if !strings.HasPrefix(artistID, "UC") && !strings.HasPrefix(artistID, "FEmusic_library_privately_owned_artist") {
+	if !isArtistID(artistID) {
 		return nil, fmt.Errorf("youtube: invalid artist ID %q", artistID)
 	}
 	return c.browse(ctx, artistID)
 }
 
 func (c *Client) GetAlbum(ctx context.Context, albumID string) (*BrowseResult, error) {
-	if !strings.HasPrefix(albumID, "MPR") && !strings.HasPrefix(albumID, "FEmusic_library_privately_owned_release") {
+	if !isAlbumID(albumID) {
 		return nil, fmt.Errorf("youtube: invalid album ID %q", albumID)
 	}
 	raw, err := c.execute(ctx, "browse", map[string]any{"browseId": albumID})
@@ -377,10 +376,6 @@ func episodePage(result *BrowseResult) *BrowseResult {
 	return result
 }
 
-func (c *Client) newBrowseResult(raw json.RawMessage) *BrowseResult {
-	return browseResult(decodeResponse(raw))
-}
-
 func browseResult(root any) *BrowseResult {
 	items, sections, _ := browseParts(root, false)
 	title, thumbnail := pageHeading(root)
@@ -486,5 +481,5 @@ func (c *Client) browse(ctx context.Context, browseID string) (*BrowseResult, er
 	if err != nil {
 		return nil, err
 	}
-	return c.newBrowseResult(raw), nil
+	return browseResult(decodeResponse(raw)), nil
 }

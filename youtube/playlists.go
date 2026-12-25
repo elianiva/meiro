@@ -57,32 +57,35 @@ func (c *Client) AddToPlaylist(ctx context.Context, playlistID, videoID string) 
 	case videoID == "":
 		return errors.New("youtube: AddToPlaylist needs a video")
 	}
+	raw, err := c.editPlaylist(ctx, playlistID, map[string]any{"action": "ACTION_ADD_VIDEO", "addedVideoId": videoID})
+	if err != nil && alreadyInPlaylist(raw, videoID) {
+		return ErrAlreadyInPlaylist
+	}
+	return err
+}
+
+// editPlaylist sends one edit. A refused edit returns the reply with the error.
+func (c *Client) editPlaylist(ctx context.Context, playlistID string, action map[string]any) (json.RawMessage, error) {
 	raw, err := c.execute(ctx, "browse/edit_playlist", map[string]any{
-		"playlistId": playlistID,
-		"actions": []map[string]any{
-			{"action": "ACTION_ADD_VIDEO", "addedVideoId": videoID},
-		},
+		"playlistId": playlistID, "actions": []map[string]any{action},
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var response struct {
 		Status string `json:"status"`
 	}
 	if err := json.Unmarshal(raw, &response); err != nil {
-		return fmt.Errorf("youtube: decode browse/edit_playlist response: %w", err)
+		return nil, fmt.Errorf("youtube: decode browse/edit_playlist response: %w", err)
 	}
-	if !strings.Contains(response.Status, "SUCCEEDED") {
-		log.Printf("playlist: add refused playlist_id=%s video_id=%s status=%q body=%s", playlistID, videoID, response.Status, raw)
-		if alreadyInPlaylist(raw, videoID) {
-			return ErrAlreadyInPlaylist
-		}
-		if response.Status != "" {
-			return fmt.Errorf("youtube: the playlist refused the video (%s)", response.Status)
-		}
-		return refusedWrite("browse/edit_playlist", raw)
+	if strings.Contains(response.Status, "SUCCEEDED") {
+		return raw, nil
 	}
-	return nil
+	log.Printf("playlist: edit refused playlist_id=%s action=%v status=%q body=%s", playlistID, action, response.Status, raw)
+	if response.Status != "" {
+		return raw, fmt.Errorf("youtube: the playlist refused the change (%s)", response.Status)
+	}
+	return raw, refusedWrite("browse/edit_playlist", raw)
 }
 
 func alreadyInPlaylist(raw json.RawMessage, videoID string) bool {
@@ -136,29 +139,8 @@ func (c *Client) RemoveFromPlaylist(ctx context.Context, playlistID, playlistSet
 	case playlistSetID == "":
 		return errors.New("youtube: RemoveFromPlaylist needs a playlist entry")
 	}
-	raw, err := c.execute(ctx, "browse/edit_playlist", map[string]any{
-		"playlistId": playlistID,
-		"actions": []map[string]any{
-			{"action": "ACTION_REMOVE_VIDEO", "setVideoId": playlistSetID},
-		},
-	})
-	if err != nil {
-		return err
-	}
-	var response struct {
-		Status string `json:"status"`
-	}
-	if err := json.Unmarshal(raw, &response); err != nil {
-		return fmt.Errorf("youtube: decode browse/edit_playlist response: %w", err)
-	}
-	if !strings.Contains(response.Status, "SUCCEEDED") {
-		log.Printf("playlist: remove refused playlist_id=%s playlist_set_id=%s status=%q body=%s", playlistID, playlistSetID, response.Status, raw)
-		if response.Status != "" {
-			return fmt.Errorf("youtube: the playlist refused to remove the song (%s)", response.Status)
-		}
-		return refusedWrite("browse/edit_playlist", raw)
-	}
-	return nil
+	_, err := c.editPlaylist(ctx, playlistID, map[string]any{"action": "ACTION_REMOVE_VIDEO", "setVideoId": playlistSetID})
+	return err
 }
 
 func videoIDs(videos []string) []string {

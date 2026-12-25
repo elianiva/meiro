@@ -20,9 +20,6 @@ type CookieOptions struct {
 type cookieState struct {
 	mu        sync.RWMutex
 	cookie    string
-	sapisid   string
-	sapisid1p string
-	sapisid3p string
 	onCookies func(string)
 }
 
@@ -52,12 +49,7 @@ func NewCookieAuth(cookie string, options CookieOptions) (*CookieAuth, error) {
 		return nil, errors.New("youtube: cookie header must contain SAPISID")
 	}
 	return &CookieAuth{
-		state: &cookieState{
-			cookie:    cookie,
-			sapisid:   sapisid,
-			sapisid1p: sapisid1p,
-			sapisid3p: sapisid3p,
-		},
+		state:          &cookieState{cookie: cookie},
 		accountIndex:   options.AccountIndex,
 		onBehalfOfUser: options.OnBehalfOfUser,
 	}, nil
@@ -177,9 +169,6 @@ func (auth *CookieAuth) mergePairs(updates []cookiePair) {
 	}
 	updated := strings.Join(parts, "; ")
 	st.cookie = updated
-	st.sapisid = cookieValue(updated, "SAPISID")
-	st.sapisid1p = cookieValue(updated, "__Secure-1PAPISID")
-	st.sapisid3p = cookieValue(updated, "__Secure-3PAPISID")
 	cb := st.onCookies
 	st.mu.Unlock()
 	if cb != nil {
@@ -197,15 +186,13 @@ func cookieValue(cookie, name string) string {
 }
 
 func (auth *CookieAuth) authorization(at time.Time, origin string) string {
-	auth.state.mu.RLock()
-	sapisid, sapisid1p, sapisid3p := auth.state.sapisid, auth.state.sapisid1p, auth.state.sapisid3p
-	auth.state.mu.RUnlock()
+	cookie := auth.Cookie()
 	timestamp := at.Unix()
 	var parts []string
 	for _, entry := range [3]struct{ scheme, value string }{
-		{"SAPISIDHASH", sapisid},
-		{"SAPISID1PHASH", sapisid1p},
-		{"SAPISID3PHASH", sapisid3p},
+		{"SAPISIDHASH", cookieValue(cookie, "SAPISID")},
+		{"SAPISID1PHASH", cookieValue(cookie, "__Secure-1PAPISID")},
+		{"SAPISID3PHASH", cookieValue(cookie, "__Secure-3PAPISID")},
 	} {
 		if entry.value == "" {
 			continue

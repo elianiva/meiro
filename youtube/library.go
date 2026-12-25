@@ -75,18 +75,18 @@ func itemLibraryState(renderer *jsonObject) *LibraryState {
 
 var libraryToggles = [...]string{"toggleButtonRenderer", "toggleMenuServiceItemRenderer"}
 
+func toggleTarget(toggle *jsonObject, name string) (id, status string) {
+	like, _ := nestedObject(toggle.get(name), "likeEndpoint")
+	target, _ := nestedObject(like, "target")
+	id, _ = target.get("playlistId").(string)
+	status, _ = like.get("status").(string)
+	return strings.TrimPrefix(id, browsePlaylistPrefix), status
+}
+
 func libraryToggle(toggle *jsonObject) (LibraryState, bool) {
-	endpoint := func(name string) (id, status string) {
-		like, _ := toggle.get(name).(*jsonObject)
-		like, _ = like.get("likeEndpoint").(*jsonObject)
-		target, _ := like.get("target").(*jsonObject)
-		id, _ = target.get("playlistId").(string)
-		status, _ = like.get("status").(string)
-		return id, status
-	}
-	id, status := endpoint("defaultServiceEndpoint")
+	id, status := toggleTarget(toggle, "defaultServiceEndpoint")
 	if id == "" {
-		id, _ = endpoint("toggledServiceEndpoint")
+		id, _ = toggleTarget(toggle, "toggledServiceEndpoint")
 	}
 	if id == "" {
 		return LibraryState{}, false
@@ -95,5 +95,5 @@ func libraryToggle(toggle *jsonObject) (LibraryState, bool) {
 	if toggle.has("isToggled") {
 		saved = rendererBool(toggle.get("isToggled"))
 	}
-	return LibraryState{ID: strings.TrimPrefix(id, browsePlaylistPrefix), Saved: saved}, true
+	return LibraryState{ID: id, Saved: saved}, true
 }

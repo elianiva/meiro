@@ -136,7 +136,7 @@ func (c *Client) GetRelated(ctx context.Context, videoID string) (*BrowseResult,
 	if err != nil {
 		return nil, err
 	}
-	return c.newBrowseResult(raw), nil
+	return browseResult(decodeResponse(raw)), nil
 }
 
 func (c *Client) getTrackTab(ctx context.Context, videoID string, pageTypes ...string) (json.RawMessage, error) {
