@@ -20,7 +20,7 @@ func TestComponentsMountAtGeneratedWindowSizes(t *testing.T) {
 				for _, mount := range []func(){
 					func() { Button(ButtonSpec{Label: "Hi", Icon: IconPlay, Kind: Tonal, OnClick: func() {}}) }, func() { Menu(a, menu, 200, func() { MenuItem("one", IconPlay) }) },
 					func() { FAB(FABSpec{Icon: IconPlay, Key: "go"}) }, func() { Chip("c", true, "c") }, func() { IconChip(IconClose, "x", "ic") },
-					func() { ButtonGroup("g", sel, []string{"A", "B"}, nil) }, func() { Switch(on, "sw") }, func() { Slider(val2, 0, 10, SliderSpec{Label: "s", Key: "s", Wavy: true, Waving: true}) },
+					func() { ButtonGroup("g", sel, []string{"A", "B"}) }, func() { Switch(on, "sw") }, func() { Slider(val2, 0, 10, SliderSpec{Label: "s", Key: "s", Wavy: true, Waving: true}) },
 					func() { SearchBar(SearchSpec{Key: "q", Value: val, Placeholder: "p", Dismiss: true}) }, func() { TextField(TextFieldSpec{Value: val, Label: "Token", Supporting: "s", Secret: true}) },
 					func() { TextField(TextFieldSpec{Value: val, Label: "Notes", Lines: 3}) }, func() { Carousel(cs, "c", 8, 8, func() { ui.Text("x") }) },
 					func() { LoadingIndicator(24, true) }, func() { Equalizer(18, true, Live().Primary) }, func() { Text(BodyMedium, "hello") },

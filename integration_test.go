@@ -1364,7 +1364,7 @@ func TestClearHistoryFromSettings(t *testing.T) {
 	u.text("No plays are kept on this device.")
 	a.router.Push("/stats")
 	tt.Frame()
-	u.must(a.statsSummary(time.Now(), 14).Plays == 0, "the stats still count cleared plays")
+	u.must(history.Summarize(a.history.Peek(), time.Now(), 14).Plays == 0, "the stats still count cleared plays")
 }
 
 func TestClearHistoryWhileItLoads(t *testing.T) {

@@ -55,7 +55,7 @@ type topics struct {
 	// art: some thumbnail finished loading. Read it in a memo that picks
 	// a bitmap (a.bitmap), never in a region.
 	art *topic
-	// stats: a.stats and a.statsRangeDays.
+	// stats: a.statsRangeDays.
 	stats *topic
 	// notice: a.say.
 	notice *topic

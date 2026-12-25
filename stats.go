@@ -81,33 +81,6 @@ func (a *app) clearHistory() {
 	a.saveHistory()
 }
 
-type statsMemo struct {
-	summary history.Summary
-	entries int
-	last    time.Time
-	days    int
-	today   int
-	valid   bool
-}
-
-func (a *app) statsSummary(now time.Time, days int) history.Summary {
-	var last time.Time
-	entries := a.history.Peek()
-	if n := len(entries); n > 0 {
-		last = entries[n-1].PlayedAt
-	}
-	memo := &a.stats
-	today := history.CalendarDay(now)
-	if memo.valid && memo.entries == len(entries) && memo.last.Equal(last) && memo.days == days && memo.today == today {
-		return memo.summary
-	}
-	*memo = statsMemo{
-		summary: history.Summarize(entries, now, days),
-		entries: len(entries), last: last, days: days, today: today, valid: true,
-	}
-	return memo.summary
-}
-
 var statsRanges = []int{7, 14, 30}
 
 type statsKey struct {
@@ -134,13 +107,13 @@ func (a *app) statsPage() {
 		ui.Column().Style(s.MaxWidth(780), s.Gap(16)).Children(func() {
 			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
 				settingLabel("Listening stats", "From plays on this device.").Style(s.Grow(1))
-				m3.ButtonGroup("stats-range", picked, []string{"7 days", "14 days", "30 days"}, nil)
+				m3.ButtonGroup("stats-range", picked, []string{"7 days", "14 days", "30 days"})
 			})
 			region(a, "the stats", func() statsKey {
 				a.t.stats.Get()
 				return statsKey{a.statsRangeDays, a.historyRev.Get(), len(a.history.Get()), a.historyLoaded.Get()}
 			}, func(statsKey) {
-				summary := a.statsSummary(ui.Current().Now(), a.statsRangeDays)
+				summary := history.Summarize(a.history.Peek(), ui.Current().Now(), a.statsRangeDays)
 				if summary.Plays == 0 && a.historyLoaded.Peek() {
 					a.message(m3.IconTrending, "No plays yet", "Songs you listen to in Meiro are counted here, for the last "+strconv.Itoa(a.statsRangeDays)+" days.", "", nil)
 					return
