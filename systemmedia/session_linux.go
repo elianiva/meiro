@@ -76,12 +76,6 @@ func New(controls Controls) (Session, error) {
 			defer s.mu.Unlock()
 			return s.state
 		},
-		seek: func(position time.Duration) {
-			if controls.Seek == nil {
-				return
-			}
-			controls.Seek(position)
-		},
 	}
 	if err := conn.Export(root, objectPath, rootInterface); err != nil {
 		return closeOnError(fmt.Errorf("export MPRIS root interface: %w", err))
@@ -197,12 +191,6 @@ func propertyMap(controls Controls) prop.Map {
 }
 
 func (s *linuxSession) Update(state State) error {
-	if state.Status == "" {
-		state.Status = Stopped
-	}
-	if !state.Loop.valid() {
-		state.Loop = LoopNone
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
@@ -263,7 +251,7 @@ func (s *linuxSession) Update(state State) error {
 	}
 	seeked := s.hasState && state.SeekVersion != s.state.SeekVersion
 	positionChangedWhilePaused := state.Status != Playing && state.Position != s.state.Position
-	if !s.hasState || statusChanged || seeked || positionChangedWhilePaused || durationDistance(state.Position, s.state.Position) > seekJumpThreshold || time.Since(s.lastPos) >= time.Second {
+	if !s.hasState || statusChanged || seeked || positionChangedWhilePaused || (state.Position-s.state.Position).Abs() > seekJumpThreshold || time.Since(s.lastPos) >= time.Second {
 		if err := s.setProperty("Position", int64(state.Position/time.Microsecond)); err != nil {
 			return s.fail(err)
 		}
@@ -398,7 +386,6 @@ func (*mprisRoot) Quit() *dbus.Error  { return nil }
 type mprisPlayer struct {
 	controls Controls
 	state    func() State
-	seek     func(time.Duration)
 }
 
 func (api *mprisPlayer) Next() *dbus.Error      { call(api.controls.Next); return nil }
@@ -411,7 +398,7 @@ func (api *mprisPlayer) SeekBy(offset int64) *dbus.Error {
 	state := api.state()
 	const bound = 1 << 62
 	offset = max(-bound, min(bound, offset))
-	api.seek(clampPosition(state.Position.Microseconds()+offset, state.Duration))
+	api.controls.Seek(clampPosition(state.Position.Microseconds()+offset, state.Duration))
 	return nil
 }
 
@@ -420,7 +407,7 @@ func (api *mprisPlayer) SetPosition(trackID dbus.ObjectPath, position int64) *db
 	if trackID != trackPath(state) || position < 0 || (state.Duration > 0 && position > state.Duration.Microseconds()) {
 		return nil
 	}
-	api.seek(clampPosition(position, state.Duration))
+	api.controls.Seek(clampPosition(position, state.Duration))
 	return nil
 }
 

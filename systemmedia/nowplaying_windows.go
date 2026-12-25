@@ -26,7 +26,6 @@ type mediaTransport struct {
 
 	mu            sync.Mutex
 	closed        bool
-	hasState      bool
 	state         State
 	stateAt       time.Time
 	showing       bool
@@ -49,14 +48,8 @@ func (m *mediaTransport) command(cmd mygo.MediaCommand, position time.Duration) 
 	switch cmd {
 	case mygo.MediaPlay:
 		fn = m.controls.Play
-		if fn == nil {
-			fn = m.controls.Toggle
-		}
 	case mygo.MediaPause:
 		fn = m.controls.Pause
-		if fn == nil {
-			fn = m.controls.Toggle
-		}
 	case mygo.MediaNext:
 		fn = m.controls.Next
 	case mygo.MediaPrevious:
@@ -118,7 +111,7 @@ func (m *mediaTransport) update(state State) {
 		m.remember(state)
 		return
 	}
-	if !m.hasState || state.VideoID != m.state.VideoID || state.ArtworkURL != m.state.ArtworkURL {
+	if state.VideoID != m.state.VideoID || state.ArtworkURL != m.state.ArtworkURL {
 		m.dropArtwork()
 		if state.ArtworkURL != "" && m.load != nil {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -128,12 +121,12 @@ func (m *mediaTransport) update(state State) {
 	}
 	commands := mediaCommands(state)
 	switch {
-	case !m.showing || !state.sameMetadata(m.state) || state.Album != m.state.Album || commands != m.commands:
+	case !m.showing || !state.sameMetadata(m.state) || commands != m.commands:
 		m.publish(state, commands)
 	case state.Status != m.state.Status,
 		state.Status != Playing && state.Position != m.state.Position,
 		state.SeekVersion != m.state.SeekVersion,
-		state.Status == Playing && durationDistance(state.Position, m.infoPosition+time.Since(m.infoAt)) > positionDriftTolerance:
+		state.Status == Playing && (state.Position-m.infoPosition-time.Since(m.infoAt)).Abs() > positionDriftTolerance:
 		m.np.SetPlayback(playbackState(state.Status), state.Position)
 		m.infoPosition, m.infoAt = state.Position, time.Now()
 	}
@@ -141,7 +134,7 @@ func (m *mediaTransport) update(state State) {
 }
 
 func (m *mediaTransport) remember(state State) {
-	m.state, m.stateAt, m.hasState = state, time.Now(), true
+	m.state, m.stateAt = state, time.Now()
 }
 
 func (m *mediaTransport) publish(state State, commands mygo.MediaCommand) {
@@ -182,14 +175,7 @@ func (m *mediaTransport) fetchArtwork(ctx context.Context, url string, generatio
 		return
 	}
 	m.artwork = data
-	state := m.state
-	if state.Status == Playing {
-		state.Position += time.Since(m.stateAt)
-		if state.Duration > 0 && state.Position > state.Duration {
-			state.Position = state.Duration
-		}
-	}
-	m.publish(state, m.commands)
+	m.publish(m.state.after(time.Since(m.stateAt)), m.commands)
 }
 
 func (m *mediaTransport) close() {

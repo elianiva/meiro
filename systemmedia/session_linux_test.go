@@ -70,7 +70,7 @@ func TestMPRISSessionPublishesStateAndForwardsCommands(t *testing.T) {
 	state := State{
 		VideoID: "video-1", Title: "A song", Artist: "An artist", Album: "An album",
 		ArtworkURL: "https://lh3.googleusercontent.com/cover=w544-h544-l90-rj", Duration: 3 * time.Minute,
-		Position: 17 * time.Second, Status: Playing, Volume: 0.7,
+		Position: 17 * time.Second, Status: Playing, Loop: LoopNone, Volume: 0.7,
 		CanPlay: true, CanPause: true, CanNext: true, CanPrevious: true, CanSeek: true,
 	}
 	if err := linux.Update(state); err != nil {
@@ -173,19 +173,11 @@ func TestMPRISSessionPublishesStateAndForwardsCommands(t *testing.T) {
 		}
 	}
 	trackID := metadata["mpris:trackid"].Value().(dbus.ObjectPath)
-	for _, test := range []struct {
-		name     string
-		position time.Duration
-		want     time.Duration
-	}{
-		{"in range", 12 * time.Second, 12 * time.Second},
-	} {
-		if err := object.Call(playerInterface+".SetPosition", 0, trackID, int64(test.position/time.Microsecond)).Err; err != nil {
-			t.Fatalf("%s: %v", test.name, err)
-		}
-		if got := <-seeks; got != test.want {
-			t.Errorf("SetPosition %s = %v, want %v", test.name, got, test.want)
-		}
+	if err := object.Call(playerInterface+".SetPosition", 0, trackID, int64(12*time.Second/time.Microsecond)).Err; err != nil {
+		t.Fatal(err)
+	}
+	if got := <-seeks; got != 12*time.Second {
+		t.Errorf("SetPosition = %v, want 12s", got)
 	}
 	for _, position := range []time.Duration{-time.Second, 4 * time.Minute} {
 		if err := object.Call(playerInterface+".SetPosition", 0, trackID, int64(position/time.Microsecond)).Err; err != nil {
