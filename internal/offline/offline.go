@@ -208,12 +208,25 @@ func Download(ctx context.Context, dir, videoID, streamURL string) (string, erro
 		return "", err
 	}
 	defer fsutil.RemoveAll(filepath.Dir(temp))
+	// The index lists the song as soon as this returns, so the audio must
+	// survive a power cut by then.
+	if err := syncFile(temp); err != nil {
+		return "", err
+	}
 	sum := sha256.Sum256([]byte(videoID))
 	name := hex.EncodeToString(sum[:]) + filepath.Ext(temp)
 	if err := os.Rename(temp, filepath.Join(dir, name)); err != nil {
 		return "", err
 	}
 	return name, nil
+}
+
+func syncFile(path string) error {
+	file, err := os.OpenFile(path, os.O_RDWR, 0) // Windows syncs only files open for writing
+	if err != nil {
+		return err
+	}
+	return errors.Join(file.Sync(), file.Close())
 }
 
 type Writer struct{ fsutil.Writer }
