@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -12,6 +13,7 @@ import (
 
 func (a *app) writeBehind(key string, write func(ctx context.Context, client *youtube.Client) error, done func(err error)) {
 	a.writing[key] = true
+	a.refreshPage()
 	client := a.client()
 	spawnTimeout(a, writeTimeout, func(ctx context.Context) error {
 		return write(ctx, client)
@@ -21,6 +23,7 @@ func (a *app) writeBehind(key string, write func(ctx context.Context, client *yo
 		}
 		delete(a.writing, key)
 		done(err)
+		a.refreshPage()
 	})
 }
 
@@ -86,29 +89,37 @@ func (a *app) rateTrack(item youtube.MusicItem, rating youtube.LikeStatus, done 
 func (a *app) eachItem(fn func(*youtube.MusicItem)) {
 	a.editCurrent(fn)
 	a.queue.each(fn)
-	each := func(items []youtube.MusicItem) {
-		for i := range items {
-			fn(&items[i])
-		}
+	a.page.Peek().feed.each(fn)
+	a.search.each(fn)
+	for i := range a.nowPlaying.related.items {
+		fn(&a.nowPlaying.related.items[i])
 	}
-	for _, feed := range []*pageState{&a.page.Peek().feed, &a.search.pageState} {
-		each(feed.items)
-		for i := range feed.sections {
-			each(feed.sections[i].Items)
-		}
-	}
-	each(a.nowPlaying.related.items)
 	a.page.Peek().changed()
 	a.touch(a.t.library)
 }
 
+// setLike gives every copy of a song the rating, those on the pages kept for
+// going back included. Liked Music and the library are dropped instead: what
+// they list depends on the ratings.
 func (a *app) setLike(videoID string, status youtube.LikeStatus) {
-	a.eachItem(func(item *youtube.MusicItem) {
+	rate := func(item *youtube.MusicItem) {
 		if item.VideoID == videoID {
 			item.Like = status
 		}
-	})
-	a.pages.Clear()
+	}
+	a.eachItem(rate)
+	if a.rated == nil {
+		a.rated = make(map[string]youtube.LikeStatus)
+	}
+	a.rated[videoID] = status
+	for location, page := range a.pages.All() {
+		if r, id := a.routeAt(location); r.id == routeLibrary || r.id == routePlaylist && strings.TrimPrefix(id, "VL") == likedMusicID {
+			a.pages.Delete(location)
+			continue
+		}
+		page.feed.each(rate)
+		page.rowsDirty = true
+	}
 }
 
 func (a *app) learnLikes(items []youtube.MusicItem) {
@@ -130,6 +141,7 @@ func (a *app) learnLikes(items []youtube.MusicItem) {
 
 func (a *app) forgetAccountState() {
 	clear(a.writing)
+	clear(a.rated)
 	a.page.Peek().library, a.page.Peek().subscription = youtube.LibraryState{}, youtube.Subscription{}
 	a.eachItem(func(item *youtube.MusicItem) { item.Like, item.Library = youtube.LikeUnknown, nil })
 }
