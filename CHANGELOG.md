@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
 
+### Fixed
+
+- **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
+
 ## [0.9.8] - 2026-12-25
 
 ### Changed
