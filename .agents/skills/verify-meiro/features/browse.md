@@ -8,6 +8,7 @@ A user opens the pages in the rail, follows an item into an album, playlist or a
 - `browse-open` follows an item from Home into its page.
 - `browse-quick-picks` puts Quick picks first on Home. YouTube renamed it Song mixes in late 2026; `isQuickPicks` knows both. `GetHomeFeed` reads up to four more pages to find it; `TestHomeFeedLeadsWithQuickPicks` covers the order, the page limit and a failing page.
 - `browse-back` restores the scroll position of the page left.
+- `browse-saved-home` shows the Home of the last run at the start, then refreshes it (`savedhome.go`). `startHome` in `savedhome_test.go` starts the app again on the same files with its background work held.
 - `browse-pull-refresh` loads a page again by pulling it down from its top.
 - `browse-album-cover` loads an album's own artwork when its header is nested in the primary tab, including navigation from the player's album credit.
 - `browse-new-route` covers a page added to `routes` in `routes.go`.

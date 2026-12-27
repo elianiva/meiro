@@ -163,6 +163,12 @@ func (c *credentials) delete(ctx context.Context) error {
 
 var errSessionGone = errors.New("YouTube did not recognise the cookie as a signed-in session; it may have expired")
 
+// The session works, but not for the account that was chosen.
+var (
+	errAccountUnnamed = errors.New("YouTube returned no email address for the selected Google account; Meiro could not verify your selection")
+	errOtherAccount   = errors.New("YouTube returned a different Google account than the one you selected; Meiro did not save the session")
+)
+
 func verifyAccountDetails(ctx context.Context, client *youtube.Client, from sessionSource) (*youtube.AccountDetails, error) {
 	details, err := client.GetAccountDetails(ctx)
 	if errors.Is(err, youtube.ErrUnauthorized) {
@@ -176,10 +182,10 @@ func verifyAccountDetails(ctx context.Context, client *youtube.Client, from sess
 	}
 	if from.email != "" {
 		if details.Email == "" {
-			return nil, errors.New("YouTube returned no email address for the selected Google account; Meiro could not verify your selection")
+			return nil, errAccountUnnamed
 		}
 		if !strings.EqualFold(details.Email, from.email) {
-			return nil, errors.New("YouTube returned a different Google account than the one you selected; Meiro did not save the session")
+			return nil, errOtherAccount
 		}
 	}
 	return details, nil
@@ -310,6 +316,9 @@ func (a *app) useSession(s *session, from sessionSource) {
 		a.settings.AccountIndex, a.settings.AccountEmail = s.accountIndex, s.details.Email
 		a.saveSettings()
 	}
+	if a.home.account != a.homeAccountOf(s) {
+		a.home.forget()
+	}
 	a.accountChanged(!first)
 	a.offerPremium()
 	spawnTimeout(a, credentialTimeout, func(ctx context.Context) []youtube.AccountChannel {
@@ -363,14 +372,22 @@ func (a *app) endSession(reason string) {
 	had := prev != nil
 	a.finishEpisodeProgress(false)
 	a.account.session.Set(nil)
+	saved := a.savedHomePage()
+	a.home.forget()
+	a.home.public = true
 	a.syncAudioAuth()
 	a.account.expired.Set("")
 	a.account.signIn.err.Set(reason)
 	if reason != "" {
 		a.say(reason)
 	}
-	if had {
+	switch {
+	case had:
 		a.accountChanged(true)
+	case saved != nil && saved == a.page.Peek():
+		a.reloadPage()
+	case saved != nil:
+		a.pages.Delete(navID(routeHome))
 	}
 }
 
@@ -392,18 +409,29 @@ func (a *app) stopAccountWork() {
 
 // accountChanged resets what the app learned from the previous account. The
 // first session after a start keeps the ratings restored with the queue, since
-// signing in again is not a change of account.
+// signing in again is not a change of account. If it restored the session that
+// the saved Home on show belongs to, that stays while it loads again.
 func (a *app) accountChanged(forgetRatings bool) {
 	a.cancelSuggestions()
+	home := a.savedHomePage()
+	if forgetRatings || a.home.sections == nil {
+		home = nil
+	}
 	a.pages.Clear()
+	if home != nil {
+		a.pages.Put(navID(routeHome), home)
+	}
 	a.historyRemote.reset()
 	a.bumpHistory()
 	if forgetRatings {
 		a.forgetAccountState()
 	}
-	if r, _ := a.route(); r.load != nil {
+	switch r, _ := a.route(); {
+	case home != nil && home == a.page.Peek():
+		a.refreshPage()
+	case r.load != nil:
 		a.reloadPage()
-	} else if r.id == routeHistory {
+	case r.id == routeHistory:
 		a.loadRemoteHistory()
 	}
 }
@@ -419,6 +447,7 @@ func (a *app) restoreAccount() {
 	attempt := acc.creds.attempt.Load()
 	startTask(a, &acc.restore, accountTimeout+signInTimeout, func(ctx context.Context) (renewedSession, error) {
 		cookie, err := acc.creds.load(ctx)
+		a.offerSavedHome(ctx, cookie, err, from)
 		if err != nil {
 			return renewedSession{}, err
 		}
@@ -431,7 +460,15 @@ func (a *app) restoreAccount() {
 			a.expireSession()
 		case err != nil:
 			log.Printf("account: could not restore session: %v", err)
-			a.endSession("Could not restore your YouTube Music session: " + err.Error())
+			reason := "Could not restore your YouTube Music session: " + err.Error()
+			if errors.Is(err, errAccountUnnamed) || errors.Is(err, errOtherAccount) {
+				a.endSession(reason)
+				return
+			}
+			// Nobody refused the session, and the next start tries it again: its
+			// saved Home stays.
+			acc.signIn.err.Set(reason)
+			a.say(reason)
 		default:
 			a.useSession(res.session, from)
 		}

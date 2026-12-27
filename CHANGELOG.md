@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
 - **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
+- **Home shows at once when you start Meiro.** Meiro keeps the last Home on your computer, shows it right away, even without a connection, and then loads the new one in the background. The new Home waits while you scroll, browse a shelf or use a menu. If Meiro cannot refresh Home, it tells you. Only the account and channel that loaded a Home see it again, and signing out or switching accounts deletes the saved copy.
+
+### Fixed
+
+- **Cards keep the colors of your theme.** After another part of the window closed or changed, cards that appeared as you scrolled could take the default purple colors instead of yours.
 
 ## [0.9.8] - 2026-12-25
 

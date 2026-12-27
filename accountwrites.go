@@ -91,6 +91,7 @@ func (a *app) eachItem(fn func(*youtube.MusicItem)) {
 	a.queue.each(fn)
 	a.page.Peek().feed.each(fn)
 	a.search.each(fn)
+	a.home.each(fn)
 	for i := range a.nowPlaying.related.items {
 		fn(&a.nowPlaying.related.items[i])
 	}
