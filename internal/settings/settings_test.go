@@ -25,6 +25,7 @@ func TestWriterAndLoadRoundTripGeneratedSettings(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		s := Defaults()
 		s.Seed, s.Mode, s.Zoom, s.Volume, s.CacheSongs, s.TrayMark = fmt.Sprintf("#%06x", rapid.IntRange(0, 0xffffff).Draw(t, "seed")), rapid.SampledFrom([]string{"system", "light", "dark"}).Draw(t, "mode"), rapid.IntRange(MinZoom, MaxZoom).Draw(t, "zoom"), rapid.Float64Range(0, 100).Draw(t, "volume"), rapid.IntRange(0, 100).Draw(t, "cache"), rapid.SampledFrom([]TrayMark{TrayMarkWordmark, TrayMarkOMark}).Draw(t, "mark")
+		s.AppIcon = rapid.SampledFrom([]AppIcon{AppIconDefault, AppIconCircleBlue, AppIconCircleWhite, AppIconSquircleBlue, AppIconSquircleWhite}).Draw(t, "appIcon")
 		s.Recent, s.Shortcuts, s.CloseToTray, s.MCPControl, s.ShowTray, s.NotifyTrack = rapid.SliceOfN(rapid.String(), 0, maxRecent).Draw(t, "recent"), rapid.MapOfN(rapid.String(), rapid.String(), 0, 3).Draw(t, "shortcuts"), rapid.Ptr(rapid.Bool(), true).Draw(t, "close"), rapid.Bool().Draw(t, "mcp"), rapid.Bool().Draw(t, "tray"), rapid.Bool().Draw(t, "notify")
 		w := &Writer{Path: path}
 		w.Save(&s)
@@ -42,11 +43,11 @@ func TestLoadRepairsOutOfRangeGeneratedValues(t *testing.T) {
 		zoom := rapid.OneOf(rapid.Just([2]int{0, DefaultZoom}), rapid.Map(rapid.IntRange(-500, -1), func(x int) [2]int { return [2]int{x, MinZoom} }), rapid.Map(rapid.IntRange(1, MinZoom-1), func(x int) [2]int { return [2]int{x, MinZoom} }), rapid.Map(rapid.IntRange(MaxZoom+1, 500), func(x int) [2]int { return [2]int{x, MaxZoom} })).Draw(t, "zoom")
 		cross := rapid.OneOf(rapid.Just([2]int{0, DefaultCrossfade}), rapid.Map(rapid.IntRange(-10, -1), func(x int) [2]int { return [2]int{x, MinCrossfade} }), rapid.Map(rapid.IntRange(MaxCrossfade+1, 50), func(x int) [2]int { return [2]int{x, MaxCrossfade} })).Draw(t, "cross")
 		recent := rapid.SliceOfN(rapid.String(), maxRecent, maxRecent+3).Draw(t, "recent")
-		bad := Settings{Volume: rapid.OneOf(rapid.Float64Range(-100, -0.01), rapid.Float64Range(100.01, 200)).Draw(t, "volume"), Zoom: zoom[0], CrossfadeSeconds: cross[0], Recent: recent, CacheSongs: rapid.IntRange(-10, -1).Draw(t, "cache"), Seed: rapid.SampledFrom([]string{"", "red", "#12345", "#gggggg"}).Draw(t, "seed"), TrayMark: rapid.SampledFrom([]TrayMark{"", "unexpected"}).Draw(t, "mark")}
+		bad := Settings{Volume: rapid.OneOf(rapid.Float64Range(-100, -0.01), rapid.Float64Range(100.01, 200)).Draw(t, "volume"), Zoom: zoom[0], CrossfadeSeconds: cross[0], Recent: recent, CacheSongs: rapid.IntRange(-10, -1).Draw(t, "cache"), Seed: rapid.SampledFrom([]string{"", "red", "#12345", "#gggggg"}).Draw(t, "seed"), TrayMark: rapid.SampledFrom([]TrayMark{"", "unexpected"}).Draw(t, "mark"), AppIcon: rapid.SampledFrom([]AppIcon{"", "unexpected"}).Draw(t, "appIcon")}
 		data, _ := json.Marshal(bad)
 		expect(t, os.WriteFile(path, data, 0o600) == nil, "write settings")
 		d, got := Defaults(), Load(path)
-		expect(t, got.Volume == d.Volume && got.CacheSongs == d.CacheSongs && got.Seed == d.Seed && got.TrayMark == d.TrayMark && got.Zoom == zoom[1] && got.CrossfadeSeconds == cross[1] && slices.Equal(got.Recent, recent[:maxRecent]), "repaired %+v", got)
+		expect(t, got.Volume == d.Volume && got.CacheSongs == d.CacheSongs && got.Seed == d.Seed && got.TrayMark == d.TrayMark && got.AppIcon == d.AppIcon && got.Zoom == zoom[1] && got.CrossfadeSeconds == cross[1] && slices.Equal(got.Recent, recent[:maxRecent]), "repaired %+v", got)
 	})
 }
 

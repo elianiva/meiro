@@ -19,6 +19,7 @@ type desktop struct {
 	awake             func()
 	tray              *mygo.Tray
 	trayIcon          string
+	appIcon           settings.AppIcon
 	mini              mini
 	notch             notchWindow
 	notification      *mygo.Notification
@@ -158,7 +159,7 @@ func (d *desktop) setOpenAtLogin(on bool) {
 	}
 }
 
-func (d *desktop) setTray(on bool, mark settings.TrayMark, tip string, mini func(), shown func(bool)) {
+func (d *desktop) setTray(on bool, mark settings.TrayMark, appIcon settings.AppIcon, tip string, mini func(), shown func(bool)) {
 	if d == nil {
 		return
 	}
@@ -175,8 +176,8 @@ func (d *desktop) setTray(on bool, mark settings.TrayMark, tip string, mini func
 		return
 	}
 	if d.tray == nil {
-		name := trayIconName(runtime.GOOS, mark)
-		icon, err := trayIcon(name)
+		name := trayIconName(runtime.GOOS, mark, appIcon)
+		icon, err := loadTrayIcon(runtime.GOOS, name, appIcon)
 		if err != nil {
 			log.Printf("tray icon unavailable: %v", err)
 		}
@@ -200,9 +201,9 @@ func (d *desktop) setTray(on bool, mark settings.TrayMark, tip string, mini func
 		d.tray, d.trayIcon, d.trayShown = tray, name, tip
 		return
 	}
-	name := trayIconName(runtime.GOOS, mark)
+	name := trayIconName(runtime.GOOS, mark, appIcon)
 	if name != d.trayIcon {
-		icon, err := trayIcon(name)
+		icon, err := loadTrayIcon(runtime.GOOS, name, appIcon)
 		if err != nil {
 			log.Printf("tray icon unavailable: %v", err)
 		} else if err := d.tray.SetIcon(icon, trayIconTemplate(runtime.GOOS)); err != nil {
@@ -226,6 +227,13 @@ func linuxTrayMenu(openMiniPlayer, openMeiro func()) *mygo.Menu {
 	})
 }
 
+func loadTrayIcon(goos, name string, appIcon settings.AppIcon) ([]byte, error) {
+	if goos == "windows" {
+		return appIconPNG(appIcon)
+	}
+	return trayIcon(name)
+}
+
 func trayIcon(name string) ([]byte, error) {
 	dir, err := mygo.App.Path(mygo.PathResources)
 	if err != nil {
@@ -234,9 +242,9 @@ func trayIcon(name string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(dir, name))
 }
 
-func trayIconName(goos string, mark settings.TrayMark) string {
+func trayIconName(goos string, mark settings.TrayMark, appIcon settings.AppIcon) string {
 	if goos == "windows" {
-		return "icon.png"
+		return appIconFile(appIcon)
 	}
 	if trayMarkSupported(goos) && mark == settings.TrayMarkOMark {
 		return "tray-o-mark.png"
@@ -397,7 +405,8 @@ func (a *app) setupDesktop() {
 
 func (a *app) syncDesktop() {
 	a.desktop.keepAwake(a.loading() || (a.player.Active() && !a.player.Paused() && !a.player.Ended()))
-	a.desktop.setTray(a.trayEnabled(), a.settings.TrayMark, a.trayTip(), a.miniPlayer, a.setMiniShown)
+	a.desktop.setAppIcon(a.settings.AppIcon)
+	a.desktop.setTray(a.trayEnabled(), a.settings.TrayMark, a.settings.AppIcon, a.trayTip(), a.miniPlayer, a.setMiniShown)
 	a.desktop.setTitle(a.windowTitle())
 	a.syncThumbBar()
 	a.syncNotch()

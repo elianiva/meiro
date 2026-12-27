@@ -61,7 +61,7 @@ var settingsRows = []settingsRow{
 	{key: "listenbrainz", search: "listenbrainz scrobbling music service token server self-hosted koito", card: (*app).listenBrainzCard},
 
 	{key: "h-look", heading: "Appearance and sound"},
-	{key: "appearance", search: "theme appearance system light dark colour color colours colors violet indigo blue sky teal green lime amber orange red rose orchid hue palette tonal spot vibrant expressive neutral monochrome artwork dynamic matugen source wavy progress wave flat bar", card: (*app).appearanceCard},
+	{key: "appearance", search: "theme appearance system light dark colour color colours colors violet indigo blue sky teal green lime amber orange red rose orchid hue palette tonal spot vibrant expressive neutral monochrome artwork dynamic matugen source wavy progress wave flat bar change icon app icon circle squircle white", card: (*app).appearanceCard},
 	{key: "sound", search: "sound audio normalize loudness logarithmic equaliser volume", card: (*app).soundCard},
 
 	{key: "h-playback", heading: "Playback"},
@@ -337,6 +337,15 @@ func (a *app) appearanceCard() {
 		// a flat line for those who would rather it kept still.
 		settingSwitchRow("Wavy progress bar", "Draw the position slider as a wave that moves while music plays. Turn it off for a flat bar.",
 			"Use wavy progress bar", wavy)
+
+		ui.Column().Style(s.Gap(14)).Children(func() {
+			settingLabel("Change icon", "Choose the icon used across Meiro.")
+			ui.Row().Style(s.Gap(12), s.Wrap(true)).Children(func() {
+				for _, opt := range appIcons {
+					a.appIconTile(opt)
+				}
+			})
+		})
 
 		ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
 			settingLabel("Zoom", "Make everything larger or smaller.").Style(s.Grow(1))
@@ -670,6 +679,48 @@ func (a *app) styleTile(style m3.Style) {
 			m3.EmphasizedText(m3.TitleSmall, style.String()).Style(s.TextColor(func() s.Color { return preview.Get().OnPrimaryContainer }))
 			m3.Text(m3.BodySmall, style.Blurb()).Style(s.TextColor(func() s.Color { return preview.Get().OnPrimaryContainer.Alpha(0.8) }), s.MaxLines(2))
 		})
+	})
+}
+
+func (a *app) appIconTile(opt appIconOption) {
+	selected := derive(func() bool { return a.settings.AppIcon == opt.id }, a.t.settings)
+	hovered := ui.NewSignal(false)
+	b := ui.ButtonBase().Key("app-icon-"+string(opt.id)).
+		Style(s.Direction(s.Vertical), s.Align(s.Center), s.Width(108), s.Padding(12, 8), s.Gap(8), s.Radius(m3.Large),
+			s.Background(func() s.Color {
+				sc := a.scheme()
+				switch {
+				case selected.Get():
+					return sc.PrimaryContainer
+				case hovered.Get():
+					return sc.OnSurface.Alpha(m3.StateHover)
+				}
+				return sc.SurfaceContainer
+			}),
+			s.BorderWidth(2),
+			s.BorderColor(func() s.Color {
+				if selected.Get() {
+					return a.scheme().Primary
+				}
+				return s.Transparent
+			}),
+			s.Cursor(s.CursorPointer)).
+		Label(opt.label).Tooltip(opt.label).OnHover(func(in bool) { hovered.Set(in) }).
+		OnClick(a.on(func() {
+			a.settings.AppIcon = opt.id
+			a.syncDesktop()
+			a.saveSettings()
+		}))
+	b.Children(func() {
+		if src := appIconPreview(opt.id); src != nil {
+			ui.Image(src).Fit(ui.Contain).Style(s.Width(48), s.Height(48))
+		}
+		m3.Text(m3.LabelMedium, opt.label).Style(s.TextAlign(s.Center), s.MaxLines(1), s.TextColor(func() s.Color {
+			if selected.Get() {
+				return a.scheme().OnPrimaryContainer
+			}
+			return a.scheme().OnSurface
+		}))
 	})
 }
 

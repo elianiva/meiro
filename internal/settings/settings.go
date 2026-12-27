@@ -51,6 +51,7 @@ type Settings struct {
 	ShowTray           bool              `json:"showTray"`
 	ShowNotch          bool              `json:"showNotch"`
 	TrayMark           TrayMark          `json:"trayMark"`
+	AppIcon            AppIcon           `json:"appIcon,omitempty"`
 	DiscordPresence    bool              `json:"discordPresence,omitempty"`
 	CloseToTray        *bool             `json:"closeToTray,omitempty"`
 	OpenAtLogin        bool              `json:"openAtLogin"`
@@ -92,9 +93,27 @@ const (
 	TrayMarkOMark    TrayMark = "o"
 )
 
+type AppIcon string
+
+const (
+	AppIconDefault       AppIcon = "default"
+	AppIconCircleBlue    AppIcon = "circle-blue"
+	AppIconCircleWhite   AppIcon = "circle-white"
+	AppIconSquircleBlue  AppIcon = "squircle-blue"
+	AppIconSquircleWhite AppIcon = "squircle-white"
+)
+
+func (i AppIcon) Valid() bool {
+	switch i {
+	case AppIconDefault, AppIconCircleBlue, AppIconCircleWhite, AppIconSquircleBlue, AppIconSquircleWhite:
+		return true
+	}
+	return false
+}
+
 func Defaults() Settings {
 	return Settings{
-		Seed: "#6750a4", Mode: "system", Volume: 70, AutoPlay: true, CacheSongs: audio.DefaultLimit, NotifyTrack: runtime.GOOS != "darwin", ShowTray: runtime.GOOS != "darwin", TrayMark: TrayMarkWordmark,
+		Seed: "#6750a4", Mode: "system", Volume: 70, AutoPlay: true, CacheSongs: audio.DefaultLimit, NotifyTrack: runtime.GOOS != "darwin", ShowTray: runtime.GOOS != "darwin", TrayMark: TrayMarkWordmark, AppIcon: AppIconDefault,
 		Zoom: DefaultZoom, ShowNotch: true, CrossfadeSeconds: DefaultCrossfade, WavyProgress: true,
 	}
 }
@@ -232,6 +251,9 @@ func Parse(data []byte) (Settings, error) {
 	}
 	if read.TrayMark != TrayMarkWordmark && read.TrayMark != TrayMarkOMark {
 		read.TrayMark = defaults.TrayMark
+	}
+	if !read.AppIcon.Valid() {
+		read.AppIcon = defaults.AppIcon
 	}
 	read.Zoom = ClampZoom(read.Zoom)
 	macOSPresentsPlaybackItself := runtime.GOOS == "darwin"

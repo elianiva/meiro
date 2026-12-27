@@ -42,13 +42,14 @@ func TestTrayIconsFollowPlatform(tb *testing.T) {
 	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		goos := rapid.SampledFrom([]string{"windows", "darwin", "linux", "freebsd"}).Draw(t, "goos")
 		mark := rapid.SampledFrom([]settings.TrayMark{settings.TrayMarkWordmark, settings.TrayMarkOMark}).Draw(t, "mark")
+		icon := rapid.SampledFrom(appIcons).Draw(t, "appIcon")
 		want := "tray-wordmark.png"
 		if goos == "windows" {
-			want = "icon.png"
+			want = icon.file
 		} else if (goos == "darwin" || goos == "linux") && mark == settings.TrayMarkOMark {
 			want = "tray-o-mark.png"
 		}
-		must(r, trayIconName(goos, mark) == want, "trayIconName(%q, %q) = %q, want %q", goos, mark, trayIconName(goos, mark), want)
+		must(r, trayIconName(goos, mark, icon.id) == want, "trayIconName(%q, %q, %q) = %q, want %q", goos, mark, icon.id, trayIconName(goos, mark, icon.id), want)
 		must(r, trayIconTemplate(goos) == (goos != "windows"), "trayIconTemplate(%q) wrong", goos)
 	})
 }

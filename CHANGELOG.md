@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Change icon.** Pick between the default icon and four alternate circle or squircle icons in Appearance settings; the choice applies across the window, taskbar, Dock, and Windows tray.
+
 ## [0.9.8] - 2026-12-25
 
 ### Changed

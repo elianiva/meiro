@@ -106,6 +106,7 @@ go_library(
         "accountwrites.go",
         "ai_filter.go",
         "app.go",
+        "appicon.go",
         "blocked_artists.go",
         "browse.go",
         "collections.go",
@@ -169,7 +170,14 @@ go_library(
         "upnext.go",
         "zoom.go",
     ],
-    embedsrcs = ["fonts/GoogleSans.ttf"],
+    embedsrcs = [
+        "fonts/GoogleSans.ttf",
+        "resources/icon.png",
+        "resources/icon-alt-circle-blue.png",
+        "resources/icon-alt-circle-white.png",
+        "resources/icon-alt-squircle-blue.png",
+        "resources/icon-alt-squircle-white.png",
+    ],
     importpath = "github.com/elianiva/meiro",
     visibility = ["//visibility:private"],
     deps = [
@@ -235,6 +243,7 @@ go_test(
     srcs = [
         "accountview_test.go",
         "ai_filter_test.go",
+        "appicon_test.go",
         "blocked_artists_test.go",
         "crash_test.go",
         "downloads_test.go",
