@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
 - **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
+- **The Library shows its first items right away.** Meiro used to wait for your whole library before it showed any of it, about 15 seconds for 1,000 items. Items now appear as they arrive, and what you already see stays in place.
 
 ## [0.9.8] - 2026-12-25
 

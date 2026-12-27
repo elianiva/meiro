@@ -52,6 +52,15 @@ type pageRow struct {
 	song *youtube.MusicItem
 }
 
+// gridCard is a card of a line of the grid. The empty array of funcs, which ==
+// cannot compare, has ui.For compare what the item points to rather than the
+// pointers, so a card read again and found the same stays as it is.
+type gridCard struct {
+	item youtube.MusicItem
+	view cardView
+	_    [0]func()
+}
+
 // pageList is the page of a route without a view of its own: the rows of
 // the feed in one virtual list. It is made once per visit of the page; the
 // rows are kept in a signal that the topics of what they show wake.
@@ -95,6 +104,12 @@ func (a *app) pageList() {
 				pr.position, pr.track, pr.queue = 0, noTrack, nil
 				pr.numbered = false
 			}
+			if row.kind == rowGrid {
+				// The line follows its cards itself, so that one more on it
+				// leaves the others as they are.
+				live[pr.k] = i
+				pr.items, pr.cards, pr.queue, pr.paged = nil, nil, nil, false
+			}
 			out[i] = pr
 		}
 		return out
@@ -120,7 +135,7 @@ func (a *app) pageList() {
 					return shown[i]
 				}
 				return row{track: noTrack}
-			})
+			}, func() { rows.Get() })
 		}).MoveAnimation(rowGlide).
 			Header(func(r pageRow) bool { return r.shelf == "playlist-sort-header" }).
 			RowLabel(func(r pageRow) string { return r.title }).
@@ -192,7 +207,9 @@ func (a *app) pageList() {
 	}
 }
 
-func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current func(k string) row) {
+// rowView shows a row of the page. current is the row of a key as the page has
+// it now; a binding calls follow to run again as the rows change.
+func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current func(k string) row, follow func()) {
 	switch r.kind {
 	case rowHero:
 		a.hero()
@@ -216,7 +233,7 @@ func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current fu
 	case rowColumns:
 		a.columnShelf(r.row)
 	case rowGrid:
-		a.cardGrid(r.row)
+		a.cardGrid(func() row { return current(r.k) }, follow)
 	case rowTrack:
 		// The row as the page has it now: a sort moves a song's row without
 		// making it anew.
@@ -343,7 +360,7 @@ func (a *app) cardShelf(r row) {
 	ui.Column().Children(func() {
 		m3.Carousel(st, r.shelf, shelfGap, pageGutter-8, func() {
 			a.shelfItems(st, len(r.items), func() float32 { return cardWidth }, func(i int) {
-				a.card(r.items[i], r.cards[i], r.queue)
+				a.card(r.items[i], r.cards[i], func() []youtube.MusicItem { return r.queue })
 			})
 		})
 	})
@@ -376,7 +393,7 @@ func gridGap(width float32, columns int) float32 {
 	return max(cardGap, (gridInner(width)-float32(columns)*cardWidth)/float32(columns-1))
 }
 
-func (a *app) cardGrid(r row) {
+func (a *app) cardGrid(line func() row, follow func()) {
 	gap := func() float32 {
 		width := a.listWidth.Get()
 		if width <= 0 {
@@ -385,9 +402,17 @@ func (a *app) cardGrid(r row) {
 		return gridGap(width, gridColumnCount(width))
 	}
 	ui.Row().Style(s.Gap(gap), s.Align(s.Start), s.Padding(0, pageGutter-8, cardGap)).Children(func() {
-		for i, item := range r.items {
-			a.card(item, r.cards[i], r.queue)
-		}
+		ui.For(func() []gridCard {
+			follow()
+			r := line()
+			cards := make([]gridCard, len(r.items))
+			for i, item := range r.items {
+				cards[i] = gridCard{item: item, view: r.cards[i]}
+			}
+			return cards
+		}, func(c gridCard) string { return c.view.key }, func(c gridCard) {
+			a.card(c.item, c.view, func() []youtube.MusicItem { return line().queue })
+		})
 	})
 }
 
@@ -646,7 +671,7 @@ func (a *app) artPixels(pixels int, size float32) int {
 	return pixels
 }
 
-func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicItem) {
+func (a *app) card(item youtube.MusicItem, view cardView, queue func() []youtube.MusicItem) {
 	sc := m3.Live()
 	kind := view.kind
 	key := view.key
@@ -668,7 +693,7 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicI
 			return
 		}
 		a.rememberCover(key, item)
-		a.activate(item, queue)
+		a.activate(item, queue())
 	}))
 	if hasMenu {
 		card.OnPointer(a.menuPointer(card, view.menu))
@@ -733,7 +758,7 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue []youtube.MusicI
 		})
 		if hasMenu {
 			ui.Show(menuOpen, func() {
-				a.cardMenu(a.menu.anchor(view.menu, menuButton), view.menu, item, queue)
+				a.cardMenu(a.menu.anchor(view.menu, menuButton), view.menu, item, queue())
 			})
 		}
 	})

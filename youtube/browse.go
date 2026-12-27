@@ -132,12 +132,16 @@ func (c *Client) GetHistory(ctx context.Context) (*BrowseResult, error) {
 	return c.browse(ctx, "FEmusic_history")
 }
 
-func (c *Client) StreamLibrary(ctx context.Context) (*BrowseResult, error) {
+// StreamLibrary reads every page of the library. Before each page after the
+// first it calls progress, unless that is nil, with what nothing will come in
+// front of: the shelves up to the first that has more to load. The items belong
+// to the result, so progress must not keep them to write to.
+func (c *Client) StreamLibrary(ctx context.Context, progress func(*BrowseResult)) (*BrowseResult, error) {
 	result, err := c.GetLibrary(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.drainBrowse(ctx, result); err != nil {
+	if err := c.drainBrowse(ctx, result, progress); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -145,10 +149,19 @@ func (c *Client) StreamLibrary(ctx context.Context) (*BrowseResult, error) {
 
 const drainConcurrency = 4
 
-func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult) error {
+func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult, progress func(*BrowseResult)) error {
 	queue := browseContinuationQueue(result)
 	seen := make(map[string]struct{})
 	for len(queue) > 0 {
+		if progress != nil {
+			end := len(result.Sections)
+			for _, continuation := range queue {
+				if continuation.section >= 0 {
+					end = min(end, continuation.section+1)
+				}
+			}
+			progress(&BrowseResult{Sections: slices.Clone(result.Sections[:end])})
+		}
 		var level []browseContinuation
 		exceeded := false
 		for _, continuation := range queue {

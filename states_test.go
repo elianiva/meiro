@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -190,6 +191,218 @@ func TestTheLibraryKeepsThePagesThatLoaded(tb *testing.T) {
 		if a.page.Peek().fresh(time.Now()) || a.knownPlaylists.client == client {
 			t.Fatal("a short library was kept as the whole one")
 		}
+	})
+}
+
+// partedLibrary is a library of shelves that each come in pages of a few items.
+// It calls before ahead of every page after the first, one at a time.
+type partedLibrary struct {
+	shelves [][]int // the items of each page of each shelf
+	songs   []bool  // whether a shelf starts with timed songs
+	mu      *sync.Mutex
+	before  func()
+	fails   func() bool
+}
+
+func (m partedLibrary) RoundTrip(request *http.Request) (*http.Response, error) {
+	body, _ := io.ReadAll(request.Body)
+	asked := string(body)
+	answer := func(reply string) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(reply)), Request: request}, nil
+	}
+	page := func(shelf, page int) string {
+		var items []string
+		for i := range m.shelves[shelf][page] {
+			title := fmt.Sprintf("Card %d-%d-%d", shelf, page, i)
+			if m.songs[shelf] && page == 0 {
+				items = append(items, fmt.Sprintf(`{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":%q},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Someone"},{"text":" • "},{"text":"3:00"}]}}}]}}`, title, title))
+				continue
+			}
+			items = append(items, fmt.Sprintf(`{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":%q}]},"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}}`, title, "VLPL"+strings.ReplaceAll(title, " ", "")))
+		}
+		next := ""
+		if page+1 < len(m.shelves[shelf]) {
+			next = fmt.Sprintf(`,"continuations":[{"nextContinuationData":{"continuation":"parted-%d-%d"}}]`, shelf, page+1)
+		}
+		return `{"items":[` + strings.Join(items, ",") + `]` + next + `}`
+	}
+	if strings.Contains(asked, "FEmusic_library_landing") {
+		var shelves []string
+		for i := range m.shelves {
+			shelves = append(shelves, `{"gridRenderer":`+page(i, 0)+`}`)
+		}
+		return answer(`{"contents":{"sectionListRenderer":{"contents":[` + strings.Join(shelves, ",") + `]}}}`)
+	}
+	_, rest, ok := strings.Cut(asked, `"continuation":"parted-`)
+	if !ok {
+		request.Body = io.NopCloser(strings.NewReader(asked))
+		return fakeMusic{}.RoundTrip(request)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.before()
+	if m.fails() {
+		return nil, errors.New("connection reset by peer")
+	}
+	var shelf, number int
+	_, _ = fmt.Sscanf(rest, "%d-%d", &shelf, &number)
+	return answer(`{"continuationContents":{"gridContinuation":` + page(shelf, number) + `}}`)
+}
+
+func drawPartedLibrary(t *rapid.T) partedLibrary {
+	m := partedLibrary{mu: new(sync.Mutex), before: func() {}, fails: func() bool { return false }}
+	m.shelves = rapid.SliceOfN(rapid.SliceOfN(rapid.IntRange(1, 9), 1, 5), 1, 3).Draw(t, "shelves")
+	m.songs = rapid.SliceOfN(rapid.Bool(), len(m.shelves), len(m.shelves)).Draw(t, "starts with songs")
+	m.songs[0] = m.songs[0] && rapid.Bool().Draw(t, "the first too")
+	return m
+}
+
+// libraryCards is every item of the library page, in order, with how it shows.
+func libraryCards(a *app) []string {
+	var out []string
+	for _, r := range a.page.Peek().rows {
+		for _, item := range r.items {
+			out = append(out, fmt.Sprintf("%d %s", r.kind, item.Title))
+		}
+	}
+	return out
+}
+
+// The library grows only at its end as its pages arrive, so what shows stays
+// where it is, and a card that shows is not made anew, which would load its
+// artwork again: it keeps the focus.
+func TestTheLibraryGrowsAtItsEnd(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m := drawPartedLibrary(t)
+		pages := 0
+		for _, shelf := range m.shelves {
+			pages += len(shelf) - 1
+		}
+		failAt, asked := rapid.IntRange(0, 2*pages+1).Draw(t, "the page that fails"), 0
+		m.fails = func() bool { asked++; return asked == failAt }
+		var a *app
+		var tt *ui.Tester
+		var seen []string
+		focused := ""
+		var at ui.Rect
+		look := func() {
+			tt.Frame()
+			now := libraryCards(a)
+			r.must(len(now) >= len(seen) && slices.Equal(now[:len(seen)], seen), "the library went from %q to %q", seen, now)
+			seen = now
+			if focused != "" {
+				place, _ := tt.Find(focused)
+				r.must(tt.Focused(focused) && place == at, "%s was made anew or moved from %v to %v", focused, at, place)
+			} else if len(now) > 1 {
+				_, focused, _ = strings.Cut(rapid.SampledFrom(now[1:]).Draw(t, "focused"), " ")
+				if tt.Focus(focused) != nil {
+					focused = "" // out of view
+				} else {
+					tt.Frame()
+					at, _ = tt.Find(focused)
+				}
+			}
+		}
+		m.before = func() {
+			look()
+			r.must(len(seen) > 1 || m.songs[0], "nothing shows while the library loads: %q", tt.Texts())
+		}
+		a = changingApp(r, &m)
+		var load func()
+		a.run = func(work func()) { load = work }
+		tt = open(r, a, "/library")
+		load()
+		look()
+
+		short := failAt > 0 && failAt <= pages
+		r.must(tt.HasText(shortLibraryNotice) == short && a.page.Peek().loaded() != short, "failed at %d of %d: %q", failAt, pages, tt.Texts())
+		if short {
+			return
+		}
+		want := []string{newPlaylistItem.Title}
+		for shelf, pages := range m.shelves {
+			for page, n := range pages {
+				for i := range n {
+					want = append(want, fmt.Sprintf("Card %d-%d-%d", shelf, page, i))
+				}
+			}
+		}
+		var got []string
+		for _, card := range seen {
+			_, title, _ := strings.Cut(card, " ")
+			got = append(got, title)
+		}
+		// New playlist leads the first shelf of cards.
+		slices.Sort(want)
+		slices.Sort(got)
+		r.must(slices.Equal(got, want), "the library has %q, want %q", got, want)
+		r.must(len(a.knownPlaylists.items) == len(want)-1-songsIn(m), "%d playlists known of %q", len(a.knownPlaylists.items), got)
+	})
+}
+
+func songsIn(m partedLibrary) int {
+	n := 0
+	for i, songs := range m.songs {
+		if songs {
+			n += m.shelves[i][0]
+		}
+	}
+	return n
+}
+
+// Going back to a library left while it loaded shows the part it had, and the
+// whole of it once that is there.
+func TestALibraryLeftWhileItLoads(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m := drawPartedLibrary(t)
+		m.shelves[0], m.songs[0] = append(m.shelves[0], 3), false
+		var a *app
+		var tt *ui.Tester
+		var held []func()
+		leave := rapid.IntRange(1, len(m.shelves[0])-1).Draw(t, "pages before leaving")
+		asked := 0
+		m.before = func() {
+			if asked++; asked == leave {
+				tt.Frame()
+				a.router.Push("/explore")
+				tt.Frame()
+			}
+		}
+		broken := false
+		m.fails = func() bool { return broken }
+		a = changingApp(r, &m)
+		a.run = func(work func()) { held = append(held, work) }
+		step := func() {
+			work := held[0]
+			held = held[1:]
+			work()
+			tt.Frame()
+		}
+		tt = open(r, a, "/library")
+		left := a.page.Peek()
+		step()
+		part := left.size()
+		r.must(a.page.Peek() != left && part > 0 && left.feed.partial, "the page left has %d items", part)
+		for len(held) > 0 {
+			step()
+		}
+		r.must(left.size() == part, "a page left went on from %d to %d items", part, left.size())
+		a.router.Back()
+		tt.Frame()
+		r.must(a.page.Peek() == left && len(libraryCards(a)) == part+1, "going back shows %q", tt.Texts())
+		broken = rapid.Bool().Draw(t, "broken")
+		step()
+		total := 0
+		for _, shelf := range m.shelves {
+			for _, n := range shelf {
+				total += n
+			}
+		}
+		if broken {
+			total = part
+		}
+		r.must(left.size() == total && left.loaded() == !broken && tt.HasText(shortLibraryNotice) == broken, "the library has %d items, want %d: %q", left.size(), total, tt.Texts())
+		r.must(!slices.ContainsFunc(left.rows, func(r row) bool { return r.kind == rowStreaming }), "the loading row stays")
 	})
 }
 
