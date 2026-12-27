@@ -447,6 +447,86 @@ func TestHomeSongColumns(tb *testing.T) {
 	})
 }
 
+func TestHomeSpeedDialGrid(tb *testing.T) {
+	rapid.Check(tb, func(t *rapid.T) {
+		resetFakes()
+		tb.Cleanup(clearM3)
+		n := rapid.IntRange(4, 10).Draw(t, "dial tiles")
+		dial := make([]youtube.MusicItem, n)
+		var dialSongs []string
+		for i := range dial {
+			title := fmt.Sprintf("Dial %d", i+1)
+			switch rapid.SampledFrom([]string{"track", "video", "playlist", "artist"}).Draw(t, "kind") {
+			case "track":
+				id := fmt.Sprintf("sd-track-%d", i)
+				dial[i] = youtube.MusicItem{Kind: youtube.KindTrack, ID: id, VideoID: id, Title: title}
+				dialSongs = append(dialSongs, id)
+			case "video":
+				id := fmt.Sprintf("sd-vid-%d", i)
+				dial[i] = youtube.MusicItem{Kind: youtube.KindVideo, ID: id, VideoID: id, Title: title}
+				dialSongs = append(dialSongs, id)
+			case "playlist":
+				id := fmt.Sprintf("VLPLsd_%d", i)
+				dial[i] = youtube.MusicItem{Kind: youtube.KindPlaylist, ID: id, BrowseID: id, Title: title}
+			case "artist":
+				id := fmt.Sprintf("UCsd_%d", i)
+				dial[i] = youtube.MusicItem{Kind: youtube.KindArtist, ID: id, BrowseID: id, Title: title}
+			}
+		}
+		picks := make([]youtube.MusicItem, 4)
+		for i := range picks {
+			picks[i] = youtube.MusicItem{Kind: youtube.KindTrack, VideoID: fmt.Sprintf("qp-%d", i), Title: fmt.Sprintf("Pick %d", i+1), Artist: "Someone"}
+		}
+		a := newTestApp(tb)
+		a.router.Push("/home")
+		tt := newTester(tb, a.view, 1200, 800)
+		tt.Frame()
+		feed := &a.page.Peek().feed
+		feed.sections = []youtube.MusicSection{
+			{Title: "Speed dial", Kind: youtube.SpeedDialKind, Items: dial},
+			{Title: "Song mixes", Items: picks},
+		}
+		feed.shaped = false
+		a.page.Peek().changed()
+		a.refresh()
+		tt.Frame()
+		u := integrationUI{t, tt}
+		// Speed dial arranges square squircle tiles in scrollable columns of speedDialRows.
+		prevX := float32(-100)
+		for g := range (n + speedDialRows - 1) / speedDialRows {
+			first := g * speedDialRows
+			firstBox := u.find(fmt.Sprintf("Dial %d", first+1))
+			u.must(firstBox.W == firstBox.H, "speed dial tile %d is %.0fx%.0f, want square", first+1, firstBox.W, firstBox.H)
+			u.must(g == 0 || firstBox.X > prevX+100, "speed dial column %d starts at x=%.0f, not after %.0f", g, firstBox.X, prevX)
+			prevY := firstBox.Y
+			for j := first + 1; j < min(first+speedDialRows, n); j++ {
+				box := u.find(fmt.Sprintf("Dial %d", j+1))
+				u.must(box.W == box.H && box.X == firstBox.X && box.Y > prevY+100, "speed dial tile %d at (%.0f, %.0f) %.0fx%.0f, want square at x=%.0f below y=%.0f", j+1, box.X, box.Y, box.W, box.H, firstBox.X, prevY)
+				prevY = box.Y
+			}
+			prevX = firstBox.X
+		}
+		// Quick picks right after Speed dial keeps its song columns and Play all.
+		u.must(tt.HasExactText("Play all"), "Play all missing for Song mixes after Speed dial: %v", tt.Texts())
+		u.click("Play all")
+		tt.Frame()
+		queued := ids(a.queue.items())
+		u.must(a.queue.source() == "Song mixes" && len(queued) >= len(picks) && slices.Equal(queued[:len(picks)], ids(picks)), "Play all queued %v from %q, want %v", queued, a.queue.source(), ids(picks))
+		// Clicking a playable Speed dial tile queues the shelf's songs in order.
+		if len(dialSongs) > 0 {
+			for i, item := range dial {
+				if item.IsTrack() {
+					u.click(fmt.Sprintf("Dial %d", i+1))
+					tt.Frame()
+					got := ids(a.queue.items())
+					u.must(a.queue.source() == "Home" && len(got) >= len(dialSongs) && slices.Equal(got[:len(dialSongs)], dialSongs), "clicking %s queued %v from %q, want %v", item.Title, got, a.queue.source(), dialSongs)
+					break
+				}
+			}
+		}
+	})
+}
+
 func TestPlaylistSorting(tb *testing.T) {
 	fields := []playlistSortField{playlistSortOriginal, playlistSortTitle, playlistSortArtist, playlistSortDuration}
 	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {

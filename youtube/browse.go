@@ -104,16 +104,23 @@ func (c *Client) GetHomeFeed(ctx context.Context) (*BrowseResult, error) {
 	return result, nil
 }
 
-// leadWithQuickPicks moves Quick picks to the front, and reports whether the
-// feed has it.
+// leadWithQuickPicks moves Quick picks to the front, after Speed dial when the
+// feed has it, and reports whether the feed has Quick picks.
 func (r *BrowseResult) leadWithQuickPicks() bool {
 	at := slices.IndexFunc(r.Sections, isQuickPicks)
 	if at < 0 {
 		return false
 	}
+	front := 0
+	if len(r.Sections) > 0 && r.Sections[0].Kind == SpeedDialKind {
+		front = 1
+	}
+	if at <= front {
+		return true
+	}
 	section := r.Sections[at]
-	copy(r.Sections[1:at+1], r.Sections[:at])
-	r.Sections[0] = section
+	copy(r.Sections[front+1:at+1], r.Sections[front:at])
+	r.Sections[front] = section
 	return true
 }
 

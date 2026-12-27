@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Speed dial on Home.** When signed in, Home now shows YouTube Music's Speed dial as a scrollable shelf of squircle artwork tiles with overlaid titles above the other shelves.
+
 ## [0.9.8] - 2026-12-25
 
 ### Changed

@@ -21,6 +21,7 @@ const (
 	rowHeading
 	rowCards
 	rowColumns
+	rowSpeedDial
 	rowGrid
 	rowTrack
 	rowMore
@@ -57,7 +58,7 @@ func (r *row) key() string {
 		}
 	case rowGrid:
 		return strconv.Itoa(int(r.kind)) + ":" + r.shelf + "#" + strconv.Itoa(r.position)
-	case rowCards, rowColumns, rowHeading:
+	case rowCards, rowColumns, rowSpeedDial, rowHeading:
 		return strconv.Itoa(int(r.kind)) + ":" + r.shelf
 	case rowTrack, rowHero, rowMore, rowLoading, rowError, rowEmpty, rowStreaming, rowSimilar:
 	}
@@ -171,6 +172,9 @@ func shelfShape(sections []youtube.MusicSection) uint64 {
 		for _, r := range section.Title {
 			shape = (shape ^ uint64(r)) * 1099511628211
 		}
+		for _, r := range section.Kind {
+			shape = (shape ^ uint64(r)) * 1099511628211
+		}
 		shape = (shape ^ uint64(len(section.Items))) * 1099511628211
 		shape = (shape ^ '|') * 1099511628211
 	}
@@ -271,7 +275,10 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 				continue
 			}
 		}
-		firstShelf = false
+		speedDial := r.id == routeHome && section.Kind == youtube.SpeedDialKind
+		if !speedDial {
+			firstShelf = false
+		}
 		songs := 0
 		for _, item := range shown {
 			if item.IsTrack() {
@@ -312,11 +319,15 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 			}
 		}
 		kind := rowCards
-		if mostlySongs && len(section.Items) >= minSongsForColumns && section.Items[0].Duration != "" {
-			kind = rowColumns
-		}
-		if topShelf && r.id == routeHome && songs >= minSongsForColumns && songs == len(shown) {
-			kind = rowColumns
+		if speedDial {
+			kind = rowSpeedDial
+		} else {
+			if mostlySongs && len(section.Items) >= minSongsForColumns && section.Items[0].Duration != "" {
+				kind = rowColumns
+			}
+			if topShelf && r.id == routeHome && songs >= minSongsForColumns && songs == len(shown) {
+				kind = rowColumns
+			}
 		}
 		items := section.Items
 		if r.grid && kind == rowCards {
@@ -343,7 +354,7 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 			rows[heading].queue = tracks
 		}
 		var cards []cardView
-		if kind == rowCards {
+		if kind == rowCards || kind == rowSpeedDial {
 			cards = make([]cardView, len(items))
 			for i := range items {
 				cards[i] = newCardView(items[i], shelf, i)
