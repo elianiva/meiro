@@ -199,19 +199,18 @@ func (a *app) syncAudioAuth() {
 }
 
 type resolvedAudio struct {
-	url        string
-	total      time.Duration
-	fromCache  bool
-	playErr    error
-	loudness   youtube.Loudness
-	loudnessOK bool
+	url          string
+	total        time.Duration
+	fromCache    bool
+	playErr      error
+	loudnessLate bool // the track started before its loudness came
 }
 
 func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed bool) {
 	cache := a.currentAudioCache()
 	accountProgress := a.signedIn()
-	loudnessClient := a.loudnessClient(item.VideoID)
-	known, knownOK := a.loudnessMap.Get(item.VideoID)
+	lookup, requestLoudness := a.lookUpLoudness(item.VideoID)
+	known, knownOK := a.knownLoudness(item.VideoID)
 	volume, normalize, logarithmic := a.volume, a.settings.NormalizeLoudness, a.settings.LogVolume
 	speed := a.speedFor(item)
 	streams := a.streams
@@ -219,21 +218,10 @@ func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed
 	log.Printf("playback: resolving video_id=%s", item.VideoID)
 	startTask(a, &a.stream, audio.ResolveTimeout, func(ctx context.Context) (resolvedAudio, error) {
 		a.player.Stop()
-		loudness := make(chan youtube.Loudness, 1)
-		if loudnessClient != nil {
-			wait, cancel := context.WithTimeout(ctx, loudnessWait)
-			defer cancel()
-			go func() {
-				defer close(loudness)
-				value, err := loudnessClient.Loudness(wait, item.VideoID)
-				if err != nil {
-					log.Printf("playback: loudness unavailable video_id=%s: %v", item.VideoID, err)
-					return
-				}
-				loudness <- value
-			}()
-		} else {
-			close(loudness)
+		wait, cancel := context.WithTimeout(ctx, loudnessWait)
+		defer cancel()
+		if requestLoudness != nil {
+			go requestLoudness()
 		}
 		if err := a.player.SetSpeed(ctx, speed); err != nil {
 			return resolvedAudio{}, err
@@ -242,9 +230,14 @@ func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed
 		if err != nil || ctx.Err() != nil {
 			return found, err
 		}
-		if value, ok := <-loudness; ok {
-			known, knownOK = value, true
-			found.loudness, found.loudnessOK = value, true
+		switch {
+		case lookup == nil:
+		case lookup.wait(wait):
+			known, knownOK = lookup.value, lookup.err == nil
+		case ctx.Err() != nil:
+			return found, ctx.Err()
+		default:
+			found.loudnessLate = true
 		}
 		a.player.SetVolume(playbackVolume(volume, known.LoudnessDB, knownOK && normalize, logarithmic))
 		if accountProgress && item.IsEpisode() {
@@ -253,15 +246,16 @@ func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed
 		found.playErr = a.player.PlayAtContext(ctx, found.url, startAt, false)
 		return found, nil
 	}, func(found resolvedAudio, err error) {
-		if found.loudnessOK {
-			a.loudnessMap.Put(item.VideoID, found.loudness)
-		}
 		if err != nil {
 			a.failPlayback(item, "audio resolution failed", err.Error())
 			a.skipUnplayable(item)
 			return
 		}
-		a.applyLoudness()
+		if found.loudnessLate {
+			a.pushVolume() // a value that came since must not change a track already heard
+		} else {
+			a.applyLoudness()
+		}
 		if found.total > 0 {
 			a.total.Set(found.total)
 			a.refreshLyrics()
@@ -342,7 +336,7 @@ func (a *app) syncPreload() {
 	cache := a.currentAudioCache()
 	local := a.downloaded(next.VideoID)
 	a.preloadFor = next.VideoID
-	a.fetchLoudness(next, &a.preloadLoudnessLoad)
+	a.fetchLoudness(next)
 	startTask(a, &a.preload, audio.ResolveTimeout, func(ctx context.Context) (preloadedAudio, error) {
 		found, err := findAudio(ctx, a.streams, next, local, cache)
 		if err == nil {
@@ -433,7 +427,7 @@ func (a *app) recoverStream(failure string) bool {
 	cache := a.currentAudioCache()
 	local := a.downloaded(item.VideoID)
 	log.Printf("playback: stream broke off video_id=%s at=%s attempt=%d/%d: %s", item.VideoID, at.Round(time.Second), attempt, maxRecoveries, failure)
-	a.fetchLoudness(item, &a.loudnessLoad)
+	a.fetchCurrentLoudness()
 	startTask(a, &a.stream, audio.ResolveTimeout+time.Duration(attempt)*recoveryBackoff, func(ctx context.Context) (resolvedAudio, error) {
 		if err := a.sleep(ctx, time.Duration(attempt)*recoveryBackoff); err != nil {
 			return resolvedAudio{}, err
@@ -506,7 +500,11 @@ func (a *app) warmNext() {
 	if a.holdsPrefetch(next) {
 		return
 	}
-	if next.VideoID == "" || next.VideoID == a.current.Peek().VideoID || a.isDownloaded(next.VideoID) {
+	if next.VideoID == "" || next.VideoID == a.current.Peek().VideoID {
+		return
+	}
+	a.fetchLoudness(next)
+	if a.isDownloaded(next.VideoID) {
 		return
 	}
 	cache := a.currentAudioCache()

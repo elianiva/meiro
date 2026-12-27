@@ -600,6 +600,118 @@ func TestLoudnessIsFetchedWhileTheStreamResolves(t *testing.T) {
 	must(t, a.loudnessOK.Peek() && math.Abs(a.player.Volume()-want) <= 1e-9, "after playing: known=%v volume=%v want %v", a.loudnessOK.Peek(), a.player.Volume(), want)
 }
 
+// loudnessServer answers loudness lookups with db and counts them by song. A
+// song's reply waits while hold has a channel for it.
+type loudnessServer struct {
+	mu    sync.Mutex
+	db    int
+	asked map[string]int
+	hold  map[string]chan struct{}
+}
+
+func (s *loudnessServer) RoundTrip(request *http.Request) (*http.Response, error) {
+	body := `{}`
+	if request.Body != nil && request.Header.Get("X-YouTube-Client-Name") == "1" {
+		raw, _ := io.ReadAll(request.Body)
+		id := nextVideoID(string(raw))
+		s.mu.Lock()
+		s.asked[id]++
+		hold := s.hold[id]
+		s.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-request.Context().Done():
+				return nil, request.Context().Err()
+			}
+		}
+		body = fmt.Sprintf(`{"playabilityStatus":{"status":"OK"},"playerConfig":{"audioConfig":{"loudnessDb":%d}}}`, s.db)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+}
+
+func (s *loudnessServer) count(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked[id]
+}
+
+func TestTheNextTracksLoudnessIsAskedForOnceAndAhead(t *testing.T) {
+	// Shorter than preloadLead, so a queue change readies the next track too.
+	tone := playbackTone(t, 15)
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		signedIn, normalize := rapid.Bool().Draw(t, "signed in"), rapid.Bool().Draw(t, "normalize")
+		downloaded, early := rapid.Bool().Draw(t, "downloaded"), rapid.Bool().Draw(t, "pressed before the reply")
+		server := &loudnessServer{db: rapid.IntRange(1, 20).Draw(t, "loudness"), asked: map[string]int{}}
+		a, res := playbackApp(r)
+		res.file = tone
+		a.settings.NormalizeLoudness = normalize
+		a.setVolume(50)
+		if signedIn {
+			a.account.session.Set(playbackSignedIn(server.RoundTrip))
+		}
+		if downloaded {
+			a.openDownloads(r.TempDir())
+			a.downloads.lib.Add(offline.Song{Item: tracks("b")[0], File: "b.wav", Single: true})
+		}
+		var pending []func()
+		a.run = func(work func()) { pending = append(pending, work) }
+		step := func() {
+			work := pending[0]
+			pending = pending[1:]
+			work()
+		}
+		q := tracks("a", "b")
+		for i := range q {
+			q[i].Duration = "0:15"
+		}
+		a.play(q[0], q)
+		for !a.player.Playing() {
+			must(t, len(pending) > 0, "a never played: %q", a.playErr.Peek())
+			step()
+		}
+		for range rapid.IntRange(0, 2).Draw(t, "queue changes") {
+			a.queueChanged()
+		}
+		want, level := 0, 0.5
+		if signedIn && normalize {
+			want, level = 1, 0.5*math.Pow(10, -float64(server.db)/20)
+		}
+		if !early {
+			for len(pending) > 0 {
+				step()
+			}
+			must(t, server.count("b") == want, "%d requests for b while a plays, want %d", server.count("b"), want)
+		}
+		a.advance()
+		for len(pending) > 0 {
+			step()
+		}
+		must(t, a.current.Peek().VideoID == "b" && server.count("b") == want, "playing %q after %d requests for b, want %d", a.current.Peek().VideoID, server.count("b"), want)
+		must(t, math.Abs(a.player.Volume()-level) <= 1e-9, "b plays at %v, want %v", a.player.Volume(), level)
+	})
+}
+
+func TestALateLoudnessReplyIsKeptForTheNextPlay(t *testing.T) {
+	const db = 6
+	release := make(chan struct{})
+	server := &loudnessServer{db: db, asked: map[string]int{}, hold: map[string]chan struct{}{"b": release}}
+	a, _ := playbackApp(t)
+	a.settings.NormalizeLoudness = true
+	a.setVolume(50)
+	a.account.session.Set(playbackSignedIn(server.RoundTrip))
+	a.play(tracks("b")[0], tracks("b")) // gives up on the reply after loudnessWait
+	raw, normalized := 0.5, 0.5*math.Pow(10, -float64(db)/20)
+	must(t, math.Abs(a.player.Volume()-raw) <= 1e-9, "b started at %v, want %v", a.player.Volume(), raw)
+	close(release)
+	waitFor(t, func() bool { _, ok := a.knownLoudness("b"); return ok })
+	a.update(a.poll)
+	must(t, math.Abs(a.player.Volume()-raw) <= 1e-9 && !a.loudnessOK.Peek(), "the late reply moved b to %v", a.player.Volume())
+	a.start(a.current.Peek())
+	must(t, math.Abs(a.player.Volume()-normalized) <= 1e-9, "b played again at %v, want %v", a.player.Volume(), normalized)
+	must(t, server.count("b") == 1, "asked for b %d times, want once", server.count("b"))
+}
+
 func TestSignedInPlaybackReportsHistoryOnlyAfterAudioStarts(t *testing.T) {
 	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		id := fmt.Sprintf("song-%d", rapid.IntRange(0, 999).Draw(t, "id"))
