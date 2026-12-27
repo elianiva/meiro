@@ -341,7 +341,7 @@ func (a *app) pageDownload() (pageDownloadState, string, bool) {
 	case complete:
 		state.label, state.icon, state.kind = "Downloaded", m3.IconDownloadDone, m3.Outlined
 	}
-	state.disabled = !busy && !complete && (len(a.page.Peek().playable) == 0 || a.pageSimilar.busy() || a.page.Peek().feed.loading)
+	state.disabled = !busy && !complete && (len(a.page.Peek().playable) == 0 || a.restMissing(a.page.Peek()) || a.page.Peek().feed.loading)
 	return state, id, true
 }
 
