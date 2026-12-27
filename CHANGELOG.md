@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
+- **Fewer requests while recommendations fail.** On the last song of the queue with Auto-play on, Meiro asked YouTube Music for recommendations four times a second while offline or after a reply without songs. It now waits longer between tries, up to 15 seconds after a failed one, up to two minutes after a reply without songs, and as long as YouTube Music asks when it limits requests. Opening Up next, pressing Next, changing the queue, or reaching the end of the song still asks right away.
 
 ## [0.9.8] - 2026-12-25
 
