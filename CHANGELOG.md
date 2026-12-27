@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
+- **Waiting plays outlast a broken scrobble server.** When ListenBrainz or Last.fm rejected everything Meiro sent, Meiro dropped every play that waited. It now keeps them, and drops a rejected play only after the service accepts a later one.
 
 ## [0.9.8] - 2026-12-25
 
