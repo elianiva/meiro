@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -142,4 +144,108 @@ func TestARestartContinuesAnUnfinishedPlaylist(t *testing.T) {
 	if second.queue.len() != 146 || second.queue.remaining() != 145 || second.current.Peek().VideoID != "track-0" || second.queue.playlistMore() != "" {
 		t.Fatalf("resumed playlist: current=%q queue=%d remaining=%d more=%q", second.current.Peek().VideoID, second.queue.len(), second.queue.remaining(), second.queue.playlistMore())
 	}
+}
+
+func TestOnlyAChangedQueueIsWrittenAgainAndARestartFindsWhatPlayed(tb *testing.T) {
+	a := newTestApp(tb)
+	root := tb.TempDir()
+	checks := 0
+	rapid.Check(tb, func(t *rapid.T) {
+		checks++
+		path := filepath.Join(root, fmt.Sprint(checks), "playback.json")
+		a.restorePlayback(path)
+		a.playSave.saved = false
+		made := 0
+		song := func() youtube.MusicItem {
+			made++
+			return youtube.MusicItem{VideoID: fmt.Sprintf("v%d", made), Title: fmt.Sprintf("Song %d", made)}
+		}
+		songs := make([]youtube.MusicItem, rapid.IntRange(1, 70).Draw(t, "songs"))
+		for i := range songs {
+			songs[i] = song()
+		}
+		// The first song a restart keeps.
+		first := func() int { return max(a.queue.index()-playstate.MaxHistoryItems, 0) }
+		position := time.Duration(0)
+		save := func() []byte {
+			item := a.queue.current()
+			a.current.Set(item)
+			a.scrub, a.resumeID = position.Seconds(), item.VideoID
+			a.savePlayback(positionStep)
+			a.playSave.writer.Wait()
+			data, _ := os.ReadFile(path)
+			return data
+		}
+		a.queue.replace(songs[0], songs, 0, "Mix")
+		a.queue.moveTo(rapid.IntRange(0, len(songs)-1).Draw(t, "start"))
+		file := save()
+		savedFrom := first()
+		for range rapid.IntRange(1, 12).Draw(t, "steps") {
+			position += time.Duration(rapid.IntRange(5, 60).Draw(t, "seconds")) * time.Second
+			anySong := rapid.IntRange(0, a.queue.len()-1)
+			changed := true
+			step := rapid.SampledFrom([]string{"listen", "listen", "go to", "go to", "add", "play next", "remove", "move", "shuffle", "dislike", "learn about AI", "clear"}).Draw(t, "step")
+			switch step {
+			case "listen":
+				changed = false
+			case "go to":
+				// A song queued to play next stops being it once it plays.
+				from, next := a.queue.index(), a.queue.data().playNext
+				a.queue.moveTo(anySong.Draw(t, "song"))
+				changed = a.queue.data().playNext != next || first() < savedFrom
+				position = time.Duration(rapid.IntRange(0, 9).Draw(t, "seconds in")) * time.Second
+				if a.queue.index() != from {
+					a.episodes = append(a.episodes, playstate.Episode{VideoID: "e", Position: time.Duration(len(a.episodes) + 1)})
+				}
+			case "add", "play next":
+				a.queue.insert(song(), step == "play next", true)
+			case "remove":
+				changed = a.queue.remove(anySong.Draw(t, "song"))
+			case "move", "shuffle":
+				before := ids(a.queue.items())
+				if step == "move" {
+					a.queue.shift(anySong.Draw(t, "song"), rapid.SampledFrom([]int{-1, 1}).Draw(t, "by"))
+				} else {
+					a.queue.shuffleQueue()
+				}
+				changed = !slices.Equal(before, ids(a.queue.items())) || first() < savedFrom
+			case "dislike":
+				id := a.queue.at(anySong.Draw(t, "song")).VideoID
+				changed = !slices.Contains(a.queue.state(0).Dislikes, id)
+				a.setLike(id, youtube.Disliked)
+			case "learn about AI":
+				item := a.queue.at(anySong.Draw(t, "song"))
+				changed = item.AIDisclosure != youtube.AIAlteredOrGenerated
+				a.rememberAIDisclosure(item.VideoID, youtube.AIAlteredOrGenerated)
+			case "clear":
+				changed = a.queue.clearUpcoming()
+			}
+			was := file
+			file = save()
+			if changed == bytes.Equal(was, file) {
+				t.Fatalf("%s: the queue changed %t, and its file was written %t", step, changed, !changed)
+			}
+			if changed {
+				savedFrom = first()
+			}
+
+			var want []youtube.MusicItem
+			var disliked []string
+			for _, item := range a.queue.items()[first():] {
+				if item.Like == youtube.Disliked {
+					disliked = append(disliked, item.VideoID)
+				}
+				item.Like = youtube.LikeUnknown
+				want = append(want, item)
+			}
+			got := playstate.Load(path)
+			gotDisliked := slices.DeleteFunc(ids(got.Items), func(id string) bool { return !slices.Contains(got.Dislikes, id) })
+			if !slices.Equal(got.Items, want) || got.Index != a.queue.index()-first() || !slices.Equal(gotDisliked, disliked) || !slices.Equal(got.Episodes, a.episodes) {
+				t.Fatalf("%s: a restart finds %v at %d, disliked %v, episodes %v; want %v at %d, disliked %v, episodes %v", step, ids(got.Items), got.Index, gotDisliked, got.Episodes, ids(want), a.queue.index()-first(), disliked, a.episodes)
+			}
+			if off := (got.Position - position).Abs(); off >= positionStep {
+				t.Fatalf("%s: a restart finds %v, want %v", step, got.Position, position)
+			}
+		}
+	})
 }

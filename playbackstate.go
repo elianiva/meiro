@@ -1,7 +1,7 @@
 package main
 
 import (
-	"hash/fnv"
+	"hash/maphash"
 	"slices"
 	"time"
 
@@ -20,6 +20,10 @@ type playbackSave struct {
 	last   queueMark
 	lastAt time.Duration
 	saved  bool
+	// written is set once this run has saved the queue, from the song at start
+	// on. Until the queue changes, only the place in it is saved.
+	written bool
+	start   int
 }
 
 type queueMark struct {
@@ -29,20 +33,23 @@ type queueMark struct {
 	playNext     string
 	source       string
 	playlistMore string
-	dislikes     uint64
 }
 
+var markSeed = maphash.MakeSeed()
+
+// mark tells whether what state saves has changed.
 func (q *queueData) mark() queueMark {
-	h, d := fnv.New64a(), fnv.New64a()
+	var h maphash.Hash
+	h.SetSeed(markSeed)
 	for _, item := range q.items {
-		_, _ = h.Write([]byte(item.VideoID))
-		_, _ = h.Write([]byte{0})
-		if item.Like == youtube.Disliked {
-			_, _ = d.Write([]byte(item.VideoID))
-			_, _ = d.Write([]byte{0})
+		// These are not saved, except that a song is disliked.
+		item.Description, item.ProgressPercent, item.Library = "", 0, nil
+		if item.Like != youtube.Disliked {
+			item.Like = youtube.LikeUnknown
 		}
+		maphash.WriteComparable(&h, item)
 	}
-	return queueMark{h.Sum64(), q.index, q.recStart, q.playNext, q.source, q.playlistMore, d.Sum64()}
+	return queueMark{h.Sum64(), q.index, q.recStart, q.playNext, q.source, q.playlistMore}
 }
 
 func (q *queueData) dislikes() []string {
@@ -84,7 +91,7 @@ func (q *queueData) restore(s playstate.State) {
 }
 
 func (a *app) restorePlayback(path string) {
-	a.playSave.writer.Path = path
+	a.playSave.writer.Path, a.playSave.written = path, false
 	s := playstate.Load(path)
 	a.episodes = s.Episodes
 	if s.Empty() {
@@ -128,7 +135,16 @@ func (a *app) savePlayback(step time.Duration) {
 	if s.saved && mark == s.last && moved > -step && moved < step {
 		return
 	}
+	was := s.last
+	was.index = mark.index
+	start := max(mark.index-playstate.MaxHistoryItems, 0)
+	moveOnly := s.written && was == mark && start >= s.start
 	s.last, s.lastAt, s.saved = mark, position, true
+	if moveOnly {
+		s.writer.SavePlace(playstate.Place{Index: mark.index - s.start, VideoID: a.queue.current().VideoID, Position: position, Episodes: a.episodes})
+		return
+	}
+	s.written, s.start = true, start
 	state := a.queue.state(position)
 	state.Episodes = a.episodes
 	s.writer.Save(state)
