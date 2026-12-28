@@ -271,10 +271,7 @@ func (a *app) loadPage(r *route, id string) {
 	p.changed()
 	a.pageMore.stop()
 	startTask(a, &a.pageLoad, noTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
-		if r.loadParts == nil {
-			return r.load(ctx, client, id)
-		}
-		return r.loadParts(ctx, client, func(part *youtube.BrowseResult) {
+		return a.readPage(ctx, r, client, id, func(part *youtube.BrowseResult) {
 			a.update(func() {
 				if ctx.Err() == nil {
 					p.showPart(part)
@@ -316,17 +313,27 @@ func (a *app) loadPage(r *route, id string) {
 	})
 }
 
+// readPage reads the page of r. The library reads all its pages, and hands part,
+// unless that is nil, what has loaded so far.
+func (a *app) readPage(ctx context.Context, r *route, client *youtube.Client, id string, part func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
+	if r.id == routeLibrary {
+		return client.StreamLibrary(ctx, a.patient(client.ContinueBrowse), part)
+	}
+	return r.load(ctx, client, id)
+}
+
 const shortLibraryNotice = "Could not load your whole library"
 
 // partShare is how small a share of the shown part a new one may add: a smaller
 // one waits for the next, as each has all the rows made again.
 const partShare = 8
 
-// showPart shows the part of the page that has loaded. A shelf led by a timed
-// song waits for the whole page with all that follows it: more items can turn it
-// from cards into columns of songs (buildRows).
+// showPart shows the part of the page that has loaded. A shelf with a timed song
+// waits for the whole page with all that follows it: more items can turn it from
+// cards into columns of songs (buildRows).
 func (p *pageData) showPart(part *youtube.BrowseResult) {
-	if i := slices.IndexFunc(part.Sections, func(s youtube.MusicSection) bool { return len(s.Items) > 0 && s.Items[0].Duration != "" }); i >= 0 {
+	timed := func(item youtube.MusicItem) bool { return item.Duration != "" }
+	if i := slices.IndexFunc(part.Sections, func(s youtube.MusicSection) bool { return slices.ContainsFunc(s.Items, timed) }); i >= 0 {
 		part.Sections = part.Sections[:i]
 	}
 	shown := 0
@@ -389,7 +396,7 @@ func (a *app) loadBehind(p *pageData, r *route, id, path string) {
 		rest moreItems
 	}
 	startTask(a, &a.pageLoad, noTimeout, func(ctx context.Context) (answer, error) {
-		page, err := r.load(ctx, client, id)
+		page, err := a.readPage(ctx, r, client, id, nil)
 		if err != nil {
 			return answer{}, err
 		}
@@ -496,23 +503,28 @@ const (
 	restBackoff = time.Second
 )
 
+// patient is read with a time limit a try, and more tries for a later page that
+// fails, unless YouTube refused the session.
+func (a *app) patient(read youtube.PageReader) youtube.PageReader {
+	return func(ctx context.Context, token string) (*youtube.BrowseResult, error) {
+		for try := 1; ; try++ {
+			attempt, cancel := context.WithTimeout(ctx, moreTimeout)
+			page, err := read(attempt, token)
+			cancel()
+			if err == nil || try == restTries || errors.Is(err, youtube.ErrUnauthorized) || a.sleep(ctx, time.Duration(try)*restBackoff) != nil {
+				return page, err
+			}
+		}
+	}
+}
+
 func (a *app) readRestPage(p *pageData, r *route, id string, client *youtube.Client) {
 	token, songs := p.landed.more, true
 	if token == "" {
 		token, songs = p.suggestMore, false
 	}
 	startTask(a, &a.pageSimilar, noTimeout, func(ctx context.Context) (moreItems, error) {
-		for try := 1; ; try++ {
-			attempt, cancel := context.WithTimeout(ctx, moreTimeout)
-			page, err := readPlaylistPage(attempt, token, client.ContinueBrowse)
-			cancel()
-			if err == nil || try == restTries || errors.Is(err, youtube.ErrUnauthorized) {
-				return page, err
-			}
-			if a.sleep(ctx, time.Duration(try)*restBackoff) != nil {
-				return page, err
-			}
-		}
+		return readPlaylistPage(ctx, token, a.patient(client.ContinueBrowse))
 	}, func(page moreItems, err error) {
 		if !a.keepsPage(p) {
 			return
@@ -670,7 +682,7 @@ func readPlaylistRest(ctx context.Context, token string, continueBrowse func(con
 // readPlaylistPage reads one page of what comes after the first page of a
 // playlist: songs, with the token of the next ones, or past the songs the
 // suggestions, in sections, with the token of more suggestions.
-func readPlaylistPage(ctx context.Context, token string, continueBrowse func(context.Context, string) (*youtube.BrowseResult, error)) (moreItems, error) {
+func readPlaylistPage(ctx context.Context, token string, continueBrowse youtube.PageReader) (moreItems, error) {
 	result, err := continueBrowse(ctx, token)
 	if err != nil {
 		return moreItems{}, err

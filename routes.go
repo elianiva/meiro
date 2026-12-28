@@ -34,9 +34,6 @@ const (
 
 type loader func(ctx context.Context, client *youtube.Client, id string) (*youtube.BrowseResult, error)
 
-// partLoader is a loader that hands over the parts of the page as they arrive.
-type partLoader func(ctx context.Context, client *youtube.Client, part func(*youtube.BrowseResult)) (*youtube.BrowseResult, error)
-
 type signInPrompt struct {
 	icon        *ui.SVG
 	title, body string
@@ -52,7 +49,6 @@ type route struct {
 	source       string
 	target       youtube.TargetKind
 	load         loader
-	loadParts    partLoader // used instead of load when nothing is shown yet
 	open         func(a *app)
 	view         func(a *app)
 	empty        emptyMessage
@@ -101,10 +97,7 @@ func appRoutes() []route {
 		{
 			id: routeLibrary, empty: emptyMessage{"Your library is empty", "Songs, albums and playlists you save will show up here."}, pattern: "/library", rail: &railEntry{label: "Library", action: keymap.Library, icon: m3.IconLibrary, filled: m3.IconLibraryFilled}, heading: heading("Library"), nav: routeLibrary, source: "Your library", grid: true,
 			load: func(ctx context.Context, c *youtube.Client, _ string) (*youtube.BrowseResult, error) {
-				return c.StreamLibrary(ctx, nil)
-			},
-			loadParts: func(ctx context.Context, c *youtube.Client, part func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
-				return c.StreamLibrary(ctx, part)
+				return c.StreamLibrary(ctx, c.ContinueBrowse, nil)
 			},
 			needsAccount: &signInPrompt{m3.IconLibraryFilled, "Your library lives here", "Sign in to see your songs, albums and playlists.", "your songs, albums and playlists"},
 		},

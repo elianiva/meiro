@@ -132,16 +132,20 @@ func (c *Client) GetHistory(ctx context.Context) (*BrowseResult, error) {
 	return c.browse(ctx, "FEmusic_history")
 }
 
-// StreamLibrary reads every page of the library. Before each page after the
-// first it calls progress, unless that is nil, with what nothing will come in
-// front of: the shelves up to the first that has more to load. The items belong
-// to the result, so progress must not keep them to write to.
-func (c *Client) StreamLibrary(ctx context.Context, progress func(*BrowseResult)) (*BrowseResult, error) {
+// PageReader reads the page of a continuation token, as ContinueBrowse does.
+type PageReader func(ctx context.Context, token string) (*BrowseResult, error)
+
+// StreamLibrary reads every page of the library, with more after the first.
+// Before each page after the first it calls progress, unless that is nil, with
+// what nothing will come in front of: the shelves up to the first that has more
+// to load. The items belong to the result, so progress must not keep them to
+// write to.
+func (c *Client) StreamLibrary(ctx context.Context, more PageReader, progress func(*BrowseResult)) (*BrowseResult, error) {
 	result, err := c.GetLibrary(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.drainBrowse(ctx, result, progress); err != nil {
+	if err := drainBrowse(ctx, result, more, progress); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -149,7 +153,7 @@ func (c *Client) StreamLibrary(ctx context.Context, progress func(*BrowseResult)
 
 const drainConcurrency = 4
 
-func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult, progress func(*BrowseResult)) error {
+func drainBrowse(ctx context.Context, result *BrowseResult, more PageReader, progress func(*BrowseResult)) error {
 	queue := browseContinuationQueue(result)
 	seen := make(map[string]struct{})
 	for len(queue) > 0 {
@@ -176,7 +180,7 @@ func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult, progress
 			level = append(level, continuation)
 		}
 		queue = nil
-		pages, errs := c.continueAll(ctx, level)
+		pages, errs := continueAll(ctx, level, more)
 		for i, continuation := range level {
 			if errs[i] != nil {
 				return errs[i]
@@ -213,11 +217,11 @@ func (c *Client) drainBrowse(ctx context.Context, result *BrowseResult, progress
 	return nil
 }
 
-func (c *Client) continueAll(ctx context.Context, continuations []browseContinuation) ([]*BrowseResult, []error) {
+func continueAll(ctx context.Context, continuations []browseContinuation, more PageReader) ([]*BrowseResult, []error) {
 	pages := make([]*BrowseResult, len(continuations))
 	errs := make([]error, len(continuations))
 	if len(continuations) == 1 {
-		pages[0], errs[0] = c.ContinueBrowse(ctx, continuations[0].token)
+		pages[0], errs[0] = more(ctx, continuations[0].token)
 		return pages, errs
 	}
 	var group sync.WaitGroup
@@ -227,7 +231,7 @@ func (c *Client) continueAll(ctx context.Context, continuations []browseContinua
 		group.Add(1)
 		go func() {
 			defer func() { <-slots; group.Done() }()
-			pages[i], errs[i] = c.ContinueBrowse(ctx, continuation.token)
+			pages[i], errs[i] = more(ctx, continuation.token)
 		}()
 	}
 	group.Wait()
