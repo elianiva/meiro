@@ -194,7 +194,7 @@ func TestOnlyAMovedPositionLeavesTheQueueFileAloneAndARestartFindsWhatPlayed(tb 
 		for range rapid.IntRange(1, 12).Draw(t, "steps") {
 			position += time.Duration(rapid.IntRange(5, 60).Draw(t, "seconds")) * time.Second
 			anySong := rapid.IntRange(0, a.queue.len()-1)
-			step := rapid.SampledFrom([]string{"listen", "listen", "go to", "go to", "add", "play next", "remove", "move", "shuffle", "dislike", "learn about AI", "clear"}).Draw(t, "step")
+			step := rapid.SampledFrom([]string{"listen", "listen", "go to", "go to", "add", "play next", "remove", "move", "shuffle", "dislike", "learn about AI", "clear", "restart"}).Draw(t, "step")
 			switch step {
 			case "go to":
 				a.queue.moveTo(anySong.Draw(t, "song"))
@@ -214,6 +214,15 @@ func TestOnlyAMovedPositionLeavesTheQueueFileAloneAndARestartFindsWhatPlayed(tb 
 				a.rememberAIDisclosure(a.queue.at(anySong.Draw(t, "song")).VideoID, youtube.AIAlteredOrGenerated)
 			case "clear":
 				a.queue.clearUpcoming()
+			case "restart":
+				a.playSave = playbackSave{}
+				a.restorePlayback(path)
+				// The first write of a run is the whole queue, which no
+				// position can go without.
+				file = save(positionStep)
+				restartFinds("playing on after a restart")
+				position += positionStep
+				step = "listen"
 			}
 			was := file
 			file = save(positionStep)
