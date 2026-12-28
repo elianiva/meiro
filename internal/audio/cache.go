@@ -141,8 +141,28 @@ func (c *Cache) Get(videoID string) (string, bool) {
 	file.used = now
 	c.files[file.key] = file
 	c.mu.Unlock()
-	_ = os.Chtimes(file.path, now, now)
+	if err := os.Chtimes(file.path, now, now); errors.Is(err, os.ErrNotExist) {
+		c.Drop(videoID, file.path)
+		return "", false
+	}
 	return file.path, true
+}
+
+// Drop removes the song's file at path, which could not be read, so that the
+// song can be downloaded again. It does nothing if the cache does not hold
+// that file.
+func (c *Cache) Drop(videoID, path string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	file, ok := c.findLocked(videoID)
+	if !ok || file.path != path {
+		return
+	}
+	delete(c.files, file.key)
+	c.removeFiles([]string{path})
 }
 
 func (c *Cache) Add(videoID, streamURL string) {

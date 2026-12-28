@@ -187,7 +187,7 @@ func (a *app) applyReloadedSettings(previous settings.Settings) {
 	if s.NormalizeLoudness != previous.NormalizeLoudness {
 		a.applyLoudness()
 		if s.NormalizeLoudness && a.current.Peek().VideoID != "" {
-			a.fetchLoudness(a.current.Peek(), &a.loudnessLoad)
+			a.fetchCurrentLoudness()
 		}
 	}
 	if s.EQOn != previous.EQOn || !slices.Equal(s.EQBands, previous.EQBands) {
