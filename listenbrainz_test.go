@@ -15,6 +15,7 @@ import (
 
 	"pgregory.net/rapid"
 
+	"github.com/elianiva/meiro/internal/lastfm"
 	"github.com/elianiva/meiro/internal/listenbrainz"
 	"github.com/elianiva/meiro/internal/secretfile"
 )
@@ -27,6 +28,7 @@ type fakeListenBrainz struct {
 	mu       sync.Mutex
 	requests []lbRequest
 	refuse   string // a token answered with 401
+	reject   bool   // answer every submission with 400
 }
 
 func (f *fakeListenBrainz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +39,11 @@ func (f *fakeListenBrainz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if auth == "Token "+f.refuse {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"code":401,"error":"Invalid authorization token."}`))
+		return
+	}
+	if f.reject {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"code":400,"error":"Invalid JSON document submitted."}`))
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/validate-token") {
@@ -140,6 +147,35 @@ func TestAListenBrainzRefusedTokenWaitsForANewOneAndDisconnects(t *testing.T) {
 		a.disconnectListenBrainz()
 		if _, err := lb.store.Load(context.Background()); a.settings.ListenBrainzUser != "" || lb.token != "" || a.scrobbling() || !errors.Is(err, secretfile.ErrNotSaved) {
 			t.Fatalf("after disconnecting: user %q, token %q, store %v", a.settings.ListenBrainzUser, lb.token, err)
+		}
+	})
+}
+
+func TestPlaysOutlastAServerThatRejectsEverything(t *testing.T) {
+	a, _, f, root := listenBrainzApp(t)
+	lb := &a.scrobble.lb
+	a.settings.ListenBrainzUser, a.settings.ListenBrainzURL, lb.token = "neo", root, "TOK"
+	rapid.Check(t, func(t *rapid.T) {
+		n, flushes := rapid.IntRange(1, 120).Draw(t, "plays"), rapid.IntRange(1, 4).Draw(t, "flushes")
+		reject := func(on bool) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.requests, f.reject = nil, on
+		}
+		reject(true)
+		for i := range n {
+			lb.outbox.Add(lastfm.Scrobble{Track: lastfm.Track{Artist: "Art", Title: fmt.Sprint(i)}, Started: a.scrobble.now().Add(-time.Hour)})
+		}
+		for range flushes {
+			a.flushScrobbles()
+		}
+		if lb.outbox.Len() != n || len(f.all()) > flushes*(maxRejected+1) {
+			t.Fatalf("%d of %d plays wait after %d requests in %d deliveries", lb.outbox.Len(), n, len(f.all()), flushes)
+		}
+		reject(false)
+		a.flushScrobbles()
+		if want := (n + lastfm.MaxBatch - 1) / lastfm.MaxBatch; lb.outbox.Len() != 0 || len(f.all()) != want {
+			t.Fatalf("%d plays wait after %d requests to a working server, want none after %d", lb.outbox.Len(), len(f.all()), want)
 		}
 	})
 }

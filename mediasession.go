@@ -78,7 +78,8 @@ func (a *app) syncSystemMedia() {
 	if hasTrack {
 		_, canNext = a.queue.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked)
 		if !canNext && a.settings.AutoPlay {
-			canNext = a.upNext.load.busy() || !a.upNext.fetched || a.upNext.token != ""
+			// With nothing after the song playing, Next asks for recommendations.
+			canNext = a.player.Playing() && a.queue.remaining() == 0 || a.upNext.load.busy() || !a.upNext.fetched || a.upNext.token != ""
 		}
 	}
 	if err := a.media.Update(systemmedia.State{
