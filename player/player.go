@@ -449,7 +449,8 @@ func (p *Player) start(ctx context.Context, url, file string, at time.Duration, 
 	s.url, s.file = url, file
 	s.paused = paused
 	s.fade.setHold(p.crossfade)
-	s.out = audioCtx.newPlayer(s.source)
+	s.outlet = newOutlet(s.source)
+	s.out = audioCtx.newPlayer(s.outlet)
 	p.mu.Lock()
 	s.out.SetVolume(p.volume)
 	p.session = s
@@ -481,7 +482,7 @@ func (p *Player) decode(ctx context.Context, ffmpeg, url string, at time.Duratio
 		offset: at, speed: speed, done: make(chan struct{}), quit: make(chan struct{}), eq: newEqualizer(eq),
 	}
 	s.fade = newFadeReader(newEQReader(pipe, s.eq), func() *session { return p.upcoming(s) })
-	s.source = newCountingReader(s.fade, func() io.Reader { return p.handoff(s) })
+	s.source = newCountingReader(s.fade, func() *countingReader { return p.handoff(s) })
 	go p.reap(s)
 	return s, nil
 }
@@ -549,7 +550,7 @@ func (p *Player) reap(s *session) {
 	_ = s.pipe.Close()
 }
 
-func (p *Player) handoff(from *session) io.Reader {
+func (p *Player) handoff(from *session) *countingReader {
 	select {
 	case <-from.done:
 	case <-from.quit:
@@ -561,7 +562,7 @@ func (p *Player) handoff(from *session) io.Reader {
 	if next == nil || from.fade.mixing && from.fade.follower != nil && from.fade.follower != next {
 		return nil
 	}
-	next.out, next.paused = from.out, from.paused
+	next.out, next.outlet, next.paused = from.out, from.outlet, from.paused
 	p.session, p.next, p.advanced = next, nil, next.tag
 	return next.source
 }
@@ -625,6 +626,7 @@ func (p *Player) stop() {
 	}
 	s.discard()
 	s.out.PauseAndStopReading()
+	s.outlet.empty()
 }
 
 func (s *session) discard() {
@@ -760,6 +762,7 @@ type session struct {
 	eq     *equalizer
 	fade   *fadeReader
 	out    output
+	outlet *outlet // what out reads
 	done   chan struct{}
 	quit   chan struct{}
 
@@ -776,11 +779,11 @@ type countingReader struct {
 	eof      atomic.Bool
 	finished chan struct{}
 	once     sync.Once
-	follow   func() io.Reader
-	onward   io.Reader
+	follow   func() *countingReader
+	onward   *countingReader
 }
 
-func newCountingReader(reader io.Reader, follow func() io.Reader) *countingReader {
+func newCountingReader(reader io.Reader, follow func() *countingReader) *countingReader {
 	return &countingReader{reader: reader, finished: make(chan struct{}), follow: follow}
 }
 
@@ -804,6 +807,34 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+// outlet is what the audio device reads. It lets go of every song that ended.
+// oto holds its reader until its player is unreachable, and a session leads to
+// that player, so a session that oto could reach would never be freed.
+type outlet struct {
+	source atomic.Pointer[countingReader]
+}
+
+func newOutlet(source *countingReader) *outlet {
+	o := &outlet{}
+	o.source.Store(source)
+	return o
+}
+
+func (o *outlet) Read(p []byte) (int, error) {
+	source := o.source.Load()
+	if source == nil {
+		return 0, io.EOF
+	}
+	n, err := source.Read(p)
+	if source.onward != nil {
+		// A stop during the read has emptied the outlet, and it stays empty.
+		o.source.CompareAndSwap(source, source.onward)
+	}
+	return n, err
+}
+
+func (o *outlet) empty() { o.source.Store(nil) }
 
 type boundedBuffer struct {
 	mu    sync.Mutex

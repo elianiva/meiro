@@ -155,6 +155,11 @@ type app struct {
 	nowPlaying nowPlayingState
 	notch      notchState
 
+	home homeStore
+	// homeSettling is on for a moment after a new Home took the place of the
+	// one shown: see homeSettle.
+	homeSettling *ui.Signal[bool]
+
 	historyPath         string
 	blockedVersion      *ui.Signal[uint64] // counts blocked-artist changes, so the rows are built again
 	history             *ui.Signal[[]history.Entry]
@@ -228,6 +233,7 @@ func newApp() *app {
 	a.crash = ui.NewSignal[*crashState](nil)
 	a.page = ui.NewSignal(newPageData())
 	a.search = newSearchState()
+	a.homeSettling = ui.NewSignal(false)
 	a.detailCompact = ui.NewSignal(false)
 	a.listWidth = ui.NewSignal(float32(0))
 	a.hints = ui.NewSignal(false)

@@ -250,7 +250,7 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 			continue
 		}
 		topShelf := firstShelf
-		shelf := key.path + "#" + strconv.Itoa(index)
+		shelf := shelfKey(key.path, index)
 		shown := section.Items
 		var places []int
 		if searching {
@@ -403,6 +403,9 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 	}
 	return rows, playable
 }
+
+// shelfKey names a shelf of the page at path, for its row and its carousel.
+func shelfKey(path string, index int) string { return path + "#" + strconv.Itoa(index) }
 
 func matchesSearch(item youtube.MusicItem, needle string) bool {
 	if needle == "" {

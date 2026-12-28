@@ -91,6 +91,7 @@ func (a *app) eachItem(fn func(*youtube.MusicItem)) {
 	a.queue.each(fn)
 	a.page.Peek().feed.each(fn)
 	a.search.each(fn)
+	a.home.each(fn)
 	for i := range a.nowPlaying.related.items {
 		fn(&a.nowPlaying.related.items[i])
 	}
@@ -99,8 +100,8 @@ func (a *app) eachItem(fn func(*youtube.MusicItem)) {
 }
 
 // setLike gives every copy of a song the rating, those on the pages kept for
-// going back included. Liked Music and the library are dropped instead: what
-// they list depends on the ratings.
+// going back included. Liked Music and the library are dropped instead, or load
+// again on the next visit if one shows: what they list depends on the ratings.
 func (a *app) setLike(videoID string, status youtube.LikeStatus) {
 	rate := func(item *youtube.MusicItem) {
 		if item.VideoID == videoID {
@@ -112,8 +113,14 @@ func (a *app) setLike(videoID string, status youtube.LikeStatus) {
 		a.rated = make(map[string]youtube.LikeStatus)
 	}
 	a.rated[videoID] = status
+	listsRatings := func(r *route, id string) bool {
+		return r.id == routeLibrary || r.id == routePlaylist && strings.TrimPrefix(id, "VL") == likedMusicID
+	}
+	if p := a.page.Peek(); p.loaded() && listsRatings(a.route()) {
+		p.loadedAt = p.loadedAt.Add(-pageCacheTTL)
+	}
 	for location, page := range a.pages.All() {
-		if r, id := a.routeAt(location); r.id == routeLibrary || r.id == routePlaylist && strings.TrimPrefix(id, "VL") == likedMusicID {
+		if listsRatings(a.routeAt(location)) {
 			a.pages.Delete(location)
 			continue
 		}

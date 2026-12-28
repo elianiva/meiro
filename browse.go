@@ -141,8 +141,14 @@ func (a *app) pageList() {
 			RowLabel(func(r pageRow) string { return r.title }).
 			Style(s.Grow(1), s.PaddingBottom(a.clearanceFor()))
 		list.TrackScroll(p.scroll)
+		if r.id == routeHome {
+			list.IgnoreInput(a.homeSettling.Get)
+		}
 	})
 
+	if r.id == routeHome {
+		a.watchHome(p)
+	}
 	size := list.Size()
 	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) { a.listWidth.Set(w) })
 	if r.isDetail() {
