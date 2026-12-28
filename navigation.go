@@ -788,18 +788,16 @@ func (a *app) loadMore() {
 		return
 	}
 	suggestions := r.id == routePlaylist && len(s.similar) > 0
-	token := s.more
+	continuation := &s.more
 	if suggestions {
-		token = s.similarMore
+		continuation = &s.similarMore
 	}
+	token := *continuation
 	if token == "" || a.pageMore.busy() {
 		return
 	}
 	searching, home, podcast := r.id == routeSearch, r.id == routeHome, r.id == routePodcast
-	s.more, s.moreErr = "", ""
-	if suggestions {
-		s.similarMore = ""
-	}
+	*continuation, s.moreErr = "", ""
 	p := a.page.Peek()
 	if p.refresh != nil {
 		// What comes next belongs after what is shown, not after a new page.
@@ -828,11 +826,11 @@ func (a *app) loadMore() {
 	}, func(more moreItems, err error) {
 		defer p.changed()
 		if err != nil {
-			s.more, s.moreErr = token, err.Error()
+			*continuation, s.moreErr = token, err.Error()
 			return
 		}
 		if len(more.items) == 0 && len(more.sections) == 0 {
-			s.more, s.moreErr = token, "The continuation returned no content."
+			*continuation, s.moreErr = token, "The continuation returned no content."
 			return
 		}
 		switch {

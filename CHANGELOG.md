@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **The Library shows its first items right away.** Meiro used to wait for your whole library before it showed any of it, which took longer the more you had saved. Items now appear as they arrive, and what you already see stays in place. When a part fails, Meiro tries again.
 - **Long playlists fill in as they load.** Songs after the first 100 now appear as they arrive instead of all at the end. When a part fails, Meiro tries again, keeps the songs it has, tells you, and lets you go on from there. Playlists of more than 5,000 songs now load in full on slow connections, and so does a playlist you open while another one loads.
 
+### Fixed
+
+- **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
+
 ## [0.9.8] - 2026-12-25
 
 ### Changed
