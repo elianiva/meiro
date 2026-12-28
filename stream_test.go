@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"pgregory.net/rapid"
@@ -189,6 +193,99 @@ func TestAnonymousTracksYouTubeGatesAreRetriedAsTheAccount(t *testing.T) {
 		}
 		if !hasAccount && err == nil {
 			t.Fatal("signed out: the gated track resolved")
+		}
+	})
+}
+
+func TestAnOutdatedPlayerIsReplacedOnceWhenYouTubeRefusesIt(t *testing.T) {
+	addStandInNode(t)
+	rapid.Check(t, func(t *rapid.T) {
+		changed, refused, broke := rapid.Bool().Draw(t, "changed"), rapid.IntRange(0, 2).Draw(t, "refused"), rapid.Bool().Draw(t, "broke")
+		dir, err := os.MkdirTemp("", "playerjs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The version check answers only once release runs.
+		var latest atomic.Int32
+		hold := make(chan struct{})
+		release := sync.OnceFunc(func() { close(hold) })
+		var held atomic.Bool
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/iframe_api" {
+				if held.Load() {
+					<-hold
+				}
+				_, _ = fmt.Fprintf(w, `'\/s\/player\/%08d\/www-widgetapi.vflset'`, latest.Load())
+				return
+			}
+			_, _ = fmt.Fprintf(w, `var c={signatureTimestamp:%s};`, strings.Split(r.URL.Path, "/")[3][3:])
+		}))
+		defer func() { release(); site.Close(); _ = os.RemoveAll(dir) }()
+		const old, next = 20001, 20002
+		latest.Store(old)
+		before := playerjs.New(site.URL)
+		before.UseDir(dir)
+		if err := before.Prepare(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		held.Store(true)
+		if changed {
+			latest.Store(next)
+		}
+
+		var asked []int
+		httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			body, status := `{}`, http.StatusOK
+			switch r.URL.Path {
+			case "/youtubei/v1/player":
+				data, _ := io.ReadAll(r.Body)
+				sts := old
+				if strings.Contains(string(data), strconv.Itoa(next)) {
+					sts = next
+				}
+				asked = append(asked, sts)
+				body = `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","bitrate":1,"url":"https://media.test/tv?n=a"}]}}`
+				if len(asked) <= refused {
+					body = `{"playabilityStatus":{"status":"UNPLAYABLE"}}`
+					release()
+				}
+			case "/tv":
+				status = http.StatusPartialContent
+			}
+			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}
+		cookieAuth, err := youtube.NewCookieAuth(signedInCookie, youtube.CookieOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &app{playerJS: playerjs.New(site.URL), traces: newResolveTraces()}
+		a.playerJS.UseDir(dir)
+		a.audioAuth.set(signedInCookie, youtube.NewClient(youtube.Options{HTTPClient: httpClient, CookieAuth: cookieAuth}))
+		resolve := resolveAudio(youtube.NewClient(youtube.Options{HTTPClient: httpClient}), a.playerJS, &a.audioAuth, &a.traces, &a.visionOSBans)
+		_, _, err = resolve(context.Background(), "vid")
+
+		wantAsked := []int{old}
+		if refused > 0 && changed {
+			wantAsked = append(wantAsked, next)
+		}
+		if plays := refused < len(wantAsked); plays != (err == nil) || !slices.Equal(asked, wantAsked) {
+			t.Fatalf("changed=%t refused=%d: asked with players %v, %v; want %v", changed, refused, asked, err, wantAsked)
+		}
+		if refused == 0 && broke {
+			a.doubtPlayer("vid")
+			release()
+			if changed {
+				wantAsked = append(wantAsked, next)
+			} else {
+				wantAsked = append(wantAsked, old)
+			}
+			if _, _, err := resolve(context.Background(), "vid"); err != nil || !slices.Equal(asked, wantAsked) {
+				t.Fatalf("changed=%t: after the stream broke off, asked with players %v, %v; want %v", changed, asked, err, wantAsked)
+			}
+		}
+		release()
+		if err := a.playerJS.Prepare(context.Background()); err != nil {
+			t.Fatal(err)
 		}
 	})
 }

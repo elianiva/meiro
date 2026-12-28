@@ -70,13 +70,20 @@ func resolveWith(ctx context.Context, videoID string, trace *resolveTrace, clien
 	}
 	player, err := js.Player(ctx)
 	if err == nil {
+		url, total, solveErr := playback.TVAudioStream(ctx, videoID, player)
+		if solveErr != nil {
+			// YouTube may refuse the player at hand when a newer one is out.
+			if newer := js.Newer(ctx, player); newer != nil {
+				player = newer
+				url, total, solveErr = playback.TVAudioStream(ctx, videoID, player)
+			}
+		}
 		trace.Player = player.Hash()
-		var url string
-		var total time.Duration
-		if url, total, err = playback.TVAudioStream(ctx, videoID, player); err == nil {
+		if solveErr == nil {
 			trace.Source, trace.URL = solvedSource, url
 			return url, total, nil
 		}
+		err = solveErr
 	}
 	trace.SolvedError = err.Error()
 	if ctx.Err() != nil {
@@ -91,6 +98,13 @@ func resolveWith(ctx context.Context, videoID string, trace *resolveTrace, clien
 	})
 	trace.Run, trace.URL = run, url
 	return url, total, err
+}
+
+// doubtPlayer tells the solver that a URL it solved for this track broke off.
+func (a *app) doubtPlayer(videoID string) {
+	if trace, ok := a.traces.get(videoID); ok && trace.Source == solvedSource {
+		a.playerJS.Doubt(trace.Player)
+	}
 }
 
 const visionOSBanFor = 2 * time.Minute
@@ -425,6 +439,7 @@ func (a *app) recoverStream(failure string) bool {
 		log.Printf("playback: googlevideo refused the VisionOS URL video_id=%s, solving the TV player for %s", item.VideoID, visionOSBanFor)
 		a.visionOSBans.ban(item.VideoID)
 	}
+	a.doubtPlayer(item.VideoID)
 	at := a.player.Position()
 	if attempt == 1 {
 		a.recoveredFrom = at
