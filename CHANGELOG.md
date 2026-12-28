@@ -15,7 +15,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Seeking in a new song no longer waits for the network.** Once Meiro has the whole song in its audio cache, a seek or a speed change plays from that file at once, also without a connection. Before, this worked only from the second time you played the song.
 - **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
 - **The Library shows its first items right away.** Meiro used to wait for your whole library before it showed any of it, which took longer the more you had saved. Items now appear as they arrive, and what you already see stays in place. When a part fails, Meiro tries again.
-- **Long playlists fill in as they load.** Songs after the first 100 now appear as they arrive instead of all at the end. When a part fails, Meiro tries again, keeps the songs it has, tells you, and lets you go on from there. Playlists of more than 5,000 songs now load in full on slow connections, and so does a playlist you open while another one loads.
 
 ### Fixed
 

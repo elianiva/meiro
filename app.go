@@ -116,7 +116,6 @@ type app struct {
 	pageLoad                       task
 	pageMore                       task
 	pageSimilar                    task
-	restOf                         *pageData // the page whose later songs pageSimilar reads
 	pages                          *lru.Cache[string, *pageData]
 	details                        *lru.Cache[string, detail]
 	carousels                      *lru.Cache[string, *m3.CarouselState]
