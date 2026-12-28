@@ -12,6 +12,7 @@ import (
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/playerjs"
 	"github.com/elianiva/meiro/internal/ytdlp"
+	"github.com/elianiva/meiro/player"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -223,7 +224,7 @@ func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed
 		if requestLoudness != nil {
 			go requestLoudness()
 		}
-		if err := a.player.SetSpeed(ctx, speed); err != nil {
+		if err := a.player.SetSpeed(ctx, speed, player.Copy{}); err != nil {
 			return resolvedAudio{}, err
 		}
 		found, err := findAudio(ctx, streams, item, local, cache)
@@ -424,15 +425,22 @@ func (a *app) recoverStream(failure string) bool {
 		a.recoveredFrom = at
 	}
 	paused, bySleep := a.player.Paused(), a.suspendedWhilePlaying
+	badCopy := a.player.CopyInUse()
 	cache := a.currentAudioCache()
 	local := a.downloaded(item.VideoID)
 	log.Printf("playback: stream broke off video_id=%s at=%s attempt=%d/%d: %s", item.VideoID, at.Round(time.Second), attempt, maxRecoveries, failure)
 	a.fetchCurrentLoudness()
 	startTask(a, &a.stream, audio.ResolveTimeout+time.Duration(attempt)*recoveryBackoff, func(ctx context.Context) (resolvedAudio, error) {
-		if err := a.sleep(ctx, time.Duration(attempt)*recoveryBackoff); err != nil {
-			return resolvedAudio{}, err
+		if badCopy != "" {
+			cache.Drop(item.VideoID, badCopy)
 		}
-		a.streams.Forget(item.VideoID)
+		// When only the cached file failed, the stream is worth trying at once.
+		if badCopy == "" || attempt > 1 {
+			if err := a.sleep(ctx, time.Duration(attempt)*recoveryBackoff); err != nil {
+				return resolvedAudio{}, err
+			}
+			a.streams.Forget(item.VideoID)
+		}
 		found, err := findAudio(ctx, a.streams, item, local, cache)
 		if err != nil || ctx.Err() != nil {
 			return found, err
@@ -451,6 +459,7 @@ func (a *app) recoverStream(failure string) bool {
 			}
 			return
 		}
+		a.playing = playingAudio{videoID: item.VideoID, url: found.url, file: found.fromCache}
 		a.applyLoudness()
 		a.applySpeed()
 		if paused && bySleep && !a.suspendedWhilePlaying {
