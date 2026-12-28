@@ -142,12 +142,25 @@ func (a *app) checkAIBeforePlay(item youtube.MusicItem, startAt time.Duration, c
 	}
 	client := a.client()
 	videoID := item.VideoID
+	ahead := a.aiAheadOf
+	if !a.aiAhead.busy() || ahead.videoID != videoID {
+		a.aiAhead.stop()
+		a.aiAheadOf, ahead = nil, nil
+	}
 	startTask(a, &a.aiCheck, aiLookupTimeout, func(ctx context.Context) (youtube.AIDisclosure, error) {
 		if err := ctx.Err(); err != nil {
 			return youtube.AIUnknown, err
 		}
 		a.player.Stop()
-		return client.AIDisclosure(ctx, videoID)
+		if ahead == nil {
+			return client.AIDisclosure(ctx, videoID)
+		}
+		select {
+		case <-ahead.done:
+			return ahead.status, ahead.err
+		case <-ctx.Done():
+			return youtube.AIUnknown, ctx.Err()
+		}
 	}, func(status youtube.AIDisclosure, err error) {
 		if err != nil {
 			log.Printf("playback: AI disclosure unavailable video_id=%s: %v", videoID, err)
@@ -163,6 +176,41 @@ func (a *app) checkAIBeforePlay(item youtube.MusicItem, startAt time.Duration, c
 	return true
 }
 
+// aiLookup is a request for the AI status of the song that plays next. status
+// and err are set before done closes.
+type aiLookup struct {
+	videoID string
+	done    chan struct{}
+	status  youtube.AIDisclosure
+	err     error
+}
+
+// askAIAhead asks for the AI status of the song that plays next, so that it
+// can start without a wait. It asks once: after a failure, checkAIBeforePlay
+// asks again when the song starts.
+func (a *app) askAIAhead(next youtube.MusicItem) {
+	if a.starting() || !a.player.Active() || next.VideoID == a.current.Peek().VideoID ||
+		a.aiAheadOf != nil && a.aiAheadOf.videoID == next.VideoID {
+		return
+	}
+	client := a.client()
+	lookup := &aiLookup{videoID: next.VideoID, done: make(chan struct{})}
+	a.aiAheadOf = lookup
+	startTask(a, &a.aiAhead, aiLookupTimeout, func(ctx context.Context) (youtube.AIDisclosure, error) {
+		defer close(lookup.done)
+		lookup.status, lookup.err = client.AIDisclosure(ctx, lookup.videoID)
+		return lookup.status, lookup.err
+	}, func(status youtube.AIDisclosure, err error) {
+		if err != nil {
+			log.Printf("playback: AI disclosure unavailable ahead video_id=%s: %v", lookup.videoID, err)
+			return
+		}
+		a.rememberAIDisclosure(lookup.videoID, status)
+		a.warmNext()
+		a.syncPreload()
+	})
+}
+
 const aiExcludedReason = "YouTube marks this song as made with AI."
 
 // excludedReason says why the item is skipped: the playback error, and the
@@ -174,13 +222,18 @@ func (a *app) excludedReason(item youtube.MusicItem) (reason, notice string) {
 	return aiExcludedReason, "YouTube marks it as made with AI"
 }
 
-func (a *app) skipExcluded(item youtube.MusicItem) {
+func (a *app) sayExcluded(item youtube.MusicItem) {
 	title := strings.TrimSpace(item.Title)
 	if title == "" {
 		title = "This song"
 	}
-	reason, why := a.excludedReason(item)
+	_, why := a.excludedReason(item)
 	a.say("Skipped " + title + ": " + why)
+}
+
+func (a *app) skipExcluded(item youtube.MusicItem) {
+	a.sayExcluded(item)
+	reason, _ := a.excludedReason(item)
 	for range a.queue.len() {
 		next, ok := a.queue.next(a.settings.AutoPlay, a.repeat.Peek())
 		if !ok {

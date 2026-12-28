@@ -109,11 +109,7 @@ func (q *queue) remove(index int) (removed bool) {
 // removeAll removes the tracks at indices, given from the last to the first,
 // in one edit.
 func (q *queue) removeAll(indices []int) {
-	q.edit(func(d *queueData) {
-		for _, index := range indices {
-			d.remove(index)
-		}
-	})
+	q.edit(func(d *queueData) { d.removeAll(indices) })
 }
 
 func (q *queue) dropMarkedAI(exclude func(youtube.MusicItem) bool) (removed bool) {
@@ -346,19 +342,36 @@ func (q *queueData) insertAt(item youtube.MusicItem, position int) {
 	}
 }
 
-func (q *queueData) remove(index int) bool {
-	if index < 0 || index >= len(q.items) || index == q.index {
+func (q *queueData) remove(index int) bool { return q.removeAll([]int{index}) }
+
+// removeAll removes the tracks at indices, given from the last to the first,
+// but not the one playing. Each track that stays moves at most once, however
+// many go.
+func (q *queueData) removeAll(indices []int) bool {
+	// items[:kept] stay, and items[next:] are still to be looked at.
+	kept, next, played := 0, 0, 0
+	for _, index := range slices.Backward(indices) {
+		if index < next || index >= len(q.items) || index == q.index {
+			continue
+		}
+		id := q.items[index].VideoID
+		if id == q.playNext {
+			q.playNext = ""
+		}
+		delete(q.generated, id)
+		if index < q.index {
+			played++
+		}
+		kept += copy(q.items[kept:], q.items[next:index])
+		next = index + 1
+	}
+	if next == 0 {
 		return false
 	}
-	id := q.items[index].VideoID
-	q.items = slices.Delete(q.items, index, index+1)
-	if index < q.index {
-		q.index--
-	}
-	if id == q.playNext {
-		q.playNext = ""
-	}
-	delete(q.generated, id)
+	kept += copy(q.items[kept:], q.items[next:])
+	clear(q.items[kept:]) // so the array does not hold on to what went
+	q.items = q.items[:kept]
+	q.index -= played
 	// Removing a chosen track can join the recommendations around it into
 	// one trailing run, so find where they start again.
 	q.recStart = q.upcomingRecommendations(q.index)
@@ -366,13 +379,16 @@ func (q *queueData) remove(index int) bool {
 }
 
 func (q *queueData) dropMarkedAI(exclude func(youtube.MusicItem) bool) bool {
-	removed := false
+	if exclude == nil {
+		return false
+	}
+	var marked []int
 	for index := len(q.items) - 1; index > q.index; index-- {
-		if exclude != nil && exclude(q.items[index]) {
-			removed = q.remove(index) || removed
+		if exclude(q.items[index]) {
+			marked = append(marked, index)
 		}
 	}
-	return removed
+	return q.removeAll(marked)
 }
 
 func (q *queueData) clearUpcoming() bool {

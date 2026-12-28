@@ -116,6 +116,7 @@ type app struct {
 	pageLoad                       task
 	pageMore                       task
 	pageSimilar                    task
+	restOf                         *pageData // the page whose later songs pageSimilar reads
 	pages                          *lru.Cache[string, *pageData]
 	details                        *lru.Cache[string, detail]
 	carousels                      *lru.Cache[string, *m3.CarouselState]
@@ -278,7 +279,7 @@ func newApp() *app {
 	a.account = newAccountState(func(auth *youtube.CookieAuth) *youtube.Client {
 		return youtube.NewClient(youtube.Options{CookieAuth: auth})
 	}, cookies.Sources)
-	a.thumbs = artwork.New(&http.Client{Timeout: 30 * time.Second}, a.artLoaded)
+	a.thumbs = artwork.New(&http.Client{Timeout: 30 * time.Second, Transport: youtube.Transport}, a.artLoaded)
 	a.collectInfo = report.Collect
 	return a
 }

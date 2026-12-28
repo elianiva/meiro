@@ -14,6 +14,9 @@ track already playing.
   setting is enabled or reloaded.
 - `play-ai-filter-control` plays the same labelled track when the setting is
   off and makes no AI-label request.
+- `ahead-ai-filter` asks about the next song while the current one plays,
+  passes marked songs, readies the first allowed one, and shows the "Skipped"
+  notice only when playback moves on.
 - `pending-ai-filter` holds a label lookup across multiple playback polls,
   shows the chosen song as loading, and drops the lookup after another song
   is chosen or Next reaches the end of the queue.
@@ -81,16 +84,21 @@ Regression scenarios:
 ## Gotchas
 
 - YouTube Music browse and search rows do not currently carry the AI label.
-  Meiro learns it from the regular YouTube watch-page response immediately
-  before playback. Do not assert that a never-checked row is absent from a
+  Meiro learns it from the regular YouTube watch-page response, while the song
+  before it plays or right before playback. Do not assert that a never-checked row is absent from a
   list.
 - `AIUnknown` means no determination was available. It must not be treated as
   human-made or excluded.
 - The regular YouTube watch page carries an AI badge on the primary video, not
   necessarily in a related-video badge. The parser must only trust the primary
   `videoPrimaryInfoRenderer`.
-- When the filter is on, Meiro does not preload an unlabelled next track. The
-  label check must happen before audio starts.
+- When the filter is on, Meiro fetches no audio of a next track before its
+  label check ends. `syncPreload` starts that check, so a test needs a poll or a
+  queue change to see it. A song that starts while its check runs waits for that
+  same request.
+- Marked songs stay in the queue until playback passes them. `following` walks
+  past them the way `skipExcluded` does. Keep the two in step.
+- A failed check ahead gets no second try until the song starts.
 - A failed label request fails open: the selected track plays rather than
   turning a network failure into a playback failure.
 - A label check is part of starting the selected song. Polls must not process
