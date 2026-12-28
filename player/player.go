@@ -84,7 +84,7 @@ func (p *Player) Play(url string) error {
 func (p *Player) PlayAtContext(ctx context.Context, url string, at time.Duration, paused bool) error {
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
-	return p.start(ctx, url, max(at, 0), paused)
+	return p.start(ctx, url, "", max(at, 0), paused)
 }
 
 func (p *Player) Preload(tag, url string) error {
@@ -178,11 +178,34 @@ func (p *Player) Pause() {
 	}
 }
 
-func (p *Player) Seek(at time.Duration) {
-	p.SeekContext(context.Background(), at)
+// Copy is a file with the same audio as the stream at URL. SeekContext and
+// SetSpeed read it instead if that stream is the one playing. The zero Copy
+// stands for no file.
+type Copy struct{ URL, Path string }
+
+func (c Copy) of(url string) string {
+	if c.URL != url {
+		return ""
+	}
+	return c.Path
 }
 
-func (p *Player) SeekContext(ctx context.Context, at time.Duration) {
+// CopyInUse is the path of the Copy the player reads, or "" if it reads what
+// it was asked to play.
+func (p *Player) CopyInUse() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.session == nil {
+		return ""
+	}
+	return p.session.file
+}
+
+func (p *Player) Seek(at time.Duration) {
+	p.SeekContext(context.Background(), at, Copy{})
+}
+
+func (p *Player) SeekContext(ctx context.Context, at time.Duration, local Copy) {
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
 	p.mu.Lock()
@@ -196,7 +219,7 @@ func (p *Player) SeekContext(ctx context.Context, at time.Duration) {
 	if s == nil || at < 0 {
 		return
 	}
-	_ = p.start(ctx, url, at, paused)
+	_ = p.start(ctx, url, local.of(url), at, paused)
 }
 
 func (p *Player) Stop() {
@@ -251,7 +274,7 @@ func (p *Player) Crossfade() time.Duration {
 	return p.crossfade
 }
 
-func (p *Player) SetSpeed(ctx context.Context, speed float64) error {
+func (p *Player) SetSpeed(ctx context.Context, speed float64, local Copy) error {
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -273,7 +296,7 @@ func (p *Player) SetSpeed(ctx context.Context, speed float64) error {
 	if s == nil || ended {
 		return nil
 	}
-	return p.start(ctx, url, at, paused)
+	return p.start(ctx, url, local.of(url), at, paused)
 }
 
 func (p *Player) Speed() float64 {
@@ -400,7 +423,8 @@ func (p *Player) endedLocked(s *session) bool {
 	return s.source.read.Load() > 0 && s.source.eof.Load() && !s.out.IsPlaying() && !s.paused
 }
 
-func (p *Player) start(ctx context.Context, url string, at time.Duration, paused bool) error {
+// start plays url, reading its audio from file unless that is "".
+func (p *Player) start(ctx context.Context, url, file string, at time.Duration, paused bool) error {
 	if strings.TrimSpace(url) == "" {
 		return errors.New("player: stream URL is empty")
 	}
@@ -414,10 +438,15 @@ func (p *Player) start(ctx context.Context, url string, at time.Duration, paused
 	}
 	p.stop()
 
-	s, err := p.decode(ctx, ffmpeg, url, at, p.eqBands, p.speed)
+	input := url
+	if file != "" {
+		input = file
+	}
+	s, err := p.decode(ctx, ffmpeg, input, at, p.eqBands, p.speed)
 	if err != nil {
 		return err
 	}
+	s.url, s.file = url, file
 	s.paused = paused
 	s.fade.setHold(p.crossfade)
 	s.out = audioCtx.newPlayer(s.source)
@@ -722,6 +751,7 @@ func (p *Player) audioFailure(s *session) error {
 
 type session struct {
 	url    string
+	file   string // the Copy read instead of url, if any
 	tag    string
 	cmd    *exec.Cmd
 	pipe   io.ReadCloser

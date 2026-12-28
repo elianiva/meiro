@@ -310,14 +310,11 @@ func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
 		case "permanent":
 			n := rapid.IntRange(2, 5).Draw(rt, "n")
 			bad, titles := rapid.IntRange(0, n-1).Draw(rt, "bad"), rapid.SliceOfNDistinct(rapid.StringMatching(`Song [0-9]{3}`), n, n, func(s string) string { return s }).Draw(rt, "titles")
-			delivered, mu, badRetries := []string(nil), &sync.Mutex{}, 0
+			delivered, mu := []string(nil), &sync.Mutex{}
 			f.reply = func(form url.Values) (int, string) {
 				mu.Lock()
 				defer mu.Unlock()
 				if strings.Contains(form.Encode(), url.QueryEscape(titles[bad])) {
-					if form.Get("track[1]") == "" {
-						badRetries++
-					}
 					return http.StatusBadRequest, `{"error":6,"message":"Invalid parameters"}`
 				}
 				for i := 0; ; i++ {
@@ -333,10 +330,18 @@ func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
 				a.scrobble.outbox.Add(lastfm.Scrobble{Track: lastfm.Track{Artist: "Art", Title: title}, Started: a.scrobble.now().Add(-time.Hour)})
 			}
 			a.flushScrobbles()
+			// Only a later play that arrives shows that the bad one is at fault.
+			left := 0
+			if bad == n-1 {
+				left = 1
+			}
+			must(rt, a.scrobble.outbox.Len() == left, "bad play %d of %d: pending %d, want %d", bad+1, n, a.scrobble.outbox.Len(), left)
+			a.scrobble.outbox.Add(lastfm.Scrobble{Track: lastfm.Track{Artist: "Art", Title: "Later"}, Started: a.scrobble.now()})
+			a.flushScrobbles()
 			mu.Lock()
 			defer mu.Unlock()
-			wantGood := slices.Delete(slices.Clone(titles), bad, bad+1)
-			must(rt, a.scrobble.outbox.Len() == 0 && badRetries == 1 && slices.Equal(delivered, wantGood), "permanent rejection: pending %d, bad retries %d, delivered %v, want %v", a.scrobble.outbox.Len(), badRetries, delivered, wantGood)
+			wantGood := append(slices.Delete(slices.Clone(titles), bad, bad+1), "Later")
+			must(rt, a.scrobble.outbox.Len() == 0 && slices.Equal(delivered, wantGood), "permanent rejection: pending %d, delivered %v, want %v", a.scrobble.outbox.Len(), delivered, wantGood)
 		}
 	})
 }
