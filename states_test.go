@@ -21,14 +21,32 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
+// switchable answers every request the way mode says and counts them. Requests
+// arrive on several goroutines at once: a search and its suggestions, for one.
 type switchable struct {
+	mu   sync.Mutex
 	mode string
 	asks int
 }
 
+func (s *switchable) set(mode string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mode = mode
+}
+
+func (s *switchable) asked() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asks
+}
+
 func (s *switchable) RoundTrip(request *http.Request) (*http.Response, error) {
+	s.mu.Lock()
 	s.asks++
-	switch s.mode {
+	mode := s.mode
+	s.mu.Unlock()
+	switch mode {
 	case "offline":
 		return nil, errors.New("dial tcp: lookup music.youtube.com: no such host")
 	case "server":
@@ -116,18 +134,18 @@ func TestPageStatesShowTheirMessageAndRetry(tb *testing.T) {
 			mustNotShow(t, tt, "Retry", "You are offline", "Could not load this page")
 			return
 		}
-		asked := s.asks
+		asked := s.asked()
 		if err := tt.Click("Retry"); err != nil {
 			t.Fatal(err)
 		}
 		if path == "/search" {
 			answerSearch(tb, a, tt)
 		}
-		if s.asks == asked {
+		if s.asked() == asked {
 			t.Fatal("Retry asked nothing")
 		}
 		mustShow(t, tt, "Retry")
-		s.mode = ""
+		s.set("")
 		if err := tt.Click("Retry"); err != nil {
 			t.Fatal(err)
 		}
@@ -151,10 +169,10 @@ func TestStaleErrorDoesNotReachAnotherPage(tb *testing.T) {
 		a.run = func(work func()) { held = append(held, work) }
 		tt := open(tb, a, first)
 		a.run = func(work func()) { work() }
-		s.mode = ""
+		s.set("")
 		a.router.Push(second)
 		tt.Frame()
-		s.mode = "offline"
+		s.set("offline")
 		for _, work := range held {
 			work()
 		}
