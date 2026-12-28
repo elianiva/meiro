@@ -95,6 +95,15 @@ func TestCacheFromDownloadToRestart(t *testing.T) {
 	if data, _ := os.ReadFile(path); !bytes.Equal(data, long) {
 		t.Error("a track downloaded by ranges was not cached byte for byte")
 	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if cached("long") {
+		t.Error("a file deleted from the folder still counts as cached")
+	}
+	cache.Add("long", media.URL+"/long")
+	waitCached("long")
 }
 
 func TestURLsShareOneResolve(t *testing.T) {

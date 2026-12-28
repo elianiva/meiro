@@ -288,25 +288,39 @@ func (a *app) flushLastFM() {
 	})
 }
 
-// deliver sends the outbox's plays in batches with send. A refused
-// account stops it, a transient failure is retried with backoff, and a
-// batch rejected otherwise is retried one play at a time, dropping the
-// plays the service will never take.
+// maxRejected is how many plays in a row a service may reject before deliver
+// takes the service, and not the plays, to be at fault.
+const maxRejected = 10
+
+// deliver sends the outbox's plays in batches with send. A refused account
+// stops it, a transient failure is retried with backoff, and a batch rejected
+// otherwise is retried one play at a time. A rejected play is dropped only
+// once the service takes a later one: a service that rejects everything says
+// nothing about the plays, so they all wait for the next delivery.
 func deliver(ctx context.Context, send func(context.Context, []lastfm.Scrobble) error, refused, transient func(error) bool, outbox *lastfm.Outbox, now func() time.Time, sleep func(context.Context, time.Duration) error) error {
 	limit, failures := lastfm.MaxBatch, 0
+	var rejected int // plays at the front of the outbox that were rejected
+	var rejection error
 	for {
-		batch := outbox.Batch(now())
-		if len(batch) == 0 {
+		waiting := outbox.Batch(now())
+		if rejected > 0 && rejected >= min(len(waiting), maxRejected) {
+			return rejection
+		}
+		if len(waiting) == 0 {
 			return nil
 		}
+		batch := waiting[rejected:]
 		batch = batch[:min(len(batch), limit)]
 		callCtx, cancel := context.WithTimeout(ctx, scrobbleCallTimeout)
 		err := send(callCtx, batch)
 		cancel()
 		switch {
 		case err == nil:
-			outbox.Done(len(batch))
-			limit, failures = lastfm.MaxBatch, 0
+			for _, play := range waiting[:rejected] {
+				log.Printf("scrobble: dropping %q by %q: %v", play.Title, play.Artist, rejection)
+			}
+			outbox.Done(rejected + len(batch))
+			limit, failures, rejected = lastfm.MaxBatch, 0, 0
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case refused(err):
@@ -322,8 +336,8 @@ func deliver(ctx context.Context, send func(context.Context, []lastfm.Scrobble) 
 		case len(batch) > 1:
 			limit = 1
 		default:
-			log.Printf("scrobble: dropping %q by %q: %v", batch[0].Title, batch[0].Artist, err)
-			outbox.Done(1)
+			rejected++
+			rejection = err
 		}
 	}
 }

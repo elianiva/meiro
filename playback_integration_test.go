@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -601,6 +602,118 @@ func TestLoudnessIsFetchedWhileTheStreamResolves(t *testing.T) {
 	must(t, a.loudnessOK.Peek() && math.Abs(a.player.Volume()-want) <= 1e-9, "after playing: known=%v volume=%v want %v", a.loudnessOK.Peek(), a.player.Volume(), want)
 }
 
+// loudnessServer answers loudness lookups with db and counts them by song. A
+// song's reply waits while hold has a channel for it.
+type loudnessServer struct {
+	mu    sync.Mutex
+	db    int
+	asked map[string]int
+	hold  map[string]chan struct{}
+}
+
+func (s *loudnessServer) RoundTrip(request *http.Request) (*http.Response, error) {
+	body := `{}`
+	if request.Body != nil && request.Header.Get("X-YouTube-Client-Name") == "1" {
+		raw, _ := io.ReadAll(request.Body)
+		id := nextVideoID(string(raw))
+		s.mu.Lock()
+		s.asked[id]++
+		hold := s.hold[id]
+		s.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-request.Context().Done():
+				return nil, request.Context().Err()
+			}
+		}
+		body = fmt.Sprintf(`{"playabilityStatus":{"status":"OK"},"playerConfig":{"audioConfig":{"loudnessDb":%d}}}`, s.db)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+}
+
+func (s *loudnessServer) count(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked[id]
+}
+
+func TestTheNextTracksLoudnessIsAskedForOnceAndAhead(t *testing.T) {
+	// Shorter than preloadLead, so a queue change readies the next track too.
+	tone := playbackTone(t, 15)
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		signedIn, normalize := rapid.Bool().Draw(t, "signed in"), rapid.Bool().Draw(t, "normalize")
+		downloaded, early := rapid.Bool().Draw(t, "downloaded"), rapid.Bool().Draw(t, "pressed before the reply")
+		server := &loudnessServer{db: rapid.IntRange(1, 20).Draw(t, "loudness"), asked: map[string]int{}}
+		a, res := playbackApp(r)
+		res.file = tone
+		a.settings.NormalizeLoudness = normalize
+		a.setVolume(50)
+		if signedIn {
+			a.account.session.Set(playbackSignedIn(server.RoundTrip))
+		}
+		if downloaded {
+			a.openDownloads(r.TempDir())
+			a.downloads.lib.Add(offline.Song{Item: tracks("b")[0], File: "b.wav", Single: true})
+		}
+		var pending []func()
+		a.run = func(work func()) { pending = append(pending, work) }
+		step := func() {
+			work := pending[0]
+			pending = pending[1:]
+			work()
+		}
+		q := tracks("a", "b")
+		for i := range q {
+			q[i].Duration = "0:15"
+		}
+		a.play(q[0], q)
+		for !a.player.Playing() {
+			must(t, len(pending) > 0, "a never played: %q", a.playErr.Peek())
+			step()
+		}
+		for range rapid.IntRange(0, 2).Draw(t, "queue changes") {
+			a.queueChanged()
+		}
+		want, level := 0, 0.5
+		if signedIn && normalize {
+			want, level = 1, 0.5*math.Pow(10, -float64(server.db)/20)
+		}
+		if !early {
+			for len(pending) > 0 {
+				step()
+			}
+			must(t, server.count("b") == want, "%d requests for b while a plays, want %d", server.count("b"), want)
+		}
+		a.advance()
+		for len(pending) > 0 {
+			step()
+		}
+		must(t, a.current.Peek().VideoID == "b" && server.count("b") == want, "playing %q after %d requests for b, want %d", a.current.Peek().VideoID, server.count("b"), want)
+		must(t, math.Abs(a.player.Volume()-level) <= 1e-9, "b plays at %v, want %v", a.player.Volume(), level)
+	})
+}
+
+func TestALateLoudnessReplyIsKeptForTheNextPlay(t *testing.T) {
+	const db = 6
+	release := make(chan struct{})
+	server := &loudnessServer{db: db, asked: map[string]int{}, hold: map[string]chan struct{}{"b": release}}
+	a, _ := playbackApp(t)
+	a.settings.NormalizeLoudness = true
+	a.setVolume(50)
+	a.account.session.Set(playbackSignedIn(server.RoundTrip))
+	a.play(tracks("b")[0], tracks("b")) // gives up on the reply after loudnessWait
+	raw, normalized := 0.5, 0.5*math.Pow(10, -float64(db)/20)
+	must(t, math.Abs(a.player.Volume()-raw) <= 1e-9, "b started at %v, want %v", a.player.Volume(), raw)
+	close(release)
+	waitFor(t, func() bool { _, ok := a.knownLoudness("b"); return ok })
+	a.update(a.poll)
+	must(t, math.Abs(a.player.Volume()-raw) <= 1e-9 && !a.loudnessOK.Peek(), "the late reply moved b to %v", a.player.Volume())
+	a.start(a.current.Peek())
+	must(t, math.Abs(a.player.Volume()-normalized) <= 1e-9, "b played again at %v, want %v", a.player.Volume(), normalized)
+	must(t, server.count("b") == 1, "asked for b %d times, want once", server.count("b"))
+}
+
 func TestSignedInPlaybackReportsHistoryOnlyAfterAudioStarts(t *testing.T) {
 	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		id := fmt.Sprintf("song-%d", rapid.IntRange(0, 999).Draw(t, "id"))
@@ -988,6 +1101,68 @@ func TestABrokenStreamResumesFromItsPosition(t *testing.T) {
 	waitFor(t, func() bool { a.update(a.poll); return a.player.Playing() && a.player.Failure() == "" })
 	must(t, res.count("a") == 2, "resolved %d times, want 2", res.count("a"))
 	must(t, a.player.Position() >= 12*time.Second && a.playErr.Peek() == "" && a.current.Peek().VideoID == "a", "position=%v playErr=%q current=%q", a.player.Position(), a.playErr.Peek(), a.current.Peek().VideoID)
+}
+
+// Once the song is in the cache, a seek or a speed change reads the file. A
+// file that is gone or unreadable by then sends it back to the stream.
+func TestSeeksAndSpeedChangesLeaveTheStreamForTheCachedFile(t *testing.T) {
+	const length = 120
+	song, err := os.ReadFile(playbackTone(t, length))
+	must(t, err == nil, "read the tone: %v", err)
+	var streamed atomic.Int32
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Icy-Metadata") != "" { // ffmpeg, not the cache
+			streamed.Add(1)
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(song))
+	}))
+	defer media.Close()
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		file := rapid.SampledFrom([]string{"kept", "deleted", "unreadable", "in the old folder"}).Draw(t, "file")
+		a, res := playbackApp(r)
+		res.url = func(id string, _ int) (string, error) { return media.URL + "/" + id, nil }
+		cache, _, err := audio.Open(r.TempDir(), 2)
+		must(t, err == nil, "open the audio cache: %v", err)
+		r.Cleanup(cache.Close)
+		a.replaceAudioCache(cache)
+		a.play(tracks("a")[0], nil)
+		pollUntil(r, a, "sound", func() bool { return a.player.Position() > 0 })
+		a.player.Pause()
+		var path string
+		waitFor(r, func() bool { var ok bool; path, ok = cache.Get("a"); return ok })
+
+		for _, change := range rapid.SliceOfN(rapid.SampledFrom([]string{"seek", "speed"}), 1, 3).Draw(t, "changes") {
+			switch file {
+			case "deleted":
+				_ = os.Remove(path)
+			case "unreadable":
+				if _, err := os.Stat(path); err == nil {
+					must(t, os.WriteFile(path, []byte("not a song"), 0o600) == nil, "could not spoil %s", path)
+				}
+			case "in the old folder":
+				other, _, err := audio.Open(r.TempDir(), 2)
+				must(t, err == nil, "open the other audio cache: %v", err)
+				r.Cleanup(other.Close)
+				a.replaceAudioCache(other)
+				cache.Purge()
+			}
+			before, want := streamed.Load(), a.player.Position()
+			if change == "seek" {
+				want = time.Duration(rapid.IntRange(0, length/2).Draw(t, "second")) * time.Second
+				a.seek(want)
+			} else {
+				a.setSpeed(rapid.SampledFrom(playbackSpeeds).Filter(func(v float64) bool { return v != a.player.Speed() }).Draw(t, "speed"))
+			}
+			// The device may still take what it was reading as it paused.
+			got := a.player.Position()
+			must(t, a.player.Paused() && got >= want && got < want+time.Second, "%s: paused=%v at %v, want %v", change, a.player.Paused(), got, want)
+			a.player.Resume()
+			pollUntil(r, a, "sound after the "+change, func() bool { return a.player.Position() > got })
+			a.player.Pause()
+			must(t, a.playErr.Peek() == "" && a.current.Peek().VideoID == "a", "%s with the file %s: playErr=%q current=%q", change, file, a.playErr.Peek(), a.current.Peek().VideoID)
+			must(t, (streamed.Load() == before) == (file == "kept"), "%s with the file %s asked the stream %d times", change, file, streamed.Load()-before)
+		}
+	})
 }
 
 func TestAPodcastEpisodeComesBackWhereItStopped(t *testing.T) {
