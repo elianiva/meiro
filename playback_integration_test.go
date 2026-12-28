@@ -1086,6 +1086,44 @@ func TestACachedTrackPlaysWithoutResolving(t *testing.T) {
 	must(t, a.current.Peek().VideoID == "three" && !a.stream.busy(), "current=%q resolving=%v", a.current.Peek().VideoID, a.stream.busy())
 }
 
+// The download of a song the listener left must not hold up the one that plays.
+func TestALeftSongDoesNotHoldUpTheCurrentOneInTheCache(t *testing.T) {
+	song, err := os.ReadFile(playbackTone(t, 30))
+	must(t, err == nil, "read the tone: %v", err)
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		q := tracks("a", "b", "c", "d", "e")
+		kept := rapid.IntRange(1, len(q)-1).Draw(t, "song kept")
+		media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The cache never gets the end of any song but the one kept.
+			if r.Header.Get("Icy-Metadata") == "" && r.URL.Path != "/"+q[kept].VideoID {
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", len(song)-1, len(song)))
+				w.WriteHeader(http.StatusPartialContent)
+				_ = http.NewResponseController(w).Flush()
+				<-r.Context().Done()
+				return
+			}
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(song))
+		}))
+		r.Cleanup(media.Close)
+		a, res := playbackApp(r)
+		res.url = func(id string, _ int) (string, error) { return media.URL + "/" + id, nil }
+		cache, _, err := audio.Open(r.TempDir(), 2)
+		must(t, err == nil, "open the audio cache: %v", err)
+		r.Cleanup(cache.Close)
+		a.replaceAudioCache(cache)
+		a.play(q[0], q)
+		if rapid.Bool().Draw(t, "skip one by one") {
+			for range kept {
+				a.advance()
+			}
+		} else {
+			a.start(a.queue.moveTo(kept))
+		}
+		waitFor(r, func() bool { _, ok := cache.Get(q[kept].VideoID); return ok })
+		must(t, a.current.Peek().VideoID == q[kept].VideoID && a.playErr.Peek() == "", "current=%q playErr=%q", a.current.Peek().VideoID, a.playErr.Peek())
+	})
+}
+
 func TestABrokenStreamResumesFromItsPosition(t *testing.T) {
 	tone := playbackTone(t, 30)
 	expired := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
