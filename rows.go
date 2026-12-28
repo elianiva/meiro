@@ -138,8 +138,7 @@ func (a *app) syncRows() {
 	}
 	if r.id == routePlaylist {
 		key.filter, key.sort = a.detailFilter, a.detailSort
-		p := a.page.Peek()
-		key.restBusy = a.loadingRest(p) || p.playlistMore != "" && p.refresh != nil
+		key.restBusy = a.pageSimilar.busy()
 	}
 	if a.page.Peek().rows == nil || a.page.Peek().rowsDirty || key != a.page.Peek().rowsKey {
 		a.page.Peek().rowsKey, a.page.Peek().rowsDirty = key, false
