@@ -16,13 +16,16 @@ import (
 )
 
 const (
-	cardWidth    = 160
-	cardArt      = cardWidth
-	cardGap      = 4
-	shelfGap     = 8
-	columnWidth  = 392
-	minTopColumn = 340
-	rowHeight    = 64
+	cardWidth     = 160
+	cardArt       = cardWidth
+	cardGap       = 4
+	shelfGap      = 8
+	columnWidth   = 392
+	minTopColumn  = 340
+	speedDialTile = 160
+	speedDialRows = 2
+	speedDialGap  = 12
+	rowHeight     = 64
 )
 
 // searchPrefetchRows is how many rows before the last start loading the next
@@ -92,7 +95,11 @@ func (a *app) pageList() {
 				pr.k = row.glide + "#" + strconv.Itoa(seen[row.glide])
 				seen[row.glide]++
 			}
-			pr.paged = i+1 < len(rows) && (rows[i+1].kind == rowCards || rows[i+1].kind == rowColumns)
+			pr.paged = i+1 < len(rows) && (rows[i+1].kind == rowCards || rows[i+1].kind == rowColumns || rows[i+1].kind == rowSpeedDial)
+			if row.kind == rowSpeedDial {
+				// Rebuild the shelf when a refresh changes how many tiles it holds.
+				pr.k += ":" + strconv.Itoa(len(row.items))
+			}
 			if row.kind == rowTrack {
 				live[pr.k] = i
 				pr.number = row.number()
@@ -238,6 +245,8 @@ func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current fu
 		a.cardShelf(r.row)
 	case rowColumns:
 		a.columnShelf(r.row)
+	case rowSpeedDial:
+		a.speedDialShelf(r.row)
 	case rowGrid:
 		a.cardGrid(func() row { return current(r.k) }, follow)
 	case rowTrack:
@@ -367,6 +376,24 @@ func (a *app) cardShelf(r row) {
 		m3.Carousel(st, r.shelf, shelfGap, pageGutter-8, func() {
 			a.shelfItems(st, len(r.items), func() float32 { return cardWidth }, func(i int) {
 				a.card(r.items[i], r.cards[i], func() []youtube.MusicItem { return r.queue })
+			})
+		})
+	})
+}
+
+func (a *app) speedDialShelf(r row) {
+	st := a.carousel(r.shelf)
+	groups := (len(r.items) + speedDialRows - 1) / speedDialRows
+	ui.Column().Children(func() {
+		m3.Carousel(st, r.shelf, speedDialGap, pageGutter-8, func() {
+			a.shelfItems(st, groups, func() float32 { return speedDialTile }, func(g int) {
+				start := g * speedDialRows
+				end := min(start+speedDialRows, len(r.items))
+				ui.Column().Key(start).Style(s.Width(speedDialTile), s.Gap(speedDialGap), s.NoShrink(true)).Children(func() {
+					for i := start; i < end; i++ {
+						a.speedDialCard(r.items[i], r.cards[i], r.queue)
+					}
+				})
 			})
 		})
 	})
@@ -765,6 +792,99 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue func() []youtube
 		if hasMenu {
 			ui.Show(menuOpen, func() {
 				a.cardMenu(a.menu.anchor(view.menu, menuButton), view.menu, item, queue())
+			})
+		}
+	})
+}
+
+func (a *app) speedDialCard(item youtube.MusicItem, view cardView, queue []youtube.MusicItem) {
+	sc := m3.Live()
+	kind := view.kind
+	key := view.key
+	// Every Speed dial tile is a square squircle with full-bleed artwork and
+	// the title overlaid on top, matching Meiro's Expressive card language.
+	radius := float32(m3.ExtraLarge)
+	tile := ui.ButtonBase().Key(key)
+	hov := ui.NewSignal(false)
+	tile.OnHover(func(in bool) { hov.Set(in) })
+	opening := ui.NewMemo(func() bool { a.current.Get(); a.engine.Get(); a.pageRev(); return a.isOpening(key) })
+	menuOpen := a.menuOpen(view.menu)
+	shown := func() bool { return hov.Get() || tile.FocusWithin() }
+	hasMenu := kind != youtube.TargetNone
+	tile.Style(s.Width(speedDialTile), s.Height(speedDialTile), s.NoShrink(true), s.Radius(radius), s.Overflow(s.Clip), s.Cursor(s.CursorPointer)).Label(item.Title)
+	var menuButton ui.Element
+	tile.OnClick(a.on(func() {
+		a.rememberCover(key, item)
+		a.activate(item, queue)
+	}))
+	if hasMenu {
+		tile.OnPointer(a.menuPointer(tile, view.menu))
+		a.menuShortcut(tile, view.menu)
+	}
+	tile.Children(func() {
+		art := a.art(item.Thumbnail, 320, speedDialTile, radius, func() {
+			// Bottom scrim keeps the overlaid title readable over any artwork.
+			ui.Box().Style(s.Width(speedDialTile), s.Height(speedDialTile), s.Radius(radius), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft),
+				s.Dynamic(func() s.Attr {
+					return ui.GradientFill(ui.LinearGradient{From: s.Transparent, To: sc.Scrim().Alpha(0.82), Angle: 180, Start: 0.35, End: 1})
+				}))
+			ui.Box().Style(s.Width(speedDialTile), s.Height(speedDialTile), s.Radius(radius), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft),
+				s.Background(func() s.Color {
+					if hov.Get() || tile.FocusVisible() {
+						return sc.Scrim().Alpha(0.24)
+					}
+					return s.Transparent
+				}))
+			ui.Box().Style(s.Width(speedDialTile), s.Attach(s.AnchorBottomLeft, s.AnchorBottomLeft), s.Padding(0, 14, 14, 14)).Children(func() {
+				m3.EmphasizedText(m3.TitleSmall, item.Title).Style(s.Width(speedDialTile-28), s.MaxLines(2), s.TextColor(s.RGB(255, 255, 255)))
+			})
+			if item.IsVideo() {
+				ui.Show(func() bool { return !shown() }, func() {
+					m3.VideoBadge(speedDialTile)
+				})
+			}
+			ui.Show(opening, func() {
+				ui.Box().Style(s.Width(40), s.Height(40), s.Radius(m3.Full), s.Align(s.Center), s.Justify(s.Center), s.Background(sc.PrimaryContainer), s.Attach(
+					s.AnchorCenter, s.AnchorCenter)).Children(func() {
+					m3.LoadingIndicatorLive(28, sc.OnPrimaryContainer)
+				})
+			})
+			if hasMenu {
+				menuButton = m3.IconButton(m3.IconButtonSpec{
+					Icon: m3.IconMore, Label: view.menuLabel, Key: view.menu,
+					Container: m3.Alpha(sc.SurfaceContainerHighest, 0.85),
+					OnClick:   a.on(func() { a.menu.show(view.menu, false, 0, 0) }),
+				}).Style(s.Attach(s.AnchorTopRight, s.AnchorTopRight), s.Top(2), s.Right(2),
+					s.Opacity(func() float32 {
+						if shown() || menuOpen.Get() {
+							return 1
+						}
+						return 0
+					})).
+					PassThrough(func() bool { return !shown() && !menuOpen.Get() }).Hidden(opening)
+			}
+			if kind == youtube.TargetTrack || kind == youtube.TargetAlbum || kind == youtube.TargetPlaylist || kind == youtube.TargetArtist {
+				m3.FAB(m3.FABSpec{
+					Icon: m3.IconPlay, Radius: 16, Key: "play",
+					OnClick: a.on(func() { a.playCollection(item, key, kind == youtube.TargetArtist) }),
+				}).
+					Label(view.playLabel).
+					Style(s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Top(6), s.Left(6),
+						s.Opacity(func() float32 {
+							if shown() {
+								return 1
+							}
+							return 0
+						})).
+					PassThrough(func() bool { return !shown() }).Hidden(opening)
+			}
+		})
+		if item.Target().Opens() {
+			art.Style(ui.Animate(&ui.Transition{Animation: ui.Snappy, Match: coverMatch{card: key}, Position: true, Size: true, Colors: true, Shadow: true, Fly: true}))
+		}
+		if hasMenu {
+			ui.Show(menuOpen, func() {
+				a.cardMenu(a.menu.anchor(view.menu, menuButton), view.menu, item, queue)
 			})
 		}
 	})

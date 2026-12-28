@@ -94,8 +94,11 @@ func parseMusicRenderer(key string, value any) (MusicItem, bool) {
 	if !ok {
 		return MusicItem{}, false
 	}
-	if key == "musicCardShelfRenderer" {
+	switch key {
+	case "musicCardShelfRenderer":
 		return parseMusicCardShelf(renderer)
+	case "lockupViewModel":
+		return parseLockup(renderer)
 	}
 	kind, ok := rendererKind(key)
 	if !ok {
@@ -112,7 +115,7 @@ func parseMusicRenderer(key string, value any) (MusicItem, bool) {
 
 func isSectionRenderer(key string) bool {
 	switch key {
-	case "musicShelfRenderer", "musicShelfContinuation", "musicPlaylistShelfRenderer", "musicPlaylistShelfContinuation", "playlistVideoListRenderer", "playlistVideoListContinuation", "gridRenderer", "gridContinuation", "musicCarouselShelfRenderer":
+	case "musicShelfRenderer", "musicShelfContinuation", "musicPlaylistShelfRenderer", "musicPlaylistShelfContinuation", "playlistVideoListRenderer", "playlistVideoListContinuation", "gridRenderer", "gridContinuation", "musicCarouselShelfRenderer", SpeedDialKind:
 		return true
 	default:
 		return false
@@ -136,6 +139,70 @@ func appendMusicItem(items *[]MusicItem, seen map[itemIdentity]struct{}, item Mu
 
 type itemIdentity struct {
 	videoID, browseID, playlistID, title, setVideoID string
+}
+
+// SpeedDialKind is the Kind of the home feed's Speed dial: the songs,
+// playlists and artists the account plays most, which YouTube Music sends
+// as a grid of lockupViewModel tiles rather than as a carousel shelf.
+const SpeedDialKind = "musicGridCarouselShelfViewModel"
+
+// parseLockup reads a lockupViewModel, the tile of Speed dial. It names only
+// a title, a picture and what a tap opens or plays: no artist, no duration.
+// Its menu links the album and the artist too, so only the tap tells what the
+// tile is.
+func parseLockup(renderer *jsonObject) (MusicItem, bool) {
+	metadata, _ := nestedObject(renderer.get("metadata"), "lockupMetadataViewModel")
+	item := MusicItem{Kind: KindMusicItem, Title: rendererText(metadata.get("title"))}
+	if item.Title == "" {
+		return MusicItem{}, false
+	}
+	commands, _ := nestedObject(renderer.get("rendererContext"), "commandContext")
+	tap, _ := nestedObject(commands.get("onTap"), "innertubeCommand")
+	if watch, ok := nestedObject(tap, "watchEndpoint"); ok {
+		item.VideoID, _ = watch.get("videoId").(string)
+		switch nestedString(watch, "musicVideoType") {
+		case "", audioTrackVideoType:
+			item.Kind = KindTrack
+		case "MUSIC_VIDEO_TYPE_PODCAST_EPISODE":
+			item.Kind = KindEpisode
+		default:
+			item.Kind = KindVideo
+		}
+	} else if browse, ok := nestedObject(tap, "browseEndpoint"); ok {
+		item.BrowseID, _ = browse.get("browseId").(string)
+		switch nestedString(browse, "pageType") {
+		case "MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL":
+			item.Kind = KindArtist
+		case "MUSIC_PAGE_TYPE_ALBUM":
+			item.Kind = KindAlbum
+		case "MUSIC_PAGE_TYPE_PLAYLIST":
+			item.Kind = KindPlaylist
+		}
+	}
+	item.ID = item.VideoID
+	if item.ID == "" {
+		item.ID = item.BrowseID
+	}
+	if item.ID == "" {
+		return MusicItem{}, false
+	}
+	image, _ := nestedObject(renderer.get("contentImage"), "thumbnailViewModel")
+	item.Thumbnail = largestSource(image.get("image"))
+	return item, true
+}
+
+// largestSource returns the URL of the last of an image's sources, which
+// YouTube lists from the smallest up.
+func largestSource(image any) string {
+	object, _ := image.(*jsonObject)
+	sources, _ := object.get("sources").([]any)
+	for i := len(sources) - 1; i >= 0; i-- {
+		source, _ := sources[i].(*jsonObject)
+		if url, _ := source.get("url").(string); url != "" {
+			return url
+		}
+	}
+	return ""
 }
 
 func parseMusicCardShelf(renderer *jsonObject) (MusicItem, bool) {
@@ -347,6 +414,10 @@ func rendererText(value any) string {
 	if text, ok := object.get("simpleText").(string); ok {
 		return text
 	}
+	// View models, such as Speed dial's, keep their text in content.
+	if text, ok := object.get("content").(string); ok {
+		return text
+	}
 	runs, ok := object.get("runs").([]any)
 	if !ok {
 		return ""
@@ -406,6 +477,9 @@ func rendererTitle(renderer *jsonObject) string {
 			continue
 		}
 		if title := rendererText(headerRenderer.get("title")); title != "" {
+			return title
+		}
+		if title := rendererText(headerRenderer.get("headline")); title != "" {
 			return title
 		}
 	}
