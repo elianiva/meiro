@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -111,6 +112,37 @@ func loadTrimmed(dir, hash string) (*Player, error) {
 		return compile(hash, sts, script, nil)
 	}
 	return player, nil
+}
+
+// loadNewest returns the most recently used player that is ready to load, or nil.
+func loadNewest(dir string) *Player {
+	if dir == "" {
+		return nil
+	}
+	for _, path := range savedPlayers(dir) {
+		hash, _, _ := strings.Cut(filepath.Base(path), "-")
+		if player, err := loadTrimmed(dir, hash); err == nil {
+			return player
+		}
+	}
+	return nil
+}
+
+// prepareTrimmed trims script, saves the result and loads it.
+func prepareTrimmed(dir, hash string, sts int, script string) (player *Player, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			player, err = nil, fmt.Errorf("playerjs: trim player %s: %v", hash, r)
+		}
+	}()
+	trimmed, err := trim(hash, sts, script)
+	if err != nil {
+		return nil, err
+	}
+	if err := save(dir, trimmedName(hash, sts), trimmed); err != nil {
+		return nil, err
+	}
+	return loadTrimmed(dir, hash)
 }
 
 // sampleAnswers solves challenges of the lengths YouTube uses, about 16

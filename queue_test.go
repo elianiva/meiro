@@ -302,6 +302,57 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 	})
 }
 
+func TestRemovingManySongsKeepsTheRest(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		// Few ids, so a song is often in the queue more than once.
+		list := tracks(rapid.SliceOfN(rapid.SampledFrom([]string{"a", "b", "c", "d", "e"}), 1, 12).Draw(t, "ids")...)
+		index := rapid.IntRange(0, len(list)-1).Draw(t, "index")
+		q := newQueue()
+		q.replace(list[index], list, index, "Album")
+		upNext := rapid.SampledFrom([]string{"", "a", "b"}).Draw(t, "upNext")
+		if upNext != "" {
+			q.insert(tracks(upNext)[0], true, true)
+		}
+		before, all := slices.Clone(q.items()), q.items()
+		chosen := rapid.SampledFrom([]func(int) bool{
+			func(int) bool { return true },
+			func(int) bool { return rapid.Bool().Draw(t, "chosen") },
+		}).Draw(t, "which")
+		ai := rapid.Bool().Draw(t, "ai")
+		var indices []int
+		var want []string
+		wantIndex, wantNext := 0, upNext
+		for i := len(before) - 1; i >= 0; i-- {
+			if i != index && (i > index || !ai) && chosen(i) {
+				indices = append(indices, i)
+				if before[i].VideoID == upNext {
+					wantNext = ""
+				}
+				continue
+			}
+			want = append(want, before[i].VideoID)
+			if i < index {
+				wantIndex++
+			}
+		}
+		slices.Reverse(want)
+		if ai {
+			q.each(func(item *youtube.MusicItem) { item.AIDisclosure = youtube.AINone })
+			for _, i := range indices {
+				all[i].AIDisclosure = youtube.AIAlteredOrGenerated
+			}
+			got := q.dropMarkedAI(func(item youtube.MusicItem) bool { return item.AIDisclosure == youtube.AIAlteredOrGenerated })
+			queueFail(t, got != (len(indices) > 0), "dropMarkedAI = %v with %d songs marked", got, len(indices))
+		} else {
+			q.removeAll(indices)
+		}
+		queueFail(t, !slices.Equal(ids(q.items()), want) || q.index() != wantIndex || q.data().playNext != wantNext, "removing %v from %v at %d left %v at %d, next %q; want %v at %d, next %q", indices, ids(before), index, ids(q.items()), q.index(), q.data().playNext, want, wantIndex, wantNext)
+		for _, item := range all[q.len():] {
+			queueFail(t, item.VideoID != "", "the queue still holds %q, which it removed", item.VideoID)
+		}
+	})
+}
+
 func TestRemovingAChosenTrackJoinsTheRecommendationsAroundIt(t *testing.T) {
 	q, base := newQueue(), tracks("a", "b")
 	q.replace(base[0], base, 0, "Album")

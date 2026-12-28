@@ -44,6 +44,7 @@ func (a *app) createNewPlaylist() {
 		return
 	}
 	client, song := a.client(), d.song
+	finish := a.startDesktopPlaylistWrite(newPlaylistID)
 	d.busy.Set(true)
 	d.err.Set("")
 	type created struct {
@@ -54,6 +55,8 @@ func (a *app) createNewPlaylist() {
 		id, err := client.CreatePlaylist(ctx, name, song.VideoID)
 		return created{id, err}
 	}, func(r created) {
+		// Last, so that a library loading again cannot list the playlist twice.
+		defer finish()
 		d.busy.Set(false)
 		open := a.newPlaylist.Peek() == d
 		switch {
@@ -62,6 +65,7 @@ func (a *app) createNewPlaylist() {
 		case r.err != nil:
 			a.say("Could not create “" + name + "”: " + firstLine(r.err.Error()))
 		default:
+			a.pages.Clear()
 			a.showPlaylist(r.id, name)
 			if open {
 				a.newPlaylist.Set(nil)
@@ -230,7 +234,9 @@ func (a *app) forgetPlaylist(id string) {
 	same := func(item youtube.MusicItem) bool {
 		return strings.TrimPrefix(item.Target().ID, "VL") == gone
 	}
+	a.pages.Clear()
 	if r, current := a.route(); r.id == routePlaylist && strings.TrimPrefix(current, "VL") == gone {
+		a.page.Peek().loadedAt = time.Time{}
 		a.navigate(routeLibrary)
 		return
 	}
@@ -268,7 +274,7 @@ func (a *app) openAddToPlaylist(item youtube.MusicItem) {
 	}
 	a.addToPlaylist.Set(d)
 	startTask(a, &d.load, writeTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
-		return client.StreamLibrary(ctx)
+		return client.StreamLibrary(ctx, client.ContinueBrowse, nil)
 	}, func(library *youtube.BrowseResult, err error) {
 		d.loading.Set(false)
 		if err != nil {
@@ -337,6 +343,7 @@ func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
 			a.say("Could not remove “" + item.Title + "” from playlist: " + firstLine(err.Error()))
 			return
 		}
+		a.pages.Clear()
 		a.say("Removed “" + item.Title + "” from playlist")
 		if route, currentID := a.route(); route.id == routePlaylist && currentID == playlistID {
 			a.loadPage(route, playlistID)
@@ -404,11 +411,13 @@ func (a *app) startDesktopPlaylistWrite(id string) func() {
 		a.playlistWriting = make(map[string]int)
 	}
 	a.playlistWriting[key]++
+	a.refreshPage()
 	return func() {
 		a.playlistWriting[key]--
 		if a.playlistWriting[key] == 0 {
 			delete(a.playlistWriting, key)
 		}
+		a.refreshPage()
 	}
 }
 

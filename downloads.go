@@ -23,8 +23,9 @@ type downloads struct {
 	dir     string
 	lib     offline.Library
 	writer  offline.Writer
-	queue   []pendingSong
-	active  pendingSong
+	queue   []*pendingSong
+	active  *pendingSong
+	pending map[string]*pendingSong // queue and active, by video ID
 	job     task
 	release func()
 	version int
@@ -38,6 +39,9 @@ type pendingSong struct {
 func (a *app) openDownloads(dir string) {
 	a.downloads.dir = dir
 	a.downloads.lib = offline.Read(dir)
+	if a.downloads.pending == nil {
+		a.downloads.pending = map[string]*pendingSong{}
+	}
 	a.downloads.version++
 	a.touch(a.t.downloads)
 }
@@ -57,11 +61,7 @@ func (a *app) isDownloaded(videoID string) bool {
 }
 
 func (a *app) downloading(videoID string) bool {
-	d := &a.downloads
-	if d.job.busy() && d.active.item.VideoID == videoID {
-		return true
-	}
-	return slices.ContainsFunc(d.queue, func(p pendingSong) bool { return p.item.VideoID == videoID })
+	return a.downloads.pending[videoID] != nil
 }
 
 func (a *app) canDownload(item youtube.MusicItem) bool {
@@ -79,10 +79,12 @@ func (a *app) downloadCollection(item youtube.MusicItem, tracks []youtube.MusicI
 	}
 	songs := make([]youtube.MusicItem, 0, len(tracks))
 	ids := make([]string, 0, len(tracks))
+	seen := make(map[string]bool, len(tracks))
 	for _, track := range tracks {
-		if track.VideoID == "" || slices.Contains(ids, track.VideoID) {
+		if track.VideoID == "" || seen[track.VideoID] {
 			continue
 		}
+		seen[track.VideoID] = true
 		if track.Thumbnail == "" {
 			track.Thumbnail = item.Thumbnail
 		}
@@ -105,13 +107,19 @@ func (a *app) syncCollectionDownload(p *pageData, r *route, id string) {
 	}
 	tracks := tracksOf(&youtube.BrowseResult{Sections: p.feed.sections, Items: p.feed.items}, "")
 	ids := make([]string, 0, len(tracks)+len(collection.Tracks))
+	had := make(map[string]bool, len(collection.Tracks))
+	for _, videoID := range collection.Tracks {
+		had[videoID] = true
+	}
+	seen := make(map[string]bool, len(tracks))
 	var added []youtube.MusicItem
 	for _, track := range tracks {
-		if track.VideoID == "" || slices.Contains(ids, track.VideoID) {
+		if track.VideoID == "" || seen[track.VideoID] {
 			continue
 		}
+		seen[track.VideoID] = true
 		ids = append(ids, track.VideoID)
-		if slices.Contains(collection.Tracks, track.VideoID) {
+		if had[track.VideoID] {
 			continue
 		}
 		if track.Thumbnail == "" {
@@ -123,7 +131,8 @@ func (a *app) syncCollectionDownload(p *pageData, r *route, id string) {
 		return
 	}
 	for _, videoID := range collection.Tracks {
-		if !slices.Contains(ids, videoID) {
+		if !seen[videoID] {
+			seen[videoID] = true
 			ids = append(ids, videoID)
 		}
 	}
@@ -149,22 +158,20 @@ func (a *app) queueDownloads(items []youtube.MusicItem, single bool) {
 			}
 			continue
 		}
-		if i := slices.IndexFunc(d.queue, func(p pendingSong) bool { return p.item.VideoID == item.VideoID }); i >= 0 {
-			d.queue[i].single = d.queue[i].single || single
+		if p := d.pending[item.VideoID]; p != nil {
+			p.single = p.single || single
 			continue
 		}
-		if d.job.busy() && d.active.item.VideoID == item.VideoID {
-			d.active.single = d.active.single || single
-			continue
-		}
-		d.queue = append(d.queue, pendingSong{item: item, single: single})
+		p := &pendingSong{item: item, single: single}
+		d.pending[item.VideoID] = p
+		d.queue = append(d.queue, p)
 	}
 	a.nextDownload()
 }
 
 func (a *app) holdDownloadPower() {
 	d := &a.downloads
-	running := d.job.busy() || d.active.item.VideoID != "" || len(d.queue) > 0
+	running := len(d.pending) > 0
 	switch {
 	case running && d.release == nil:
 		d.release = a.keepRunning("Downloading songs")
@@ -193,11 +200,13 @@ func (a *app) nextDownload() {
 		file, err := offline.Download(ctx, dir, item.VideoID, url)
 		if err != nil {
 			streams.Forget(item.VideoID)
+			a.doubtPlayer(item.VideoID)
 		}
 		return file, err
 	}, func(file string, err error) {
 		single := d.active.single
-		d.active = pendingSong{}
+		d.active = nil
+		delete(d.pending, item.VideoID)
 		if err != nil {
 			log.Printf("downloads: could not download video_id=%s: %v", item.VideoID, err)
 			a.say("Could not download “" + item.Title + "”")
@@ -209,13 +218,21 @@ func (a *app) nextDownload() {
 	})
 }
 
+// dropUnlisted takes the songs that left pending out of the queue, and stops
+// the active one if it left too.
+func (d *downloads) dropUnlisted() {
+	left := func(p *pendingSong) bool { return d.pending[p.item.VideoID] == nil }
+	d.queue = slices.DeleteFunc(d.queue, left)
+	if d.active != nil && left(d.active) {
+		d.job.stop()
+		d.active = nil
+	}
+}
+
 func (a *app) removeDownload(videoID string) {
 	d := &a.downloads
-	d.queue = slices.DeleteFunc(d.queue, func(p pendingSong) bool { return p.item.VideoID == videoID })
-	if d.job.busy() && d.active.item.VideoID == videoID {
-		d.job.stop()
-		d.active = pendingSong{}
-	}
+	delete(d.pending, videoID)
+	d.dropUnlisted()
 	if file, ok := d.lib.Remove(videoID); ok {
 		a.deleteDownloadFiles([]string{file})
 		a.saveDownloads()
@@ -230,14 +247,13 @@ func (a *app) removeCollectionDownload(id string) {
 		return
 	}
 	files := d.lib.RemoveCollection(id)
-	unwanted := func(p pendingSong) bool {
-		return !p.single && slices.Contains(collection.Tracks, p.item.VideoID) && !d.lib.InCollection(p.item.VideoID)
+	wanted := d.lib.CollectionTracks()
+	for _, videoID := range collection.Tracks {
+		if p := d.pending[videoID]; p != nil && !p.single && !wanted[videoID] {
+			delete(d.pending, videoID)
+		}
 	}
-	d.queue = slices.DeleteFunc(d.queue, unwanted)
-	if d.job.busy() && unwanted(d.active) {
-		d.job.stop()
-		d.active = pendingSong{}
-	}
+	d.dropUnlisted()
 	a.deleteDownloadFiles(files)
 	a.saveDownloads()
 	a.nextDownload()
@@ -252,8 +268,8 @@ func (a *app) collectionDownload(id string) (done, total int, saved, busy bool) 
 	for _, videoID := range collection.Tracks {
 		if _, ok := d.lib.Song(videoID); ok {
 			done++
-		} else if a.downloading(videoID) {
-			busy = true
+		} else {
+			busy = busy || a.downloading(videoID)
 		}
 	}
 	return done, len(collection.Tracks), true, busy
@@ -341,7 +357,7 @@ func (a *app) pageDownload() (pageDownloadState, string, bool) {
 	case complete:
 		state.label, state.icon, state.kind = "Downloaded", m3.IconDownloadDone, m3.Outlined
 	}
-	state.disabled = !busy && !complete && (len(a.page.Peek().playable) == 0 || a.pageSimilar.busy() || a.page.Peek().feed.loading)
+	state.disabled = !busy && !complete && (len(a.page.Peek().playable) == 0 || a.restMissing(a.page.Peek()) || a.page.Peek().feed.loading)
 	return state, id, true
 }
 

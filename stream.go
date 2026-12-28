@@ -12,6 +12,7 @@ import (
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/playerjs"
 	"github.com/elianiva/meiro/internal/ytdlp"
+	"github.com/elianiva/meiro/player"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -70,13 +71,20 @@ func resolveWith(ctx context.Context, videoID string, trace *resolveTrace, clien
 	}
 	player, err := js.Player(ctx)
 	if err == nil {
+		url, total, solveErr := playback.TVAudioStream(ctx, videoID, player)
+		if solveErr != nil {
+			// YouTube may refuse the player at hand when a newer one is out.
+			if newer := js.Newer(ctx, player); newer != nil {
+				player = newer
+				url, total, solveErr = playback.TVAudioStream(ctx, videoID, player)
+			}
+		}
 		trace.Player = player.Hash()
-		var url string
-		var total time.Duration
-		if url, total, err = playback.TVAudioStream(ctx, videoID, player); err == nil {
+		if solveErr == nil {
 			trace.Source, trace.URL = solvedSource, url
 			return url, total, nil
 		}
+		err = solveErr
 	}
 	trace.SolvedError = err.Error()
 	if ctx.Err() != nil {
@@ -91,6 +99,13 @@ func resolveWith(ctx context.Context, videoID string, trace *resolveTrace, clien
 	})
 	trace.Run, trace.URL = run, url
 	return url, total, err
+}
+
+// doubtPlayer tells the solver that a URL it solved for this track broke off.
+func (a *app) doubtPlayer(videoID string) {
+	if trace, ok := a.traces.get(videoID); ok && trace.Source == solvedSource {
+		a.playerJS.Doubt(trace.Player)
+	}
 }
 
 const visionOSBanFor = 2 * time.Minute
@@ -199,19 +214,18 @@ func (a *app) syncAudioAuth() {
 }
 
 type resolvedAudio struct {
-	url        string
-	total      time.Duration
-	fromCache  bool
-	playErr    error
-	loudness   youtube.Loudness
-	loudnessOK bool
+	url          string
+	total        time.Duration
+	fromCache    bool
+	playErr      error
+	loudnessLate bool // the track started before its loudness came
 }
 
 func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed bool) {
 	cache := a.currentAudioCache()
 	accountProgress := a.signedIn()
-	loudnessClient := a.loudnessClient(item.VideoID)
-	known, knownOK := a.loudnessMap.Get(item.VideoID)
+	lookup, requestLoudness := a.lookUpLoudness(item.VideoID)
+	known, knownOK := a.knownLoudness(item.VideoID)
 	volume, normalize, logarithmic := a.volume, a.settings.NormalizeLoudness, a.settings.LogVolume
 	speed := a.speedFor(item)
 	streams := a.streams
@@ -219,32 +233,26 @@ func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed
 	log.Printf("playback: resolving video_id=%s", item.VideoID)
 	startTask(a, &a.stream, audio.ResolveTimeout, func(ctx context.Context) (resolvedAudio, error) {
 		a.player.Stop()
-		loudness := make(chan youtube.Loudness, 1)
-		if loudnessClient != nil {
-			wait, cancel := context.WithTimeout(ctx, loudnessWait)
-			defer cancel()
-			go func() {
-				defer close(loudness)
-				value, err := loudnessClient.Loudness(wait, item.VideoID)
-				if err != nil {
-					log.Printf("playback: loudness unavailable video_id=%s: %v", item.VideoID, err)
-					return
-				}
-				loudness <- value
-			}()
-		} else {
-			close(loudness)
+		wait, cancel := context.WithTimeout(ctx, loudnessWait)
+		defer cancel()
+		if requestLoudness != nil {
+			go requestLoudness()
 		}
-		if err := a.player.SetSpeed(ctx, speed); err != nil {
+		if err := a.player.SetSpeed(ctx, speed, player.Copy{}); err != nil {
 			return resolvedAudio{}, err
 		}
 		found, err := findAudio(ctx, streams, item, local, cache)
 		if err != nil || ctx.Err() != nil {
 			return found, err
 		}
-		if value, ok := <-loudness; ok {
-			known, knownOK = value, true
-			found.loudness, found.loudnessOK = value, true
+		switch {
+		case lookup == nil:
+		case lookup.wait(wait):
+			known, knownOK = lookup.value, lookup.err == nil
+		case ctx.Err() != nil:
+			return found, ctx.Err()
+		default:
+			found.loudnessLate = true
 		}
 		a.player.SetVolume(playbackVolume(volume, known.LoudnessDB, knownOK && normalize, logarithmic))
 		if accountProgress && item.IsEpisode() {
@@ -253,15 +261,16 @@ func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed
 		found.playErr = a.player.PlayAtContext(ctx, found.url, startAt, false)
 		return found, nil
 	}, func(found resolvedAudio, err error) {
-		if found.loudnessOK {
-			a.loudnessMap.Put(item.VideoID, found.loudness)
-		}
 		if err != nil {
 			a.failPlayback(item, "audio resolution failed", err.Error())
 			a.skipUnplayable(item)
 			return
 		}
-		a.applyLoudness()
+		if found.loudnessLate {
+			a.pushVolume() // a value that came since must not change a track already heard
+		} else {
+			a.applyLoudness()
+		}
 		if found.total > 0 {
 			a.total.Set(found.total)
 			a.refreshLyrics()
@@ -303,15 +312,23 @@ type preloadedAudio struct {
 	resolvedAudio
 }
 
-func (a *app) following() (int, youtube.MusicItem, bool) {
+// following is the song that plays after this one, and the queue indexes that
+// lead to it: first those of the excluded songs that skipExcluded would pass on
+// the way, then its own. There are none when the track repeats.
+func (a *app) following() (path []int, next youtube.MusicItem, ok bool) {
 	if a.repeat.Peek() == repeatTrack {
-		return -1, a.current.Peek(), a.current.Peek().VideoID != ""
+		return nil, a.current.Peek(), a.current.Peek().VideoID != ""
 	}
-	i, ok := a.queue.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked)
-	if !ok {
-		return 0, youtube.MusicItem{}, false
+	q := a.queue.data() // moveTo on this copy leaves the queue as it is
+	i, ok := q.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked)
+	for ok && len(path) < len(q.items) {
+		path, next = append(path, i), q.moveTo(i)
+		if !a.excludesItem(next) {
+			return path, next, true
+		}
+		i, ok = q.next(a.settings.AutoPlay, a.repeat.Peek())
 	}
-	return i, a.queue.at(i), true
+	return nil, youtube.MusicItem{}, false
 }
 
 // holdsPrefetch reports whether next may yet be skipped, so nothing of it is
@@ -325,6 +342,7 @@ func (a *app) syncPreload() {
 	_, next, ok := a.following()
 	if ok && a.holdsPrefetch(next) {
 		ok = false
+		defer a.askAIAhead(next)
 	}
 	if held := a.player.Preloaded(); held != "" && (!ok || held != next.VideoID) {
 		a.player.CancelPreload()
@@ -342,7 +360,7 @@ func (a *app) syncPreload() {
 	cache := a.currentAudioCache()
 	local := a.downloaded(next.VideoID)
 	a.preloadFor = next.VideoID
-	a.fetchLoudness(next, &a.preloadLoudnessLoad)
+	a.fetchLoudness(next)
 	startTask(a, &a.preload, audio.ResolveTimeout, func(ctx context.Context) (preloadedAudio, error) {
 		found, err := findAudio(ctx, a.streams, next, local, cache)
 		if err == nil {
@@ -364,14 +382,17 @@ func (a *app) syncPreload() {
 }
 
 func (a *app) followed(tag string) {
-	i, next, ok := a.following()
+	path, next, ok := a.following()
 	if !ok || next.VideoID != tag || a.preloaded.id != tag {
 		a.trackEnded()
 		return
 	}
 	found := a.preloaded
 	item := next
-	if i >= 0 {
+	if len(path) > 1 {
+		a.sayExcluded(a.queue.at(path[0]))
+	}
+	for _, i := range path {
 		item = a.queue.moveTo(i)
 	}
 	startAt, changed := a.enterTrack(item, true)
@@ -425,20 +446,28 @@ func (a *app) recoverStream(failure string) bool {
 		log.Printf("playback: googlevideo refused the VisionOS URL video_id=%s, solving the TV player for %s", item.VideoID, visionOSBanFor)
 		a.visionOSBans.ban(item.VideoID)
 	}
+	a.doubtPlayer(item.VideoID)
 	at := a.player.Position()
 	if attempt == 1 {
 		a.recoveredFrom = at
 	}
 	paused, bySleep := a.player.Paused(), a.suspendedWhilePlaying
+	badCopy := a.player.CopyInUse()
 	cache := a.currentAudioCache()
 	local := a.downloaded(item.VideoID)
 	log.Printf("playback: stream broke off video_id=%s at=%s attempt=%d/%d: %s", item.VideoID, at.Round(time.Second), attempt, maxRecoveries, failure)
-	a.fetchLoudness(item, &a.loudnessLoad)
+	a.fetchCurrentLoudness()
 	startTask(a, &a.stream, audio.ResolveTimeout+time.Duration(attempt)*recoveryBackoff, func(ctx context.Context) (resolvedAudio, error) {
-		if err := a.sleep(ctx, time.Duration(attempt)*recoveryBackoff); err != nil {
-			return resolvedAudio{}, err
+		if badCopy != "" {
+			cache.Drop(item.VideoID, badCopy)
 		}
-		a.streams.Forget(item.VideoID)
+		// When only the cached file failed, the stream is worth trying at once.
+		if badCopy == "" || attempt > 1 {
+			if err := a.sleep(ctx, time.Duration(attempt)*recoveryBackoff); err != nil {
+				return resolvedAudio{}, err
+			}
+			a.streams.Forget(item.VideoID)
+		}
 		found, err := findAudio(ctx, a.streams, item, local, cache)
 		if err != nil || ctx.Err() != nil {
 			return found, err
@@ -457,6 +486,7 @@ func (a *app) recoverStream(failure string) bool {
 			}
 			return
 		}
+		a.playing = playingAudio{videoID: item.VideoID, url: found.url, file: found.fromCache}
 		a.applyLoudness()
 		a.applySpeed()
 		if paused && bySleep && !a.suspendedWhilePlaying {
@@ -500,13 +530,18 @@ func findAudio(ctx context.Context, streams *audio.URLs, item youtube.MusicItem,
 
 func (a *app) warmNext() {
 	_, next, ok := a.following()
+	a.currentAudioCache().Want(a.current.Peek().VideoID, next.VideoID)
 	if !ok {
 		return
 	}
 	if a.holdsPrefetch(next) {
 		return
 	}
-	if next.VideoID == "" || next.VideoID == a.current.Peek().VideoID || a.isDownloaded(next.VideoID) {
+	if next.VideoID == "" || next.VideoID == a.current.Peek().VideoID {
+		return
+	}
+	a.fetchLoudness(next)
+	if a.isDownloaded(next.VideoID) {
 		return
 	}
 	cache := a.currentAudioCache()

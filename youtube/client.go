@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,8 +25,6 @@ const (
 )
 
 const maxResponseBytes = 64 << 20
-
-const defaultResponseHeaderTimeout = 30 * time.Second
 
 const browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
@@ -41,15 +40,12 @@ type Client struct {
 	visitorDataMu sync.RWMutex
 	visitorData   string
 	cookieAuth    *CookieAuth
+	answered      atomic.Uint64
 }
 
 var defaultHTTPClient = func() *http.Client {
-	base, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		base = &http.Transport{Proxy: http.ProxyFromEnvironment}
-	}
-	transport := base.Clone()
-	transport.ResponseHeaderTimeout = defaultResponseHeaderTimeout
+	transport := Transport.Clone()
+	transport.ResponseHeaderTimeout = patience
 	return &http.Client{Transport: transport}
 }()
 
@@ -219,7 +215,12 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	if private && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	resp, err := c.httpClient.Do(req)
+	var resp *http.Response
+	if readEndpoint(endpoint) {
+		resp, err = DoRead(c.httpClient, req, maxResponseBytes+1)
+	} else {
+		resp, err = c.httpClient.Do(req)
+	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return nil, fmt.Errorf("youtube: %s request: %w", endpoint, err)
@@ -238,6 +239,7 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	if err != nil {
 		return nil, err
 	}
+	c.answered.Add(1)
 	var responseMetadata struct {
 		ResponseContext struct {
 			VisitorData string `json:"visitorData"`
@@ -258,11 +260,21 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	return json.RawMessage(responseBody), nil
 }
 
+// readEndpoint reports whether a request to endpoint changes nothing, so
+// that it can go out twice. An endpoint not listed here counts as a write.
 func readEndpoint(endpoint string) bool {
-	return endpoint == "browse" || endpoint == "next"
+	switch endpoint {
+	case "account/account_menu", "browse", "music/get_search_suggestions", "next", "player", "search", "visitor_id":
+		return true
+	}
+	return false
 }
 
 func (c *Client) CookieAuth() *CookieAuth { return c.cookieAuth }
+
+// Answered counts the requests YouTube Music answered with a success, so a
+// caller can tell that the network is back without a request of its own.
+func (c *Client) Answered() uint64 { return c.answered.Load() }
 
 func (c *Client) absorbCookies(resp *http.Response) {
 	if c.cookieAuth != nil {

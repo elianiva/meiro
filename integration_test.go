@@ -726,6 +726,76 @@ func TestPlaylistSuggestions(tb *testing.T) {
 	})
 }
 
+func TestPlaylistSuggestionsRetry(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		empty := rapid.Bool().Draw(t, "empty response instead of HTTP error")
+		title := fmt.Sprintf("New suggestion %d", rapid.IntRange(1, 100).Draw(t, "suggestion"))
+		first := integrationsPlaylistMusic{
+			tracks:      []youtube.MusicItem{{VideoID: "track", Title: "Playlist track"}},
+			suggestions: []youtube.MusicItem{{VideoID: "first", Title: "Original suggestion"}},
+			pageSize:    1,
+		}
+		next := integrationsPlaylistMusic{
+			suggestions: []youtube.MusicItem{{VideoID: "next", Title: title}},
+		}
+		a := newTestApp(r)
+		requests := 0
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			body, err := io.ReadAll(request.Body)
+			if err != nil {
+				return nil, err
+			}
+			asked := string(body)
+			request.Body = io.NopCloser(strings.NewReader(asked))
+			if !strings.Contains(asked, `"continuation":"rapid-suggest"`) {
+				return first.RoundTrip(request)
+			}
+			requests++
+			switch requests {
+			case 1:
+				response, err := first.RoundTrip(request)
+				if err != nil {
+					return nil, err
+				}
+				payload, err := io.ReadAll(response.Body)
+				response.Body.Close()
+				if err != nil {
+					return nil, err
+				}
+				reply := strings.Replace(string(payload), `{"contents":`, `{"continuations":[{"nextContinuationData":{"continuation":"rapid-suggest"}}],"contents":`, 1)
+				response.Body = io.NopCloser(strings.NewReader(reply))
+				return response, nil
+			case 2:
+				status := http.StatusBadRequest
+				if empty {
+					status = http.StatusOK
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: request}, nil
+			default:
+				return next.RoundTrip(request)
+			}
+		})}})
+		a.router.Push("/playlist/VLPL_rapid")
+		tt := newTester(r, a.view, 1000, 1000)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.text("Original suggestion")
+		u.click("Show more")
+		tt.Frame()
+		const retry = "Could not load more. Try again"
+		u.text("Original suggestion")
+		u.text(retry)
+		u.noText("Show more")
+		u.must(requests == 2, "showing another page made %d requests including the first page, want 2", requests)
+		u.click(retry)
+		tt.Frame()
+		u.must(requests == 3, "retry made no request for the failed page, requests = %d, want 3", requests)
+		u.text(title)
+		u.noText(retry)
+		u.text("Playlist track")
+	})
+}
+
 func TestPlaylistPages(tb *testing.T) {
 	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
 		total, count := rapid.IntRange(1, 90).Draw(t, "tracks"), rapid.IntRange(0, 8).Draw(t, "suggestions")

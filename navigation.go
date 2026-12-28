@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -58,8 +59,12 @@ type pageData struct {
 	rows         []row
 	playable     []youtube.MusicItem
 	built        int // counts the times the rows were made
-	playlistMore string
 	rowsDirty    bool
+	// playlistMore is the token of the songs that come after the feed's, and
+	// suggestMore that of the suggestions, which come after every song.
+	playlistMore string
+	suggestMore  string
+	landed       landedSongs
 	// rev changes when the feed or the rows do; page regions follow it.
 	rev        *ui.Signal[uint64]
 	rowsKey    rowsKey
@@ -67,6 +72,24 @@ type pageData struct {
 	historyRev int
 	historyDay int
 	scroll     *ui.ScrollState
+	// refresh loads the page again behind what it shows. It is set from the
+	// visit that found the page too old until a load of it answers.
+	refresh func()
+	// given is how many items of each shelf the feed got while it loads in
+	// parts.
+	given []int
+	// land puts the new page a refresh brought in place of what p shows, while
+	// that waits. Whatever makes the refresh start over or end drops it.
+	land func()
+	// saved says that the page still shows the Home of the last run.
+	saved bool
+}
+
+// landedSongs are the songs read after the feed's that it does not have yet.
+type landedSongs struct {
+	items []youtube.MusicItem
+	more  string // the token of the songs after them
+	read  map[string]bool
 }
 
 func newPageData() *pageData {
@@ -84,19 +107,42 @@ func (p *pageData) changed() {
 
 // size is how many songs and cards the page's feed has.
 func (p *pageData) size() int {
-	n := len(p.feed.items) + len(p.feed.similar)
-	for i := range p.feed.sections {
-		n += len(p.feed.sections[i].Items)
+	return len(p.feed.similar) + countItems(p.feed.sections, p.feed.items)
+}
+
+func countItems(sections []youtube.MusicSection, items []youtube.MusicItem) int {
+	n := len(items)
+	for i := range sections {
+		n += len(sections[i].Items)
 	}
 	return n
+}
+
+// each calls fn with every song and card of the feed.
+func (s *pageState) each(fn func(*youtube.MusicItem)) {
+	each := func(items []youtube.MusicItem) {
+		for i := range items {
+			fn(&items[i])
+		}
+	}
+	each(s.items)
+	each(s.similar)
+	for i := range s.sections {
+		each(s.sections[i].Items)
+	}
 }
 
 // pageRev follows the page shown and its revision, for a binding or a
 // region's key.
 func (a *app) pageRev() uint64 { return a.page.Get().rev.Get() }
 
+// loaded says the page has what a visit shows, however old.
+func (p *pageData) loaded() bool {
+	return !p.loadedAt.IsZero() && !p.feed.loading && !p.feed.partial && p.feed.err == ""
+}
+
 func (p *pageData) fresh(now time.Time) bool {
-	return !p.loadedAt.IsZero() && now.Sub(p.loadedAt) < pageCacheTTL && !p.feed.loading && !p.feed.partial && p.feed.err == ""
+	return p.loaded() && now.Sub(p.loadedAt) < pageCacheTTL
 }
 
 type routed struct {
@@ -149,6 +195,9 @@ func (a *app) keepPage(location string, page *pageData) {
 }
 
 func (a *app) onNavigate() {
+	location := ui.Untrack(a.router.Location)
+	// Looked up first: keeping the page left can drop the one returned to.
+	page, cached := a.pages.Get(location)
 	if a.location != "" {
 		a.keepPage(a.location, a.page.Peek())
 	}
@@ -161,7 +210,6 @@ func (a *app) onNavigate() {
 	a.nowPlaying.closing.Set(false)
 	a.nowPlaying.navigateToSet = false
 	a.pull = pullState{}
-	location := ui.Untrack(a.router.Location)
 	r, id := a.route()
 	if r.open != nil {
 		r.open(a)
@@ -172,8 +220,20 @@ func (a *app) onNavigate() {
 			a.searchField.Focus()
 		}
 	}
-	if page, ok := a.pages.Get(location); ok && (r.id == routeSearch || r.load == nil || page.fresh(time.Now())) {
+	if cached && (r.id == routeSearch || r.load == nil || page.loaded() || page.feed.partial) {
+		page.refresh = nil
+		if r.load != nil && !page.fresh(time.Now()) && !a.loadingRest(page) {
+			path := a.path()
+			page.refresh = func() { a.loadBehind(page, r, id, path) }
+		}
+		if page.playlistMore != "" {
+			page.feed.moreErr = "" // what is missing is asked for again
+		}
 		a.page.Set(page)
+		a.refreshPage()
+		if page.refresh == nil {
+			a.loadPlaylistRest(page, r, id, a.client())
+		}
 		return
 	}
 	a.page.Set(newPageData())
@@ -204,11 +264,25 @@ func (a *app) loadPage(r *route, id string) {
 	client := a.client()
 	path := a.path()
 	p := a.page.Peek()
+	p.refresh = nil
 	p.feed.loading, p.feed.err, p.feed.offline = true, "", false
+	if r.id == routePlaylist {
+		if a.restOf == p {
+			a.pageSimilar.stop()
+		}
+		p.feed.similar, p.feed.similarMore, p.feed.moreErr = nil, "", ""
+		p.playlistMore, p.suggestMore, p.landed = "", "", landedSongs{}
+	}
 	p.changed()
 	a.pageMore.stop()
 	startTask(a, &a.pageLoad, noTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
-		return r.load(ctx, client, id)
+		return a.readPage(ctx, r, client, id, func(part *youtube.BrowseResult) {
+			a.update(func() {
+				if ctx.Err() == nil {
+					p.showPart(part)
+				}
+			})
+		})
 	}, func(result *youtube.BrowseResult, err error) {
 		defer p.touch()
 		feed := &p.feed
@@ -219,7 +293,7 @@ func (a *app) loadPage(r *route, id string) {
 			// The page is short: load it again on the next visit, and do not
 			// take its playlists for all of them.
 			a.knownPlaylists, p.loadedAt, feed.more = known, time.Time{}, ""
-			a.say("Could not load your whole library")
+			a.say(shortLibraryNotice)
 			return
 		}
 		if downloaded, ok := a.offlinePage(id); ok && r.isDetail() && errors.Is(err, youtube.ErrUnreachable) {
@@ -228,63 +302,375 @@ func (a *app) loadPage(r *route, id string) {
 		}
 		if err != nil {
 			p.rowsDirty = true
-			feed.loading = false
+			feed.loading, feed.partial = false, false
 			feed.err, feed.offline = failure(err)
-			if cur := a.account.session.Peek(); errors.Is(err, youtube.ErrUnauthorized) && cur != nil && cur.client == client {
-				a.checkSession()
-			}
+			a.checkRefused(err, client)
 			return
 		}
 		a.applyPage(p, r, path, client, result)
+		if r.id == routeHome {
+			a.saveHome(client, result)
+		}
 		a.syncCollectionDownload(p, r, id)
 		if r.id == routePlaylist {
-			token, suggestions := playlistContinuations(feed.sections, feed.more)
-			p.playlistMore = token
-			p.feed.more = ""
-			a.loadPlaylistRest(p, r, id, client, token, suggestions)
+			p.playlistMore, p.suggestMore = playlistContinuations(feed.sections, feed.more)
+			p.landed = landedSongs{more: p.playlistMore, read: make(map[string]bool)}
+			feed.more = ""
+			a.loadPlaylistRest(p, r, id, client)
 		}
 	})
 }
 
-func (a *app) loadPlaylistRest(p *pageData, r *route, id string, client *youtube.Client, token, suggestions string) {
-	if token == "" || a.pageSimilar.busy() {
+// readPage reads the page of r. The library reads all its pages, and hands part,
+// unless that is nil, what has loaded so far.
+func (a *app) readPage(ctx context.Context, r *route, client *youtube.Client, id string, part func(*youtube.BrowseResult)) (*youtube.BrowseResult, error) {
+	if r.id == routeLibrary {
+		return client.StreamLibrary(ctx, a.patient(client.ContinueBrowse), part)
+	}
+	return r.load(ctx, client, id)
+}
+
+const shortLibraryNotice = "Could not load your whole library"
+
+// partShare is how small a share of the shown part a new one may add: a smaller
+// one waits for the next, as each has all the rows made again.
+const partShare = 8
+
+// showPart shows the part of the page that has loaded. A shelf with a timed song
+// waits for the whole page with all that follows it: more items can turn it from
+// cards into columns of songs (buildRows).
+func (p *pageData) showPart(part *youtube.BrowseResult) {
+	timed := func(item youtube.MusicItem) bool { return item.Duration != "" }
+	if i := slices.IndexFunc(part.Sections, func(s youtube.MusicSection) bool { return slices.ContainsFunc(s.Items, timed) }); i >= 0 {
+		part.Sections = part.Sections[:i]
+	}
+	shown := 0
+	for _, n := range p.given {
+		shown += n
+	}
+	if added := countItems(part.Sections, nil) - shown; added <= 0 || added*partShare < shown {
 		return
 	}
-	startTask(a, &a.pageSimilar, moreTimeout, func(ctx context.Context) (moreItems, error) {
-		more, err := readPlaylistRest(ctx, token, client.ContinueBrowse)
-		if err != nil || len(more.sections) > 0 || suggestions == "" || suggestions == token {
-			return more, err
+	p.addPart(part)
+	p.feed.loading, p.feed.partial = false, true
+	p.changed()
+}
+
+// addPart appends what part has beyond the parts before it. What the feed has
+// stays, with what the listener did to it since.
+func (p *pageData) addPart(part *youtube.BrowseResult) {
+	for i, section := range part.Sections {
+		items := section.Items
+		if i == len(p.given) {
+			section.Items, section.ContinuationToken = nil, ""
+			p.feed.sections, p.given = append(p.feed.sections, section), append(p.given, 0)
 		}
-		rest, err := readPlaylistRest(ctx, suggestions, client.ContinueBrowse)
-		more.items = append(more.items, rest.items...)
-		more.sections, more.next = rest.sections, rest.next
-		return more, err
-	}, func(more moreItems, err error) {
-		defer p.changed()
+		p.feed.sections[i].Items = append(p.feed.sections[i].Items, items[p.given[i]:]...)
+		p.given[i] = len(items)
+	}
+}
+
+// checkRefused checks the session if err says that YouTube refused it.
+func (a *app) checkRefused(err error, client *youtube.Client) {
+	if cur := a.account.session.Peek(); errors.Is(err, youtube.ErrUnauthorized) && cur != nil && cur.client == client {
+		a.checkSession()
+	}
+}
+
+// refreshPage starts the refresh the page shown waits for, if any, over again.
+// It waits while a change to the account is being written: an answer from
+// before the change would undo it on the page. Call it as a write starts and
+// as it ends. The saved Home of an account also waits for the session.
+func (a *app) refreshPage() {
+	p := a.page.Peek()
+	if p.refresh == nil {
+		return
+	}
+	a.pageLoad.stop()
+	p.land = nil
+	if a.awaitsSession(p) {
+		return
+	}
+	if len(a.writing) == 0 && len(a.playlistWriting) == 0 {
+		p.refresh()
+	}
+}
+
+// loadBehind loads a page again while it shows what an old visit loaded. It
+// replaces that once all of the new page is there, and only then: a page that
+// lost its later songs or shelves would lose its place too. If any of it fails
+// the old page stays, and the next visit tries again.
+func (a *app) loadBehind(p *pageData, r *route, id, path string) {
+	client := a.client()
+	shown, similar := countItems(p.feed.sections, p.feed.items), len(p.feed.similar) > 0
+	type answer struct {
+		page *youtube.BrowseResult
+		rest moreItems
+	}
+	startTask(a, &a.pageLoad, noTimeout, func(ctx context.Context) (answer, error) {
+		page, err := a.readPage(ctx, r, client, id, nil)
 		if err != nil {
-			log.Printf("loading the rest of a playlist: %v", err)
+			return answer{}, err
+		}
+		if r.id != routePlaylist {
+			return answer{page: page}, loadAsFar(ctx, client, r, page, shown)
+		}
+		token, suggestions := playlistContinuations(page.Sections, page.ContinuationToken)
+		if similar {
+			suggestions = ""
+		}
+		rest, err := readWholePlaylist(ctx, client, token, suggestions)
+		return answer{page, rest}, err
+	}, func(got answer, err error) {
+		if err != nil {
+			p.refresh = nil
+			log.Printf("refreshing %s: %v", path, err)
+			a.checkRefused(err, client)
+			if p.feed.partial {
+				p.feed.partial = false
+				p.changed()
+				a.say(shortLibraryNotice)
+			}
+			if p.playlistMore != "" {
+				p.feed.moreErr = err.Error()
+				p.changed()
+			}
+			a.homeRefreshFailed(p)
 			return
 		}
-		p.playlistMore = ""
-		feed := &p.feed
-		if len(more.items) > 0 {
-			switch {
-			case len(feed.sections) > 0:
-				last := &feed.sections[len(feed.sections)-1]
-				last.Items = append(last.Items, more.items...)
-			default:
-				feed.items = append(feed.items, more.items...)
-			}
+		if r.id == routeHome {
+			a.saveHome(client, got.page)
+			a.replaceHome(p, got.page, func() {
+				p.refresh, p.land, p.saved = nil, nil, false
+				a.applyPage(p, r, path, client, got.page)
+			})
+			return
 		}
-		if len(more.sections) > 0 {
-			for _, section := range more.sections {
-				feed.similar = append(feed.similar, section.Items...)
+		p.refresh = nil
+		defer p.changed()
+		p.feed.partial = false // all of it is here, so it replaces the parts
+		a.applyPage(p, r, path, client, got.page)
+		if r.id == routePlaylist {
+			p.feed.more = ""
+			if similar {
+				got.rest.sections = nil
 			}
-			feed.similarMore = more.next
-			feed.similarShown = min(suggestionsShown, len(feed.similar))
+			p.addPlaylistRest(got.rest)
 		}
 		a.syncCollectionDownload(p, r, id)
 	})
+}
+
+// loadAsFar loads the pages after the first until page has as many songs and
+// cards as were shown, which "Show more" may have added to.
+func loadAsFar(ctx context.Context, client *youtube.Client, r *route, page *youtube.BrowseResult, shown int) error {
+	continueBrowse := client.ContinueBrowse
+	if r.id == routePodcast {
+		continueBrowse = client.ContinuePodcast
+	}
+	size := func() int {
+		if len(page.Sections) == 0 {
+			return len(page.Items)
+		}
+		return countItems(page.Sections, nil)
+	}
+	for page.ContinuationToken != "" && size() < shown {
+		before := size()
+		more, err := continueBrowse(ctx, page.ContinuationToken)
+		if err != nil {
+			return err
+		}
+		switch {
+		case r.id == routeHome && len(more.Sections) > 0:
+			page.Sections = append(page.Sections, more.Sections...)
+		case len(page.Sections) > 0:
+			last := &page.Sections[len(page.Sections)-1]
+			last.Items = append(last.Items, more.Items...)
+		default:
+			page.Items = append(page.Items, more.Items...)
+		}
+		page.ContinuationToken = more.ContinuationToken
+		if size() == before {
+			return nil
+		}
+	}
+	return nil
+}
+
+// loadingRest says that the later songs or the suggestions of p's playlist are
+// on their way.
+func (a *app) loadingRest(p *pageData) bool { return a.restOf == p && a.pageSimilar.busy() }
+
+// restMissing says that p may not have every song of its playlist.
+func (a *app) restMissing(p *pageData) bool { return p.playlistMore != "" || a.loadingRest(p) }
+
+// loadPlaylistRest reads the songs and suggestions that p, a playlist, lacks,
+// from where an earlier read of them stopped. One playlist reads at a time:
+// another that still did stops here, and goes on when it shows again.
+func (a *app) loadPlaylistRest(p *pageData, r *route, id string, client *youtube.Client) {
+	if p.playlistMore == "" && p.suggestMore == "" || a.loadingRest(p) {
+		return
+	}
+	if a.pageSimilar.busy() {
+		a.showLanded(a.restOf)
+	}
+	maps.DeleteFunc(a.rated, func(videoID string, _ youtube.LikeStatus) bool { return !a.writing["like:"+videoID] })
+	a.restOf, p.feed.moreErr = p, ""
+	a.readRestPage(p, r, id, client)
+	p.touch()
+}
+
+const (
+	restTries   = 3
+	restBackoff = time.Second
+)
+
+// patient is read with a time limit a try, and more tries for a later page that
+// fails, unless YouTube refused the session.
+func (a *app) patient(read youtube.PageReader) youtube.PageReader {
+	return func(ctx context.Context, token string) (*youtube.BrowseResult, error) {
+		for try := 1; ; try++ {
+			attempt, cancel := context.WithTimeout(ctx, moreTimeout)
+			page, err := read(attempt, token)
+			cancel()
+			if err == nil || try == restTries || errors.Is(err, youtube.ErrUnauthorized) || a.sleep(ctx, time.Duration(try)*restBackoff) != nil {
+				return page, err
+			}
+		}
+	}
+}
+
+func (a *app) readRestPage(p *pageData, r *route, id string, client *youtube.Client) {
+	token, songs := p.landed.more, true
+	if token == "" {
+		token, songs = p.suggestMore, false
+	}
+	startTask(a, &a.pageSimilar, noTimeout, func(ctx context.Context) (moreItems, error) {
+		return readPlaylistPage(ctx, token, a.patient(client.ContinueBrowse))
+	}, func(page moreItems, err error) {
+		if !a.keepsPage(p) {
+			return
+		}
+		if err != nil {
+			log.Printf("loading the rest of a playlist: %v", err)
+			if p.landed.more != "" {
+				p.feed.moreErr = err.Error()
+				if a.page.Peek() == p {
+					a.say("Could not load the rest of this playlist")
+				}
+			}
+			a.showLanded(p)
+			return
+		}
+		p.landed.read[token] = true
+		p.landed.items = append(p.landed.items, page.items...)
+		next := page.next
+		if p.landed.read[next] || len(page.sections) > 0 {
+			next = ""
+		}
+		if songs {
+			p.landed.more = next
+		} else {
+			p.suggestMore = next
+		}
+		if len(page.sections) > 0 || p.landed.read[p.suggestMore] {
+			p.suggestMore = ""
+		}
+		if p.landed.more == "" || a.worthShowing(p) {
+			a.showLanded(p)
+		}
+		if len(page.sections) > 0 {
+			p.addSuggestions(page)
+			p.changed()
+		}
+		if songs && p.landed.more == "" {
+			a.syncCollectionDownload(p, r, id)
+		}
+		if p.landed.more != "" || p.suggestMore != "" {
+			a.readRestPage(p, r, id, client)
+		} else {
+			p.touch() // the loading row goes
+		}
+	})
+}
+
+// keepsPage says that p shows or can show again.
+func (a *app) keepsPage(p *pageData) bool {
+	if a.page.Peek() == p {
+		return true
+	}
+	for _, kept := range a.pages.All() {
+		if kept == p {
+			return true
+		}
+	}
+	return false
+}
+
+// worthShowing says that the songs that landed are enough to have the rows made
+// again (partShare). A sorted playlist waits for its last song instead: each
+// part would move the songs that show.
+func (a *app) worthShowing(p *pageData) bool {
+	if a.page.Peek() != p {
+		return true
+	}
+	return !a.detailSort.ordered() && len(p.landed.items)*partShare >= countItems(p.feed.sections, p.feed.items)
+}
+
+// showLanded adds the songs that landed to the feed, with the ratings given
+// since they were asked for.
+func (a *app) showLanded(p *pageData) {
+	for i := range p.landed.items {
+		item := &p.landed.items[i]
+		if rating := a.rated[item.VideoID]; rating != youtube.LikeUnknown {
+			item.Like = rating
+		}
+	}
+	p.addSongs(p.landed.items)
+	p.playlistMore, p.landed.items = p.landed.more, nil
+	p.changed()
+}
+
+// readWholePlaylist reads what comes after the first page of a playlist: its
+// other songs, then the suggestions.
+func readWholePlaylist(ctx context.Context, client *youtube.Client, token, suggestions string) (moreItems, error) {
+	more, err := readPlaylistRest(ctx, token, client.ContinueBrowse)
+	if err != nil || len(more.sections) > 0 || suggestions == "" || suggestions == token {
+		return more, err
+	}
+	rest, err := readPlaylistRest(ctx, suggestions, client.ContinueBrowse)
+	more.items = append(more.items, rest.items...)
+	more.sections, more.next = rest.sections, rest.next
+	return more, err
+}
+
+// addPlaylistRest adds everything that comes after the first page.
+func (p *pageData) addPlaylistRest(more moreItems) {
+	p.playlistMore, p.suggestMore, p.landed, p.feed.moreErr = "", "", landedSongs{}, ""
+	p.addSongs(more.items)
+	if len(more.sections) > 0 {
+		p.addSuggestions(more)
+	}
+}
+
+func (p *pageData) addSongs(items []youtube.MusicItem) {
+	feed := &p.feed
+	if len(feed.sections) > 0 {
+		last := &feed.sections[len(feed.sections)-1]
+		last.Items = append(last.Items, items...)
+		return
+	}
+	feed.items = append(feed.items, items...)
+}
+
+func (p *pageData) addSuggestions(more moreItems) {
+	feed := &p.feed
+	feed.similar = nil
+	for _, section := range more.sections {
+		feed.similar = append(feed.similar, section.Items...)
+	}
+	feed.similarMore = more.next
+	feed.similarShown = min(suggestionsShown, len(feed.similar))
 }
 
 func playlistContinuations(sections []youtube.MusicSection, pageToken string) (songs, suggestions string) {
@@ -304,46 +690,55 @@ func readPlaylistRest(ctx context.Context, token string, continueBrowse func(con
 			break
 		}
 		seen[token] = struct{}{}
-		result, err := continueBrowse(ctx, token)
-		if err != nil {
-			return moreItems{items: tracks}, err
+		page, err := readPlaylistPage(ctx, token, continueBrowse)
+		tracks = append(tracks, page.items...)
+		if err != nil || len(page.sections) > 0 {
+			page.items = tracks
+			return page, err
 		}
-
-		var playlistPage bool
-		var nextPlaylist string
-		var suggestions []youtube.MusicSection
-		for _, section := range result.Sections {
-			if isPlaylistContinuation(section.Kind) {
-				playlistPage = true
-				tracks = append(tracks, section.Items...)
-				if section.ContinuationToken != "" {
-					nextPlaylist = section.ContinuationToken
-				}
-				continue
-			}
-			suggestions = append(suggestions, section)
-		}
-		if len(suggestions) > 0 {
-			next := result.ContinuationToken
-			for _, section := range suggestions {
-				if section.ContinuationToken != "" {
-					next = section.ContinuationToken
-					break
-				}
-			}
-			return moreItems{items: tracks, sections: suggestions, next: next}, nil
-		}
-		if playlistPage {
-			token = nextPlaylist
-			if token == "" {
-				token = result.ContinuationToken
-			}
-			continue
-		}
-		tracks = append(tracks, result.Items...)
-		token = result.ContinuationToken
+		token = page.next
 	}
 	return moreItems{items: tracks}, nil
+}
+
+// readPlaylistPage reads one page of what comes after the first page of a
+// playlist: songs, with the token of the next ones, or past the songs the
+// suggestions, in sections, with the token of more suggestions.
+func readPlaylistPage(ctx context.Context, token string, continueBrowse youtube.PageReader) (moreItems, error) {
+	result, err := continueBrowse(ctx, token)
+	if err != nil {
+		return moreItems{}, err
+	}
+	var page moreItems
+	playlistPage := false
+	for _, section := range result.Sections {
+		if !isPlaylistContinuation(section.Kind) {
+			page.sections = append(page.sections, section)
+			continue
+		}
+		playlistPage = true
+		page.items = append(page.items, section.Items...)
+		if section.ContinuationToken != "" {
+			page.next = section.ContinuationToken
+		}
+	}
+	if len(page.sections) > 0 {
+		page.next = result.ContinuationToken
+		for _, section := range page.sections {
+			if section.ContinuationToken != "" {
+				page.next = section.ContinuationToken
+				break
+			}
+		}
+		return page, nil
+	}
+	if !playlistPage {
+		page.items = result.Items
+	}
+	if page.next == "" {
+		page.next = result.ContinuationToken
+	}
+	return page, nil
 }
 
 func isPlaylistContinuation(kind string) bool {
@@ -376,15 +771,19 @@ func (a *app) applyPage(p *pageData, r *route, path string, client *youtube.Clie
 			p.subscription = result.Subscription
 		}
 	}
-	p.feed.sections = result.Sections
-	p.feed.items = nil
-	if len(result.Sections) == 0 {
-		p.feed.items = result.Items
+	if p.feed.partial {
+		p.addPart(result)
+	} else {
+		p.feed.sections, p.feed.items = result.Sections, nil
+		if len(result.Sections) == 0 {
+			p.feed.items = result.Items
+		}
 	}
+	p.feed.partial, p.given = false, nil
 	p.feed.more = result.ContinuationToken
 	p.loadedAt = time.Now()
 	if r.id == routeLibrary {
-		a.knownPlaylists = knownPlaylists{client: client, items: libraryPlaylists(result)}
+		a.knownPlaylists = knownPlaylists{client: client, items: libraryPlaylists(&youtube.BrowseResult{Sections: p.feed.sections, Items: p.feed.items})}
 	}
 }
 
@@ -405,21 +804,28 @@ type moreItems struct {
 
 func (a *app) loadMore() {
 	s := a.pageState()
-	r, _ := a.route()
-	suggestions := r.id == routePlaylist && len(s.similar) > 0
-	token := s.more
-	if suggestions {
-		token = s.similarMore
+	r, id := a.route()
+	if p := a.page.Peek(); r.id == routePlaylist && p.playlistMore != "" {
+		a.loadPlaylistRest(p, r, id, a.client())
+		return
 	}
+	suggestions := r.id == routePlaylist && len(s.similar) > 0
+	continuation := &s.more
+	if suggestions {
+		continuation = &s.similarMore
+	}
+	token := *continuation
 	if token == "" || a.pageMore.busy() {
 		return
 	}
 	searching, home, podcast := r.id == routeSearch, r.id == routeHome, r.id == routePodcast
-	s.more, s.moreErr = "", ""
-	if suggestions {
-		s.similarMore = ""
-	}
+	*continuation, s.moreErr = "", ""
 	p := a.page.Peek()
+	if p.refresh != nil {
+		// What comes next belongs after what is shown, not after a new page.
+		p.refresh, p.land = nil, nil
+		a.pageLoad.stop()
+	}
 	p.changed()
 	client := a.client()
 	startTask(a, &a.pageMore, moreTimeout, func(ctx context.Context) (moreItems, error) {
@@ -442,11 +848,11 @@ func (a *app) loadMore() {
 	}, func(more moreItems, err error) {
 		defer p.changed()
 		if err != nil {
-			s.more, s.moreErr = token, err.Error()
+			*continuation, s.moreErr = token, err.Error()
 			return
 		}
 		if len(more.items) == 0 && len(more.sections) == 0 {
-			s.more, s.moreErr = token, "The continuation returned no content."
+			*continuation, s.moreErr = token, "The continuation returned no content."
 			return
 		}
 		switch {

@@ -3,13 +3,17 @@ package player
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
+	"weak"
 
 	"pgregory.net/rapid"
 )
@@ -64,7 +68,7 @@ func TestSeekPauseAndSpeedKeepPositionAndRestartDecode(t *testing.T) {
 				last = at
 			default:
 				next := rapid.SampledFrom([]float64{0.5, 1, 1.5, 2}).Draw(t, "speed")
-				_ = p.SetSpeed(context.Background(), next)
+				_ = p.SetSpeed(context.Background(), next, Copy{})
 				if next != speed && (p.session == session || p.session.cmd == cmd || p.session.offset < before) || p.Speed() != next || p.Paused() != wasPaused {
 					t.Fatalf("speed %v: offset %v, paused %v", next, p.session.offset, p.Paused())
 				}
@@ -75,6 +79,34 @@ func TestSeekPauseAndSpeedKeepPositionAndRestartDecode(t *testing.T) {
 				t.Fatalf("position %v after %v, failure %q", got, last, p.Failure())
 			}
 			last = got
+		}
+	})
+}
+
+func TestACopyReplacesOnlyItsOwnStream(t *testing.T) {
+	p, wav := newTestPlayerWithDuration(t, 60)
+	copied := filepath.Join(t.TempDir(), "copy.wav")
+	if err := os.Link(wav, copied); err != nil {
+		t.Skip("no hard links here:", err)
+	}
+	rapid.Check(t, func(t *rapid.T) {
+		if err := p.Play(wav); err != nil {
+			t.Fatal(err)
+		}
+		// The song may change between the lookup of the file and the seek.
+		local, want := Copy{URL: "another song", Path: copied}, ""
+		if rapid.Bool().Draw(t, "same song") {
+			local.URL, want = wav, copied
+		}
+		at := time.Duration(rapid.IntRange(1, 20).Draw(t, "second")) * time.Second
+		p.SeekContext(context.Background(), at, local)
+		if got := p.CopyInUse(); got != want {
+			t.Fatalf("after the seek the player reads the copy %q, want %q", got, want)
+		}
+		waitFor(t, "sound", func() bool { return p.Position() > at })
+		p.Seek(at)
+		if got := p.CopyInUse(); got != "" || p.Failure() != "" {
+			t.Fatalf("without a copy the player reads %q, failure %q", got, p.Failure())
 		}
 	})
 }
@@ -168,4 +200,84 @@ func TestPlaySeekStopAndCancelDropThePreload(t *testing.T) {
 			t.Fatal("preload survived")
 		}
 	}
+}
+
+// keepingDevice never lets go of a reader, as oto does not while the reader
+// leads to its player. The test reads the sound itself.
+type keepingDevice struct{ readers []io.Reader }
+
+type readByTest struct{ nullOutput }
+
+func (*readByTest) Play() {}
+
+func (d *keepingDevice) Err() error { return nil }
+func (d *keepingDevice) newPlayer(r io.Reader) output {
+	d.readers = append(d.readers, r)
+	return &readByTest{}
+}
+
+func TestPlayedSongsCanBeFreed(t *testing.T) {
+	p0, wav := newTestPlayerWithDuration(t, 1)
+	rapid.Check(t, func(t *rapid.T) {
+		dev := &keepingDevice{}
+		p := New(WithFFmpeg(p0.ffmpegPath), func(p *Player) {
+			p.audio = &sharedAudio{open: func() (device, error) { return dev, nil }}
+		})
+		p.lookDone = true
+		t.Cleanup(p.Stop)
+		p.SetCrossfade(time.Duration(rapid.SampledFrom([]int{0, 100, 300}).Draw(t, "fadeMs")) * time.Millisecond)
+
+		var opened []weak.Pointer[session]
+		play := func() {
+			if err := p.Play(wav); err != nil {
+				t.Fatal(err)
+			}
+			opened = append(opened, weak.Make(p.session))
+		}
+		preload := func() {
+			if err := p.Preload("next", wav); err != nil {
+				t.Fatal(err)
+			}
+			opened = append(opened, weak.Make(p.next))
+		}
+		buf := make([]byte, 8192)
+		read := func() error {
+			_, err := dev.readers[len(dev.readers)-1].Read(buf)
+			return err
+		}
+		onlyThePlayingSongStays := func() bool {
+			runtime.GC()
+			for _, s := range opened {
+				if s := s.Value(); s != nil && s != p.session {
+					return false
+				}
+			}
+			return true
+		}
+
+		play()
+		for _, op := range rapid.SliceOfN(rapid.SampledFrom([]string{"follow", "seek", "skip"}), 1, 4).Draw(t, "ops") {
+			switch op {
+			case "follow":
+				preload()
+				for tag := ""; tag == ""; tag, _ = p.Advanced() {
+					if err := read(); err != nil {
+						t.Fatal("the next song did not follow:", err)
+					}
+				}
+			case "seek":
+				p.Seek(100 * time.Millisecond)
+				opened = append(opened, weak.Make(p.session))
+			case "skip":
+				preload()
+				for range rapid.IntRange(0, 40).Draw(t, "reads") {
+					_ = read()
+				}
+				play()
+			}
+		}
+		waitFor(t, "the songs that ended to be freed", onlyThePlayingSongStays)
+		p.Stop()
+		waitFor(t, "the last song to be freed", onlyThePlayingSongStays)
+	})
 }

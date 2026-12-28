@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -600,6 +602,118 @@ func TestLoudnessIsFetchedWhileTheStreamResolves(t *testing.T) {
 	must(t, a.loudnessOK.Peek() && math.Abs(a.player.Volume()-want) <= 1e-9, "after playing: known=%v volume=%v want %v", a.loudnessOK.Peek(), a.player.Volume(), want)
 }
 
+// loudnessServer answers loudness lookups with db and counts them by song. A
+// song's reply waits while hold has a channel for it.
+type loudnessServer struct {
+	mu    sync.Mutex
+	db    int
+	asked map[string]int
+	hold  map[string]chan struct{}
+}
+
+func (s *loudnessServer) RoundTrip(request *http.Request) (*http.Response, error) {
+	body := `{}`
+	if request.Body != nil && request.Header.Get("X-YouTube-Client-Name") == "1" {
+		raw, _ := io.ReadAll(request.Body)
+		id := nextVideoID(string(raw))
+		s.mu.Lock()
+		s.asked[id]++
+		hold := s.hold[id]
+		s.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-request.Context().Done():
+				return nil, request.Context().Err()
+			}
+		}
+		body = fmt.Sprintf(`{"playabilityStatus":{"status":"OK"},"playerConfig":{"audioConfig":{"loudnessDb":%d}}}`, s.db)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+}
+
+func (s *loudnessServer) count(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked[id]
+}
+
+func TestTheNextTracksLoudnessIsAskedForOnceAndAhead(t *testing.T) {
+	// Shorter than preloadLead, so a queue change readies the next track too.
+	tone := playbackTone(t, 15)
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		signedIn, normalize := rapid.Bool().Draw(t, "signed in"), rapid.Bool().Draw(t, "normalize")
+		downloaded, early := rapid.Bool().Draw(t, "downloaded"), rapid.Bool().Draw(t, "pressed before the reply")
+		server := &loudnessServer{db: rapid.IntRange(1, 20).Draw(t, "loudness"), asked: map[string]int{}}
+		a, res := playbackApp(r)
+		res.file = tone
+		a.settings.NormalizeLoudness = normalize
+		a.setVolume(50)
+		if signedIn {
+			a.account.session.Set(playbackSignedIn(server.RoundTrip))
+		}
+		if downloaded {
+			a.openDownloads(r.TempDir())
+			a.downloads.lib.Add(offline.Song{Item: tracks("b")[0], File: "b.wav", Single: true})
+		}
+		var pending []func()
+		a.run = func(work func()) { pending = append(pending, work) }
+		step := func() {
+			work := pending[0]
+			pending = pending[1:]
+			work()
+		}
+		q := tracks("a", "b")
+		for i := range q {
+			q[i].Duration = "0:15"
+		}
+		a.play(q[0], q)
+		for !a.player.Playing() {
+			must(t, len(pending) > 0, "a never played: %q", a.playErr.Peek())
+			step()
+		}
+		for range rapid.IntRange(0, 2).Draw(t, "queue changes") {
+			a.queueChanged()
+		}
+		want, level := 0, 0.5
+		if signedIn && normalize {
+			want, level = 1, 0.5*math.Pow(10, -float64(server.db)/20)
+		}
+		if !early {
+			for len(pending) > 0 {
+				step()
+			}
+			must(t, server.count("b") == want, "%d requests for b while a plays, want %d", server.count("b"), want)
+		}
+		a.advance()
+		for len(pending) > 0 {
+			step()
+		}
+		must(t, a.current.Peek().VideoID == "b" && server.count("b") == want, "playing %q after %d requests for b, want %d", a.current.Peek().VideoID, server.count("b"), want)
+		must(t, math.Abs(a.player.Volume()-level) <= 1e-9, "b plays at %v, want %v", a.player.Volume(), level)
+	})
+}
+
+func TestALateLoudnessReplyIsKeptForTheNextPlay(t *testing.T) {
+	const db = 6
+	release := make(chan struct{})
+	server := &loudnessServer{db: db, asked: map[string]int{}, hold: map[string]chan struct{}{"b": release}}
+	a, _ := playbackApp(t)
+	a.settings.NormalizeLoudness = true
+	a.setVolume(50)
+	a.account.session.Set(playbackSignedIn(server.RoundTrip))
+	a.play(tracks("b")[0], tracks("b")) // gives up on the reply after loudnessWait
+	raw, normalized := 0.5, 0.5*math.Pow(10, -float64(db)/20)
+	must(t, math.Abs(a.player.Volume()-raw) <= 1e-9, "b started at %v, want %v", a.player.Volume(), raw)
+	close(release)
+	waitFor(t, func() bool { _, ok := a.knownLoudness("b"); return ok })
+	a.update(a.poll)
+	must(t, math.Abs(a.player.Volume()-raw) <= 1e-9 && !a.loudnessOK.Peek(), "the late reply moved b to %v", a.player.Volume())
+	a.start(a.current.Peek())
+	must(t, math.Abs(a.player.Volume()-normalized) <= 1e-9, "b played again at %v, want %v", a.player.Volume(), normalized)
+	must(t, server.count("b") == 1, "asked for b %d times, want once", server.count("b"))
+}
+
 func TestSignedInPlaybackReportsHistoryOnlyAfterAudioStarts(t *testing.T) {
 	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
 		id := fmt.Sprintf("song-%d", rapid.IntRange(0, 999).Draw(t, "id"))
@@ -651,6 +765,118 @@ func TestAutoPlayAppendsReturnedRecommendations(t *testing.T) {
 		a.ensureUpNext()
 		wantBoundary := noRecommendations + min(n, 1)*2
 		must(t, requests.Load() == 1 && !a.upNext.load.busy() && a.queue.recStart() == wantBoundary && a.upNext.err.Peek() == "" && slices.Equal(ids(a.queue.items()), want), "requests=%d busy=%v boundary=%d err=%q queue=%v want %v", requests.Load(), a.upNext.load.busy(), a.queue.recStart(), a.upNext.err.Peek(), ids(a.queue.items()), want)
+	})
+}
+
+// The poll runs on synctest's clock while one real song keeps playing, so the
+// minutes below pass in milliseconds.
+func TestUpNextWaitsBetweenRepliesWithoutSongs(t *testing.T) {
+	const (
+		window       = time.Minute
+		mostInWindow = 10
+	)
+	a, _ := tonesApp(t, 1200)
+	q := tracks("last", "added")
+	a.play(q[0], q[:1])
+	a.total.Set(20 * time.Minute)
+	synctest.Test(t, func(t *testing.T) {
+		// rapid asks a *testing.T for its deadline, which panics in here.
+		rapid.Check(struct{ rapid.TB }{t}, func(t *rapid.T) {
+			kind := rapid.SampledFrom([]string{"offline", "server", "limited", "empty", "known", "pages"}).Draw(t, "replies")
+			outage := time.Duration(rapid.IntRange(0, 720).Draw(t, "outage in polls")) * pollInterval
+			event := rapid.SampledFrom([]string{"", "", "open Up next", "edit the queue", "load a page"}).Draw(t, "event")
+			start := time.Now()
+			var asks []time.Duration
+			a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				failing, status, items, more := time.Since(start) < outage, http.StatusOK, "", ""
+				if strings.HasSuffix(r.URL.Path, "/next") {
+					asks = append(asks, time.Since(start))
+				}
+				switch {
+				case !failing:
+					items = `{"playlistPanelVideoRenderer":{"videoId":"recommended","title":{"runs":[{"text":"Recommended"}]}}}`
+				case kind == "offline":
+					return nil, errors.New("network is unreachable")
+				case kind == "server":
+					status = http.StatusInternalServerError
+				case kind == "limited":
+					status = http.StatusTooManyRequests
+				case kind == "known":
+					items = `{"playlistPanelVideoRenderer":{"videoId":"last","title":{"runs":[{"text":"Track last"}]}}}`
+				case kind == "pages":
+					more = fmt.Sprintf(`,"continuations":[{"nextContinuationData":{"continuation":"page-%d"}}]`, len(asks))
+				}
+				body := `{"contents":{"playlistPanelRenderer":{"contents":[` + items + `]` + more + `}}}`
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+			})}})
+			media := &recordingMedia{}
+			a.media, a.settings.AutoPlay = media, true
+			a.queue.replace(q[0], q[:1], 0, "")
+			a.upNext.hold = upNextHold{}
+			a.resetUpNext(youtube.UpNextOptions{VideoID: "last", PlaylistID: rapid.SampledFrom([]string{"", "PLalbum"}).Draw(t, "list")})
+			a.ensureUpNext()
+
+			longest := map[string]time.Duration{"offline": 15 * time.Second, "server": 15 * time.Second, "limited": time.Minute}[kind]
+			if longest == 0 {
+				longest = 2 * time.Minute
+			}
+			if event == "open Up next" || event == "edit the queue" || event == "load a page" && kind == "offline" {
+				longest = 0
+			}
+			for a.queue.remaining() == 0 && time.Since(start) <= outage+longest+pollInterval {
+				time.Sleep(pollInterval)
+				if time.Since(start) == outage+pollInterval {
+					switch event {
+					case "open Up next":
+						a.openPlayer(tabQueue, true)
+					case "edit the queue":
+						a.enqueue(q[1], false)
+						a.removeFromQueue(1)
+					case "load a page":
+						_, _ = a.client().GetHomeFeed(t.Context())
+					}
+				}
+				a.update(a.poll)
+				must(t, media.states[len(media.states)-1].CanNext, "the media controls turned Next off")
+			}
+			must(t, a.player.Playing(), "the song ended before the check did")
+			must(t, a.queue.remaining() == 1, "%s for %v: no songs %v after YouTube Music answered again; asked at %v", kind, outage, longest, asks)
+			for i := range asks {
+				must(t, i < mostInWindow || asks[i]-asks[i-mostInWindow] >= window, "%s: more than %d requests within %v: %v", kind, mostInWindow, window, asks)
+			}
+		})
+	})
+}
+
+func TestActionsAskForRecommendationsWithoutWaiting(t *testing.T) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		s := &switchable{mode: rapid.SampledFrom([]string{"offline", "server", "empty"}).Draw(t, "replies")}
+		a, _ := playbackApp(r)
+		asks := 0
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(request.URL.Path, "/next") {
+				asks++
+			}
+			return s.RoundTrip(request)
+		})}})
+		a.settings.AutoPlay = true
+		q := tracks("first", "last")
+		a.queue.replace(q[1], q, 1, "")
+		a.current.Set(q[1])
+		a.resetUpNext(youtube.UpNextOptions{VideoID: "last"})
+		for range rapid.IntRange(1, 6).Draw(t, "earlier replies") {
+			a.ensureUpNext()
+		}
+		must(t, !a.upNext.hold.over(a.client()), "the ticker would ask again at once")
+		action := rapid.SampledFrom([]string{"next", "song ends", "play again", "other song", "auto-play"}).Draw(t, "action")
+		before := asks
+		map[string]func(){
+			"next": a.advance, "song ends": a.trackEnded,
+			"play again": a.togglePlay,
+			"other song": func() { a.play(tracks("other")[0], nil) },
+			"auto-play":  func() { a.setAutoPlay(false); a.setAutoPlay(true) },
+		}[action]()
+		must(t, asks > before, "%s asked for nothing", action)
 	})
 }
 
@@ -860,6 +1086,44 @@ func TestACachedTrackPlaysWithoutResolving(t *testing.T) {
 	must(t, a.current.Peek().VideoID == "three" && !a.stream.busy(), "current=%q resolving=%v", a.current.Peek().VideoID, a.stream.busy())
 }
 
+// The download of a song the listener left must not hold up the one that plays.
+func TestALeftSongDoesNotHoldUpTheCurrentOneInTheCache(t *testing.T) {
+	song, err := os.ReadFile(playbackTone(t, 30))
+	must(t, err == nil, "read the tone: %v", err)
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		q := tracks("a", "b", "c", "d", "e")
+		kept := rapid.IntRange(1, len(q)-1).Draw(t, "song kept")
+		media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The cache never gets the end of any song but the one kept.
+			if r.Header.Get("Icy-Metadata") == "" && r.URL.Path != "/"+q[kept].VideoID {
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", len(song)-1, len(song)))
+				w.WriteHeader(http.StatusPartialContent)
+				_ = http.NewResponseController(w).Flush()
+				<-r.Context().Done()
+				return
+			}
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(song))
+		}))
+		r.Cleanup(media.Close)
+		a, res := playbackApp(r)
+		res.url = func(id string, _ int) (string, error) { return media.URL + "/" + id, nil }
+		cache, _, err := audio.Open(r.TempDir(), 2)
+		must(t, err == nil, "open the audio cache: %v", err)
+		r.Cleanup(cache.Close)
+		a.replaceAudioCache(cache)
+		a.play(q[0], q)
+		if rapid.Bool().Draw(t, "skip one by one") {
+			for range kept {
+				a.advance()
+			}
+		} else {
+			a.start(a.queue.moveTo(kept))
+		}
+		waitFor(r, func() bool { _, ok := cache.Get(q[kept].VideoID); return ok })
+		must(t, a.current.Peek().VideoID == q[kept].VideoID && a.playErr.Peek() == "", "current=%q playErr=%q", a.current.Peek().VideoID, a.playErr.Peek())
+	})
+}
+
 func TestABrokenStreamResumesFromItsPosition(t *testing.T) {
 	tone := playbackTone(t, 30)
 	expired := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -875,6 +1139,68 @@ func TestABrokenStreamResumesFromItsPosition(t *testing.T) {
 	waitFor(t, func() bool { a.update(a.poll); return a.player.Playing() && a.player.Failure() == "" })
 	must(t, res.count("a") == 2, "resolved %d times, want 2", res.count("a"))
 	must(t, a.player.Position() >= 12*time.Second && a.playErr.Peek() == "" && a.current.Peek().VideoID == "a", "position=%v playErr=%q current=%q", a.player.Position(), a.playErr.Peek(), a.current.Peek().VideoID)
+}
+
+// Once the song is in the cache, a seek or a speed change reads the file. A
+// file that is gone or unreadable by then sends it back to the stream.
+func TestSeeksAndSpeedChangesLeaveTheStreamForTheCachedFile(t *testing.T) {
+	const length = 120
+	song, err := os.ReadFile(playbackTone(t, length))
+	must(t, err == nil, "read the tone: %v", err)
+	var streamed atomic.Int32
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Icy-Metadata") != "" { // ffmpeg, not the cache
+			streamed.Add(1)
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(song))
+	}))
+	defer media.Close()
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		file := rapid.SampledFrom([]string{"kept", "deleted", "unreadable", "in the old folder"}).Draw(t, "file")
+		a, res := playbackApp(r)
+		res.url = func(id string, _ int) (string, error) { return media.URL + "/" + id, nil }
+		cache, _, err := audio.Open(r.TempDir(), 2)
+		must(t, err == nil, "open the audio cache: %v", err)
+		r.Cleanup(cache.Close)
+		a.replaceAudioCache(cache)
+		a.play(tracks("a")[0], nil)
+		pollUntil(r, a, "sound", func() bool { return a.player.Position() > 0 })
+		a.player.Pause()
+		var path string
+		waitFor(r, func() bool { var ok bool; path, ok = cache.Get("a"); return ok })
+
+		for _, change := range rapid.SliceOfN(rapid.SampledFrom([]string{"seek", "speed"}), 1, 3).Draw(t, "changes") {
+			switch file {
+			case "deleted":
+				_ = os.Remove(path)
+			case "unreadable":
+				if _, err := os.Stat(path); err == nil {
+					must(t, os.WriteFile(path, []byte("not a song"), 0o600) == nil, "could not spoil %s", path)
+				}
+			case "in the old folder":
+				other, _, err := audio.Open(r.TempDir(), 2)
+				must(t, err == nil, "open the other audio cache: %v", err)
+				r.Cleanup(other.Close)
+				a.replaceAudioCache(other)
+				cache.Purge()
+			}
+			before, want := streamed.Load(), a.player.Position()
+			if change == "seek" {
+				want = time.Duration(rapid.IntRange(0, length/2).Draw(t, "second")) * time.Second
+				a.seek(want)
+			} else {
+				a.setSpeed(rapid.SampledFrom(playbackSpeeds).Filter(func(v float64) bool { return v != a.player.Speed() }).Draw(t, "speed"))
+			}
+			// The device may still take what it was reading as it paused.
+			got := a.player.Position()
+			must(t, a.player.Paused() && got >= want && got < want+time.Second, "%s: paused=%v at %v, want %v", change, a.player.Paused(), got, want)
+			a.player.Resume()
+			pollUntil(r, a, "sound after the "+change, func() bool { return a.player.Position() > got })
+			a.player.Pause()
+			must(t, a.playErr.Peek() == "" && a.current.Peek().VideoID == "a", "%s with the file %s: playErr=%q current=%q", change, file, a.playErr.Peek(), a.current.Peek().VideoID)
+			must(t, (streamed.Load() == before) == (file == "kept"), "%s with the file %s asked the stream %d times", change, file, streamed.Load()-before)
+		}
+	})
 }
 
 func TestAPodcastEpisodeComesBackWhereItStopped(t *testing.T) {
@@ -894,9 +1220,11 @@ func TestAPodcastEpisodeComesBackWhereItStopped(t *testing.T) {
 	waitFor(t, playing("ep-1"))
 	a.player.Seek(70 * time.Second)
 	waitFor(t, func() bool { return a.player.Position() >= 70*time.Second })
+	a.persistPlayback()
+	a.playSave.writer.Wait()
 	click(t, tt, "Episode Two")
 	waitFor(t, playing("ep-2"))
-	a.savePlayback(0)
+	a.persistPlayback()
 	a.playSave.writer.Wait()
 	episodes := playstate.Load(saved).Episodes
 	must(t, len(episodes) == 1 && episodes[0].VideoID == "ep-1" && episodes[0].Position >= 70*time.Second, "saved episodes = %v", episodes)

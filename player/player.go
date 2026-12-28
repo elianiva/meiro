@@ -84,7 +84,7 @@ func (p *Player) Play(url string) error {
 func (p *Player) PlayAtContext(ctx context.Context, url string, at time.Duration, paused bool) error {
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
-	return p.start(ctx, url, max(at, 0), paused)
+	return p.start(ctx, url, "", max(at, 0), paused)
 }
 
 func (p *Player) Preload(tag, url string) error {
@@ -178,11 +178,34 @@ func (p *Player) Pause() {
 	}
 }
 
-func (p *Player) Seek(at time.Duration) {
-	p.SeekContext(context.Background(), at)
+// Copy is a file with the same audio as the stream at URL. SeekContext and
+// SetSpeed read it instead if that stream is the one playing. The zero Copy
+// stands for no file.
+type Copy struct{ URL, Path string }
+
+func (c Copy) of(url string) string {
+	if c.URL != url {
+		return ""
+	}
+	return c.Path
 }
 
-func (p *Player) SeekContext(ctx context.Context, at time.Duration) {
+// CopyInUse is the path of the Copy the player reads, or "" if it reads what
+// it was asked to play.
+func (p *Player) CopyInUse() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.session == nil {
+		return ""
+	}
+	return p.session.file
+}
+
+func (p *Player) Seek(at time.Duration) {
+	p.SeekContext(context.Background(), at, Copy{})
+}
+
+func (p *Player) SeekContext(ctx context.Context, at time.Duration, local Copy) {
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
 	p.mu.Lock()
@@ -196,7 +219,7 @@ func (p *Player) SeekContext(ctx context.Context, at time.Duration) {
 	if s == nil || at < 0 {
 		return
 	}
-	_ = p.start(ctx, url, at, paused)
+	_ = p.start(ctx, url, local.of(url), at, paused)
 }
 
 func (p *Player) Stop() {
@@ -251,7 +274,7 @@ func (p *Player) Crossfade() time.Duration {
 	return p.crossfade
 }
 
-func (p *Player) SetSpeed(ctx context.Context, speed float64) error {
+func (p *Player) SetSpeed(ctx context.Context, speed float64, local Copy) error {
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -273,7 +296,7 @@ func (p *Player) SetSpeed(ctx context.Context, speed float64) error {
 	if s == nil || ended {
 		return nil
 	}
-	return p.start(ctx, url, at, paused)
+	return p.start(ctx, url, local.of(url), at, paused)
 }
 
 func (p *Player) Speed() float64 {
@@ -400,7 +423,8 @@ func (p *Player) endedLocked(s *session) bool {
 	return s.source.read.Load() > 0 && s.source.eof.Load() && !s.out.IsPlaying() && !s.paused
 }
 
-func (p *Player) start(ctx context.Context, url string, at time.Duration, paused bool) error {
+// start plays url, reading its audio from file unless that is "".
+func (p *Player) start(ctx context.Context, url, file string, at time.Duration, paused bool) error {
 	if strings.TrimSpace(url) == "" {
 		return errors.New("player: stream URL is empty")
 	}
@@ -414,13 +438,19 @@ func (p *Player) start(ctx context.Context, url string, at time.Duration, paused
 	}
 	p.stop()
 
-	s, err := p.decode(ctx, ffmpeg, url, at, p.eqBands, p.speed)
+	input := url
+	if file != "" {
+		input = file
+	}
+	s, err := p.decode(ctx, ffmpeg, input, at, p.eqBands, p.speed)
 	if err != nil {
 		return err
 	}
+	s.url, s.file = url, file
 	s.paused = paused
 	s.fade.setHold(p.crossfade)
-	s.out = audioCtx.newPlayer(s.source)
+	s.outlet = newOutlet(s.source)
+	s.out = audioCtx.newPlayer(s.outlet)
 	p.mu.Lock()
 	s.out.SetVolume(p.volume)
 	p.session = s
@@ -452,7 +482,7 @@ func (p *Player) decode(ctx context.Context, ffmpeg, url string, at time.Duratio
 		offset: at, speed: speed, done: make(chan struct{}), quit: make(chan struct{}), eq: newEqualizer(eq),
 	}
 	s.fade = newFadeReader(newEQReader(pipe, s.eq), func() *session { return p.upcoming(s) })
-	s.source = newCountingReader(s.fade, func() io.Reader { return p.handoff(s) })
+	s.source = newCountingReader(s.fade, func() *countingReader { return p.handoff(s) })
 	go p.reap(s)
 	return s, nil
 }
@@ -520,7 +550,7 @@ func (p *Player) reap(s *session) {
 	_ = s.pipe.Close()
 }
 
-func (p *Player) handoff(from *session) io.Reader {
+func (p *Player) handoff(from *session) *countingReader {
 	select {
 	case <-from.done:
 	case <-from.quit:
@@ -532,7 +562,7 @@ func (p *Player) handoff(from *session) io.Reader {
 	if next == nil || from.fade.mixing && from.fade.follower != nil && from.fade.follower != next {
 		return nil
 	}
-	next.out, next.paused = from.out, from.paused
+	next.out, next.outlet, next.paused = from.out, from.outlet, from.paused
 	p.session, p.next, p.advanced = next, nil, next.tag
 	return next.source
 }
@@ -596,6 +626,7 @@ func (p *Player) stop() {
 	}
 	s.discard()
 	s.out.PauseAndStopReading()
+	s.outlet.empty()
 }
 
 func (s *session) discard() {
@@ -722,6 +753,7 @@ func (p *Player) audioFailure(s *session) error {
 
 type session struct {
 	url    string
+	file   string // the Copy read instead of url, if any
 	tag    string
 	cmd    *exec.Cmd
 	pipe   io.ReadCloser
@@ -730,6 +762,7 @@ type session struct {
 	eq     *equalizer
 	fade   *fadeReader
 	out    output
+	outlet *outlet // what out reads
 	done   chan struct{}
 	quit   chan struct{}
 
@@ -746,11 +779,11 @@ type countingReader struct {
 	eof      atomic.Bool
 	finished chan struct{}
 	once     sync.Once
-	follow   func() io.Reader
-	onward   io.Reader
+	follow   func() *countingReader
+	onward   *countingReader
 }
 
-func newCountingReader(reader io.Reader, follow func() io.Reader) *countingReader {
+func newCountingReader(reader io.Reader, follow func() *countingReader) *countingReader {
 	return &countingReader{reader: reader, finished: make(chan struct{}), follow: follow}
 }
 
@@ -774,6 +807,34 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+// outlet is what the audio device reads. It lets go of every song that ended.
+// oto holds its reader until its player is unreachable, and a session leads to
+// that player, so a session that oto could reach would never be freed.
+type outlet struct {
+	source atomic.Pointer[countingReader]
+}
+
+func newOutlet(source *countingReader) *outlet {
+	o := &outlet{}
+	o.source.Store(source)
+	return o
+}
+
+func (o *outlet) Read(p []byte) (int, error) {
+	source := o.source.Load()
+	if source == nil {
+		return 0, io.EOF
+	}
+	n, err := source.Read(p)
+	if source.onward != nil {
+		// A stop during the read has emptied the outlet, and it stays empty.
+		o.source.CompareAndSwap(source, source.onward)
+	}
+	return n, err
+}
+
+func (o *outlet) empty() { o.source.Store(nil) }
 
 type boundedBuffer struct {
 	mu    sync.Mutex
