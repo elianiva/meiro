@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
 - **Seeking in a new song no longer waits for the network.** Once Meiro has the whole song in its audio cache, a seek or a speed change plays from that file at once, also without a connection. Before, this worked only from the second time you played the song.
 - **Memory no longer grows with every song.** Meiro now frees the sound of a song when it ends. Before, it kept 0.1 to 0.3 MB of each song until you quit, and up to 2.7 MB with a long crossfade.
+- **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
+
+### Fixed
+
+- **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
 
 ## [0.9.8] - 2026-12-25
 
