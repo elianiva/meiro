@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -764,6 +765,118 @@ func TestAutoPlayAppendsReturnedRecommendations(t *testing.T) {
 		a.ensureUpNext()
 		wantBoundary := noRecommendations + min(n, 1)*2
 		must(t, requests.Load() == 1 && !a.upNext.load.busy() && a.queue.recStart() == wantBoundary && a.upNext.err.Peek() == "" && slices.Equal(ids(a.queue.items()), want), "requests=%d busy=%v boundary=%d err=%q queue=%v want %v", requests.Load(), a.upNext.load.busy(), a.queue.recStart(), a.upNext.err.Peek(), ids(a.queue.items()), want)
+	})
+}
+
+// The poll runs on synctest's clock while one real song keeps playing, so the
+// minutes below pass in milliseconds.
+func TestUpNextWaitsBetweenRepliesWithoutSongs(t *testing.T) {
+	const (
+		window       = time.Minute
+		mostInWindow = 10
+	)
+	a, _ := tonesApp(t, 1200)
+	q := tracks("last", "added")
+	a.play(q[0], q[:1])
+	a.total.Set(20 * time.Minute)
+	synctest.Test(t, func(t *testing.T) {
+		// rapid asks a *testing.T for its deadline, which panics in here.
+		rapid.Check(struct{ rapid.TB }{t}, func(t *rapid.T) {
+			kind := rapid.SampledFrom([]string{"offline", "server", "limited", "empty", "known", "pages"}).Draw(t, "replies")
+			outage := time.Duration(rapid.IntRange(0, 720).Draw(t, "outage in polls")) * pollInterval
+			event := rapid.SampledFrom([]string{"", "", "open Up next", "edit the queue", "load a page"}).Draw(t, "event")
+			start := time.Now()
+			var asks []time.Duration
+			a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				failing, status, items, more := time.Since(start) < outage, http.StatusOK, "", ""
+				if strings.HasSuffix(r.URL.Path, "/next") {
+					asks = append(asks, time.Since(start))
+				}
+				switch {
+				case !failing:
+					items = `{"playlistPanelVideoRenderer":{"videoId":"recommended","title":{"runs":[{"text":"Recommended"}]}}}`
+				case kind == "offline":
+					return nil, errors.New("network is unreachable")
+				case kind == "server":
+					status = http.StatusInternalServerError
+				case kind == "limited":
+					status = http.StatusTooManyRequests
+				case kind == "known":
+					items = `{"playlistPanelVideoRenderer":{"videoId":"last","title":{"runs":[{"text":"Track last"}]}}}`
+				case kind == "pages":
+					more = fmt.Sprintf(`,"continuations":[{"nextContinuationData":{"continuation":"page-%d"}}]`, len(asks))
+				}
+				body := `{"contents":{"playlistPanelRenderer":{"contents":[` + items + `]` + more + `}}}`
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+			})}})
+			media := &recordingMedia{}
+			a.media, a.settings.AutoPlay = media, true
+			a.queue.replace(q[0], q[:1], 0, "")
+			a.upNext.hold = upNextHold{}
+			a.resetUpNext(youtube.UpNextOptions{VideoID: "last", PlaylistID: rapid.SampledFrom([]string{"", "PLalbum"}).Draw(t, "list")})
+			a.ensureUpNext()
+
+			longest := map[string]time.Duration{"offline": 15 * time.Second, "server": 15 * time.Second, "limited": time.Minute}[kind]
+			if longest == 0 {
+				longest = 2 * time.Minute
+			}
+			if event == "open Up next" || event == "edit the queue" || event == "load a page" && kind == "offline" {
+				longest = 0
+			}
+			for a.queue.remaining() == 0 && time.Since(start) <= outage+longest+pollInterval {
+				time.Sleep(pollInterval)
+				if time.Since(start) == outage+pollInterval {
+					switch event {
+					case "open Up next":
+						a.openPlayer(tabQueue, true)
+					case "edit the queue":
+						a.enqueue(q[1], false)
+						a.removeFromQueue(1)
+					case "load a page":
+						_, _ = a.client().GetHomeFeed(t.Context())
+					}
+				}
+				a.update(a.poll)
+				must(t, media.states[len(media.states)-1].CanNext, "the media controls turned Next off")
+			}
+			must(t, a.player.Playing(), "the song ended before the check did")
+			must(t, a.queue.remaining() == 1, "%s for %v: no songs %v after YouTube Music answered again; asked at %v", kind, outage, longest, asks)
+			for i := range asks {
+				must(t, i < mostInWindow || asks[i]-asks[i-mostInWindow] >= window, "%s: more than %d requests within %v: %v", kind, mostInWindow, window, asks)
+			}
+		})
+	})
+}
+
+func TestActionsAskForRecommendationsWithoutWaiting(t *testing.T) {
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		s := &switchable{mode: rapid.SampledFrom([]string{"offline", "server", "empty"}).Draw(t, "replies")}
+		a, _ := playbackApp(r)
+		asks := 0
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(request.URL.Path, "/next") {
+				asks++
+			}
+			return s.RoundTrip(request)
+		})}})
+		a.settings.AutoPlay = true
+		q := tracks("first", "last")
+		a.queue.replace(q[1], q, 1, "")
+		a.current.Set(q[1])
+		a.resetUpNext(youtube.UpNextOptions{VideoID: "last"})
+		for range rapid.IntRange(1, 6).Draw(t, "earlier replies") {
+			a.ensureUpNext()
+		}
+		must(t, !a.upNext.hold.over(a.client()), "the ticker would ask again at once")
+		action := rapid.SampledFrom([]string{"next", "song ends", "play again", "other song", "auto-play"}).Draw(t, "action")
+		before := asks
+		map[string]func(){
+			"next": a.advance, "song ends": a.trackEnded,
+			"play again": a.togglePlay,
+			"other song": func() { a.play(tracks("other")[0], nil) },
+			"auto-play":  func() { a.setAutoPlay(false); a.setAutoPlay(true) },
+		}[action]()
+		must(t, asks > before, "%s asked for nothing", action)
 	})
 }
 

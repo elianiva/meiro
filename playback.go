@@ -163,6 +163,7 @@ func (a *app) startTrackNow(item youtube.MusicItem, startAt time.Duration, chang
 
 func (a *app) enterTrack(item youtube.MusicItem, automatic bool) (time.Duration, bool) {
 	a.recoveries = 0
+	a.upNext.hold = upNextHold{}
 	changed := a.current.Peek().VideoID != item.VideoID
 	if changed {
 		a.finishEpisodeProgress(false)
@@ -433,7 +434,9 @@ func (a *app) poll() {
 		}
 		a.observeListen()
 		a.syncPreload()
-		a.ensureUpNext()
+		if a.upNext.hold.over(a.client()) {
+			a.ensureUpNext()
+		}
 		if !a.scrubbing {
 			a.scrub = a.player.Position().Seconds()
 		}
