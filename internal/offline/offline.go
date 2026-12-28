@@ -197,26 +197,33 @@ func (l *Library) RemoveCollection(id string) []string {
 		return nil
 	}
 	l.Collections = slices.DeleteFunc(slices.Clone(l.Collections), func(c Collection) bool { return c.ID() == id })
+	wanted := l.CollectionTracks()
+	drop := map[string]bool{}
 	var files []string
 	for _, videoID := range removed.Tracks {
 		song, ok := l.Song(videoID)
-		if !ok || song.Single || l.InCollection(videoID) {
+		if !ok || song.Single || wanted[videoID] || drop[videoID] {
 			continue
 		}
-		if file, ok := l.Remove(videoID); ok {
-			files = append(files, file)
-		}
+		drop[videoID] = true
+		files = append(files, song.File)
+	}
+	if len(drop) > 0 {
+		l.Songs = slices.DeleteFunc(slices.Clone(l.Songs), func(s Song) bool { return drop[s.Item.VideoID] })
+		l.reindex()
 	}
 	return files
 }
 
-func (l *Library) InCollection(videoID string) bool {
+// CollectionTracks is the video IDs that any collection lists.
+func (l *Library) CollectionTracks() map[string]bool {
+	ids := map[string]bool{}
 	for _, c := range l.Collections {
-		if slices.Contains(c.Tracks, videoID) {
-			return true
+		for _, videoID := range c.Tracks {
+			ids[videoID] = true
 		}
 	}
-	return false
+	return ids
 }
 
 func (l *Library) Tracks(c Collection) []youtube.MusicItem {
