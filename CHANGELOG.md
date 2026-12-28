@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
+- **A damaged downloads list no longer costs you the songs.** When Meiro could not read `downloads.json`, a later launch deleted every downloaded song. Meiro now keeps the audio files and saves the damaged list beside them.
+- **Downloads survive a power cut.** If the power went out within seconds of a download, Meiro could keep an empty song that never played. Meiro now makes sure the disk has the whole song before it lists the download.
 
 ## [0.9.8] - 2026-12-25
 

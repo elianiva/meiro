@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/fsutil"
@@ -18,7 +20,12 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-const indexName = "downloads.json"
+const (
+	indexName = "downloads.json"
+	// damagedPrefix starts the names of indexes that could not be read. While
+	// one is there, audio the index does not list may still belong to the user.
+	damagedPrefix = indexName + ".damaged-"
+)
 
 type Library struct {
 	Songs       []Song       `json:"songs"`
@@ -48,10 +55,12 @@ func Read(dir string) Library {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
 		log.Printf("reading downloads: %v", err)
+		setAside(dir, nil)
 		return lib
 	default:
 		if err := json.Unmarshal(data, &lib); err != nil {
 			log.Printf("downloads index in %s is not readable, starting fresh: %v", dir, err)
+			setAside(dir, data)
 			return Library{}
 		}
 	}
@@ -60,6 +69,24 @@ func Read(dir string) Library {
 	return lib
 }
 
+// setAside keeps an index that could not be read out of the way of the next
+// save, and with it stops sweep from deleting the audio it lists.
+func setAside(dir string, data []byte) {
+	index, aside := filepath.Join(dir, indexName), filepath.Join(dir, damagedPrefix+strconv.FormatInt(time.Now().UnixNano(), 10))
+	err := os.Rename(index, aside)
+	if err != nil {
+		// Another program may hold the index open.
+		err = os.WriteFile(aside, data, 0o600)
+	}
+	if err != nil {
+		log.Printf("setting the damaged downloads index aside: %v", err)
+		return
+	}
+	log.Printf("kept the damaged downloads index as %s; audio that no index lists stays while it is there", aside)
+}
+
+// sweep deletes audio that the index does not list, such as a download that
+// finished just before a crash.
 func (l *Library) sweep(dir string) {
 	listed := make(map[string]bool, len(l.Songs))
 	for _, song := range l.Songs {
@@ -67,6 +94,9 @@ func (l *Library) sweep(dir string) {
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		return
+	}
+	if slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasPrefix(e.Name(), damagedPrefix) }) {
 		return
 	}
 	for _, entry := range entries {
@@ -208,12 +238,25 @@ func Download(ctx context.Context, dir, videoID, streamURL string) (string, erro
 		return "", err
 	}
 	defer fsutil.RemoveAll(filepath.Dir(temp))
+	// The index lists the song as soon as this returns, so the audio must
+	// survive a power cut by then.
+	if err := syncFile(temp); err != nil {
+		return "", err
+	}
 	sum := sha256.Sum256([]byte(videoID))
 	name := hex.EncodeToString(sum[:]) + filepath.Ext(temp)
 	if err := os.Rename(temp, filepath.Join(dir, name)); err != nil {
 		return "", err
 	}
 	return name, nil
+}
+
+func syncFile(path string) error {
+	file, err := os.OpenFile(path, os.O_RDWR, 0) // Windows syncs only files open for writing
+	if err != nil {
+		return err
+	}
+	return errors.Join(file.Sync(), file.Close())
 }
 
 type Writer struct{ fsutil.Writer }
