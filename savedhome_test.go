@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -198,6 +200,16 @@ func TestSavedHomeShowsOnlyToWhomItWasSent(tb *testing.T) {
 		look()
 		r.must(seen == (first == second), "%+v saw %q: %v, sent to %+v", second, old, seen, first)
 		two.settle()
+		if (m.down != nil || m.noMenu) && rapid.Bool().Draw(t, "signs in later") {
+			m.down, m.noMenu = nil, false
+			from := sessionSource{channel: second.channel, email: second.email()}
+			s, err := two.account.openSession(context.Background(), "SAPISID="+cmp.Or(second.cookie, "bob"), from)
+			r.must(err == nil, "signing in: %v", err)
+			two.useSession(s, from)
+			two.tt.Frame()
+			two.settle()
+			second.cookie = cmp.Or(second.cookie, "bob")
+		}
 		if m.down != nil {
 			r.must(two.tt.HasText(old) == (first == second) && two.tt.HasText("You are offline") == (first != second), "offline %+v sees %q", second, two.tt.Texts())
 			r.must(strings.Contains(two.file(), old) == (first == second), "offline, the file has %q", two.file())
@@ -205,9 +217,9 @@ func TestSavedHomeShowsOnlyToWhomItWasSent(tb *testing.T) {
 			return
 		}
 		if m.noMenu {
-			// Without the account, what loads is anyone's Home: it neither takes
-			// the place of the account's nor goes in its file.
-			r.must(two.tt.HasText(old) == (first == second) && two.tt.HasText(homeCard(person{}, "new", 0, 0)) == (first != second), "%+v without a session sees %q", second, two.tt.Texts())
+			// Without the account, what loads is anyone's Home. The account's file
+			// stays for the next start, which tries the session again.
+			r.must(!two.tt.HasText(old) && two.tt.HasText(homeCard(person{}, "new", 0, 0)), "%+v without a session sees %q", second, two.tt.Texts())
 			r.must(strings.Contains(two.file(), old) == (first == second) && !strings.Contains(two.file(), " new "), "without a session, the file has %q", two.file())
 			return
 		}
@@ -224,6 +236,8 @@ func TestTheSavedHomeGoesWithTheSession(tb *testing.T) {
 		alice := person{"alice", ""}
 		startHome(r, dir, m, alice, true).settle()
 		m.rev = "new"
+		cut := filepath.Join(dir, "home.json.1.tmp") // a crash during a write
+		r.must(os.WriteFile(cut, nil, 0o600) == nil, "could not write %s", cut)
 		end := rapid.SampledFrom([]string{"refused", "other account", "sign out", "expired", "switched"}).Draw(t, "end")
 		m.refused, m.other = end == "refused", end == "other account"
 		h := startHome(r, dir, m, alice, rapid.Bool().Draw(t, "view first"))
@@ -262,6 +276,8 @@ func TestTheSavedHomeGoesWithTheSession(tb *testing.T) {
 			h.settle()
 		}
 		gone("later")
+		_, err := os.Stat(cut)
+		r.must(errors.Is(err, os.ErrNotExist), "%s: %s stays: %v", end, cut, err)
 		r.must(h.tt.HasText(" new 0-0"), "%s: Home did not load: %q", end, h.tt.Texts())
 	})
 }
@@ -274,7 +290,7 @@ func TestAnUnreadableSavedHomeIsIgnored(tb *testing.T) {
 		one := startHome(r, dir, m, who, true)
 		one.settle()
 		file := one.file()
-		switch rapid.SampledFrom([]string{"missing", "cut", "noise", "old", "empty"}).Draw(t, "broken") {
+		switch rapid.SampledFrom([]string{"missing", "cut", "noise", "old", "empty", "huge"}).Draw(t, "broken") {
 		case "missing":
 			r.must(os.Remove(one.home.path) == nil, "could not remove the file")
 		case "cut":
@@ -283,6 +299,8 @@ func TestAnUnreadableSavedHomeIsIgnored(tb *testing.T) {
 			file = string(rapid.SliceOf(rapid.Byte()).Draw(t, "bytes"))
 		case "old":
 			file = strings.Replace(file, `"version":1`, `"version":0`, 1)
+		case "huge":
+			file += strings.Repeat(" ", savedHomeBytes)
 		case "empty":
 			file = `{"version":1,"account":"","shelves":null}`
 		}

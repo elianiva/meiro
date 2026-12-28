@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +27,9 @@ const (
 	// savedHomeShelves keeps the file small when "Show more" made Home long.
 	// A first load has about five shelves, and three fit in the window.
 	savedHomeShelves = 10
+	// savedHomeBytes is more than ten shelves take, about 90 KB. A file beyond
+	// it is damaged.
+	savedHomeBytes = 1 << 20
 	// homeSettle is how long Home takes no clicks after other cards came under
 	// the pointer: a click so soon was meant for what was there before.
 	homeSettle = 300 * time.Millisecond
@@ -95,7 +99,13 @@ func copySections(sections []youtube.MusicSection) []youtube.MusicSection {
 
 // readSavedHome reads the file, without a Home if there is none it can use.
 func readSavedHome(path string) (data []byte, account string, sections []youtube.MusicSection) {
-	data, err := os.ReadFile(path)
+	info, err := os.Stat(path)
+	if err == nil && (!info.Mode().IsRegular() || info.Size() > savedHomeBytes) {
+		err = fmt.Errorf("%s is no saved Home: %v, %d bytes", path, info.Mode(), info.Size())
+	}
+	if err == nil {
+		data, err = os.ReadFile(path)
+	}
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			log.Printf("reading the saved Home: %v", err)
@@ -137,6 +147,7 @@ func encodeHome(account string, sections []youtube.MusicSection) ([]byte, error)
 func (h *homeStore) write() {
 	path, account, sections := h.path, h.account, copySections(h.sections)
 	h.writer.Save(0, "saving Home", func() error {
+		removeCutWrites(path)
 		data, err := encodeHome(account, sections)
 		if err != nil || bytes.Equal(data, h.written) {
 			return err
@@ -152,6 +163,18 @@ func (h *homeStore) write() {
 	})
 }
 
+// removeCutWrites removes what a crash during a write left beside the file.
+// The writer calls it before each write too, which can take the place of a
+// removal.
+func removeCutWrites(path string) {
+	cut, _ := filepath.Glob(path + ".*.tmp")
+	for _, file := range cut {
+		if err := os.Remove(file); err != nil {
+			log.Printf("removing %s: %v", file, err)
+		}
+	}
+}
+
 // forget removes the file.
 func (h *homeStore) forget() {
 	h.account, h.sections = "", nil
@@ -161,6 +184,7 @@ func (h *homeStore) forget() {
 	path := h.path
 	h.writer.Save(0, "removing the saved Home", func() error {
 		h.written = nil
+		removeCutWrites(path)
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -269,10 +293,24 @@ func (a *app) savedHomePage() *pageData {
 	return nil
 }
 
-// awaitsSession says that p shows an account's saved Home and the session is
-// not back: what loads without it is not that account's Home.
+// forgetSavedHome deletes the saved Home and takes it off the screen.
+func (a *app) forgetSavedHome() {
+	saved := a.savedHomePage()
+	a.home.forget()
+	a.home.public = true
+	switch {
+	case saved == nil:
+	case saved == a.page.Peek():
+		a.reloadPage()
+	default:
+		a.pages.Delete(navID(routeHome))
+	}
+}
+
+// awaitsSession says that p shows an account's saved Home whose session is
+// still being restored: what loads without it is not that account's Home.
 func (a *app) awaitsSession(p *pageData) bool {
-	return p.saved && a.home.account != "" && !a.signedIn()
+	return p.saved && a.home.account != "" && a.account.restore.busy()
 }
 
 // homeRefreshFailed tells once that Home is the last run's. A page that went
@@ -288,7 +326,8 @@ func (a *app) homeRefreshFailed(p *pageData) {
 // the page, along a shelf or in a menu, it waits until they are back.
 func (a *app) replaceHome(p *pageData, page *youtube.BrowseResult, land func()) {
 	put := func() {
-		if !sameShelves(p.feed.sections, page.Sections) {
+		// Without a window yet, there is nothing to click.
+		if a.ctx != nil && !sameShelves(p.feed.sections, page.Sections) {
 			a.homeSettling.Set(true)
 			a.ctx.After(homeSettle, func() { a.homeSettling.Set(false) })
 		}

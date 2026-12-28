@@ -359,7 +359,15 @@ func (a *app) saveSessionCookies(s *session) {
 	})
 }
 
+// endSession signs out, and deletes the saved Home with the session.
 func (a *app) endSession(reason string) {
+	a.dropSession(reason)
+	a.forgetSavedHome()
+}
+
+// dropSession signs out until the next start, which tries the session again:
+// its saved Home stays.
+func (a *app) dropSession(reason string) {
 	prev := a.account.session.Peek()
 	if prev != nil {
 		if auth := prev.cookieAuth(); auth != nil {
@@ -372,22 +380,14 @@ func (a *app) endSession(reason string) {
 	had := prev != nil
 	a.finishEpisodeProgress(false)
 	a.account.session.Set(nil)
-	saved := a.savedHomePage()
-	a.home.forget()
-	a.home.public = true
 	a.syncAudioAuth()
 	a.account.expired.Set("")
 	a.account.signIn.err.Set(reason)
 	if reason != "" {
 		a.say(reason)
 	}
-	switch {
-	case had:
+	if had {
 		a.accountChanged(true)
-	case saved != nil && saved == a.page.Peek():
-		a.reloadPage()
-	case saved != nil:
-		a.pages.Delete(navID(routeHome))
 	}
 }
 
@@ -427,7 +427,7 @@ func (a *app) accountChanged(forgetRatings bool) {
 		a.forgetAccountState()
 	}
 	switch r, _ := a.route(); {
-	case home != nil && home == a.page.Peek():
+	case home != nil && home == a.page.Peek() && home.refresh != nil:
 		a.refreshPage()
 	case r.load != nil:
 		a.reloadPage()
@@ -465,10 +465,10 @@ func (a *app) restoreAccount() {
 				a.endSession(reason)
 				return
 			}
-			// Nobody refused the session, and the next start tries it again: its
-			// saved Home stays.
-			acc.signIn.err.Set(reason)
-			a.say(reason)
+			a.dropSession(reason)
+			if a.page.Peek().saved {
+				a.refreshPage() // It waited for the session.
+			}
 		default:
 			a.useSession(res.session, from)
 		}
