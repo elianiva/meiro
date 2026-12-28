@@ -73,27 +73,32 @@ func TestAPositionAppliesOnlyToTheQueueItWasSavedFor(t *testing.T) {
 		w := Writer{Path: path}
 		var now version
 		var versions []version
+		var waiting time.Duration // a position that no write has reached yet
+		write := func() {
+			w.Wait()
+			if waiting > 0 {
+				now.moved, now.movedSave, waiting = waiting, now.queueSave, 0
+			}
+			now.queue, _ = os.ReadFile(path)
+			now.position, _ = os.ReadFile(beside)
+			versions = append(versions, now)
+		}
 		for i := range rapid.IntRange(2, 8).Draw(t, "saves") {
 			position := time.Duration(rapid.Int64Range(1, int64(time.Hour)).Draw(t, "position"))
 			if i == 0 || rapid.Bool().Draw(t, "queue changed") {
 				// Queues of the same songs, so only the stamp tells them apart.
 				now.index, now.own, now.queueSave = rapid.IntRange(0, 2).Draw(t, "index"), position, i
+				waiting = 0
 				w.Save(State{Items: []youtube.MusicItem{{VideoID: "a"}, {VideoID: "a"}, {VideoID: "b"}}, RecStart: -1, Index: now.index, Position: position})
 			} else {
 				w.SavePosition(position)
-				now.moved, now.movedSave = position, now.queueSave
+				waiting = position
 			}
-			if rapid.Bool().Draw(t, "saved again before the write") {
-				continue
+			if !rapid.Bool().Draw(t, "saved again before the write") {
+				write()
 			}
-			w.Wait()
-			now.queue, _ = os.ReadFile(path)
-			now.position, _ = os.ReadFile(beside)
-			versions = append(versions, now)
 		}
-		w.Wait()
-		now.queue, _ = os.ReadFile(path)
-		now.position, _ = os.ReadFile(beside)
+		write()
 		// Without a crash the last save counts.
 		want := now.own
 		if now.position != nil && now.movedSave == now.queueSave {
@@ -102,7 +107,6 @@ func TestAPositionAppliesOnlyToTheQueueItWasSavedFor(t *testing.T) {
 		got := Load(path)
 		expect(t, len(got.Items) == 3 && got.Index == now.index && got.Position == want, "loaded %d at %v, want %d at %v", got.Index, got.Position, now.index, want)
 
-		versions = append(versions, now)
 		queue := rapid.SampledFrom(versions).Draw(t, "queue file")
 		other := rapid.SampledFrom(versions).Draw(t, "position file")
 		data, want := other.position, queue.own
