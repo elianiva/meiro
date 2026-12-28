@@ -96,6 +96,36 @@ func TestLyricsUseTheCreditedArtistOnceTheLengthIsKnown(t *testing.T) {
 	})
 }
 
+func TestLyricsAskForTheLengthThePrefetchAskedFor(t *testing.T) {
+	a := newTestApp(t)
+	var asked []lyrics.Query
+	a.lyricsSource = func(_ context.Context, q lyrics.Query) (lyrics.Result, error) {
+		asked = append(asked, q)
+		return lyrics.Result{Synced: []lyrics.Line{{Text: "line"}}}, nil
+	}
+	seq := 0
+	rapid.Check(t, func(t *rapid.T) {
+		seq++
+		id := fmt.Sprintf("length-%d", seq)
+		listed := time.Duration(rapid.IntRange(30, 600).Draw(t, "listed")) * time.Second
+		playing := listed + time.Duration(rapid.IntRange(-20_000, 20_000).Draw(t, "off"))*time.Millisecond
+		a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: id + "-before", Title: "Before"}, {VideoID: id, Title: "Track", Artist: "Artist", Duration: clock(listed)}}, Index: 0, RecStart: -1})
+		a.current.Set(a.queue.current())
+		asked = nil
+		a.prefetchNextLyrics()
+		a.current.Set(a.queue.at(1))
+		a.total.Set(playing)
+		a.loadLyrics()
+		want := playing
+		if (playing - listed).Abs() < 2*time.Second {
+			want = listed // the same recording, so what the prefetch cached answers
+		}
+		if len(asked) != 2 || asked[0].Duration != listed || asked[1].Duration != want {
+			t.Fatalf("listed %v, playing %v: asked %+v, want %v then %v", listed, playing, asked, listed, want)
+		}
+	})
+}
+
 func TestTheSungLineCentersAndEarlyLinesStayAtTheTop(t *testing.T) {
 	a := newTestApp(t)
 	a.setMiniShown(true)

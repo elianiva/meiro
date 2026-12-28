@@ -120,8 +120,10 @@ func (a *app) prefetchNextLyrics() {
 func findLyrics(ctx context.Context, lookup lyrics.Source, client *youtube.Client, item youtube.MusicItem, total time.Duration) (loadedLyrics, error) {
 	var found, plain loadedLyrics
 	var lookupErr error
-	if total <= 0 {
-		total = parseDuration(item.Duration)
+	// The engine keys its cache by whole seconds, and the prefetch knew only the
+	// listed length, which the player's can miss by a second.
+	if listed := parseDuration(item.Duration); total <= 0 || listed > 0 && (total-listed).Abs() < 2*time.Second {
+		total = listed
 	}
 	if lookup != nil {
 		got, err := lookup(ctx, lyrics.Query{Title: item.Title, Artist: item.Artist, Album: item.Album, Duration: total})

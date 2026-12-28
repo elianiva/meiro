@@ -51,7 +51,8 @@ the player finishes rising.
   so assert on `Better Lyrics`, not `Source: Better Lyrics`.
 - The engine asks the fast providers without the length, then with it, then
   KuGou with the length and without it, and reads its cache before any of that.
-  Each network attempt is capped, so one slow provider cannot hold the tab. A
+  Each network attempt is capped, so one slow provider cannot hold the tab, and
+  after half a second it takes word-synced lyrics that another provider found. A
   live run can still show YouTube Music lyrics for a song it has in neither,
   which is the fallback working, not a failure.
 - `a.total` matters in tests too: a source stub can assert the durations it was
