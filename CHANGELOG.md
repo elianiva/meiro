@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Large playlist downloads no longer freeze the window.** With thousands of songs, removing a download, starting or cancelling one, and every song that finished could make Meiro hang, for over ten seconds at 10,000 songs. All of these now stay quick.
 - **Seeking in a new song no longer waits for the network.** Once Meiro has the whole song in its audio cache, a seek or a speed change plays from that file at once, also without a connection. Before, this worked only from the second time you played the song.
 - **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
+- **Editing a playlist keeps your place.** After you remove a song from the open playlist or add one to it, Meiro changes the list where you see it. Before, it emptied the list, loaded the whole playlist again, and jumped to the top. Going back to other pages after an edit no longer loads them all again.
 
 ### Fixed
 

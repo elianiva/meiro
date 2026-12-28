@@ -45,23 +45,29 @@ func (c *Client) CreatePlaylist(ctx context.Context, title string, videos ...str
 
 var ErrAlreadyInPlaylist = errors.New("youtube: the video is already in the playlist")
 
-func (c *Client) AddToPlaylist(ctx context.Context, playlistID, videoID string) error {
+// AddToPlaylist returns the PlaylistSetID of the new entry, empty if YouTube
+// did not tell it.
+func (c *Client) AddToPlaylist(ctx context.Context, playlistID, videoID string) (string, error) {
 	if c.cookieAuth == nil {
-		return errors.New("youtube: AddToPlaylist requires cookie authentication")
+		return "", errors.New("youtube: AddToPlaylist requires cookie authentication")
 	}
 	playlistID = strings.TrimPrefix(strings.TrimSpace(playlistID), browsePlaylistPrefix)
 	videoID = strings.TrimSpace(videoID)
 	switch {
 	case playlistID == "":
-		return errors.New("youtube: AddToPlaylist needs a playlist")
+		return "", errors.New("youtube: AddToPlaylist needs a playlist")
 	case videoID == "":
-		return errors.New("youtube: AddToPlaylist needs a video")
+		return "", errors.New("youtube: AddToPlaylist needs a video")
 	}
 	raw, err := c.editPlaylist(ctx, playlistID, map[string]any{"action": "ACTION_ADD_VIDEO", "addedVideoId": videoID})
-	if err != nil && alreadyInPlaylist(raw, videoID) {
-		return ErrAlreadyInPlaylist
+	if err != nil {
+		if alreadyInPlaylist(raw, videoID) {
+			return "", ErrAlreadyInPlaylist
+		}
+		return "", err
 	}
-	return err
+	added, _ := findRenderer(decodeResponse(raw), "playlistEditVideoAddedResultData").get("setVideoId").(string)
+	return added, nil
 }
 
 // editPlaylist sends one edit. A refused edit returns the reply with the error.

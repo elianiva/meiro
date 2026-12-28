@@ -65,7 +65,11 @@ func (a *app) createNewPlaylist() {
 		case r.err != nil:
 			a.say("Could not create “" + name + "”: " + firstLine(r.err.Error()))
 		default:
-			a.pages.Clear()
+			for location := range a.pages.All() {
+				if r, _ := a.routeAt(location); r.id == routeLibrary {
+					a.pages.Delete(location)
+				}
+			}
 			a.showPlaylist(r.id, name)
 			if open {
 				a.newPlaylist.Set(nil)
@@ -229,24 +233,80 @@ func writeFailure(err error) string {
 	return line
 }
 
-func (a *app) forgetPlaylist(id string) {
-	gone := strings.TrimPrefix(id, "VL")
-	same := func(item youtube.MusicItem) bool {
-		return strings.TrimPrefix(item.Target().ID, "VL") == gone
+// opensPlaylist tells whether an item opens the playlist of an ID, which may or
+// may not start with VL.
+func opensPlaylist(id string) func(youtube.MusicItem) bool {
+	id = strings.TrimPrefix(id, "VL")
+	return func(item youtube.MusicItem) bool {
+		return strings.TrimPrefix(item.Target().ID, "VL") == id
 	}
-	a.pages.Clear()
-	if r, current := a.route(); r.id == routePlaylist && strings.TrimPrefix(current, "VL") == gone {
+}
+
+func isPlaylistPage(r *route, at, id string) bool {
+	return r.id == routePlaylist && strings.TrimPrefix(at, "VL") == strings.TrimPrefix(id, "VL")
+}
+
+// forgetPlaylist takes a deleted playlist off every page, those kept for going
+// back included.
+func (a *app) forgetPlaylist(id string) {
+	same := opensPlaylist(id)
+	a.knownPlaylists.items = slices.DeleteFunc(a.knownPlaylists.items, same)
+	for location, p := range a.pages.All() {
+		if r, at := a.routeAt(location); isPlaylistPage(r, at, id) {
+			a.pages.Delete(location)
+		} else if p.feed.drop(same) {
+			p.rowsDirty = true
+		}
+	}
+	a.search.drop(same)
+	if same(a.search.top) {
+		a.search.top = youtube.MusicItem{}
+	}
+	if r, current := a.route(); isPlaylistPage(r, current, id) {
 		a.page.Peek().loadedAt = time.Time{}
 		a.navigate(routeLibrary)
 		return
 	}
-	feed := &a.page.Peek().feed
-	feed.items = slices.DeleteFunc(feed.items, same)
-	for i := range feed.sections {
-		feed.sections[i].Items = slices.DeleteFunc(feed.sections[i].Items, same)
-	}
-	a.knownPlaylists.items = slices.DeleteFunc(a.knownPlaylists.items, same)
+	a.page.Peek().feed.drop(same)
 	a.page.Peek().changed()
+}
+
+// playlistEdited brings the pages in line with a song that YouTube added to a
+// playlist or took out of it. edit changes a page of the playlist, and says
+// whether it could: otherwise the page loads anew. Pages that list the
+// playlist, maybe with its number of songs, load again behind what they show.
+func (a *app) playlistEdited(id string, edit func(p *pageData) bool) {
+	same := opensPlaylist(id)
+	update := func(location string, p *pageData) bool {
+		r, at := a.routeAt(location)
+		if !isPlaylistPage(r, at, id) {
+			lists := r.id == routeLibrary
+			p.feed.each(func(item *youtube.MusicItem) { lists = lists || same(*item) })
+			if lists {
+				p.outdate()
+			}
+			return true
+		}
+		if !p.loaded() {
+			return false
+		}
+		p.outdate()
+		if !edit(p) {
+			return false
+		}
+		p.changed()
+		return true
+	}
+	shown := a.page.Peek()
+	for location, p := range a.pages.All() {
+		if p != shown && !update(location, p) {
+			a.pages.Delete(location)
+		}
+	}
+	// a.location is where the page shown belongs: the router may be ahead.
+	if !update(a.location, shown) {
+		a.loadPage(a.routeAt(a.location))
+	}
 }
 
 type addToPlaylistState struct {
@@ -343,11 +403,19 @@ func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
 			a.say("Could not remove “" + item.Title + "” from playlist: " + firstLine(err.Error()))
 			return
 		}
-		a.pages.Clear()
+		a.playlistEdited(playlistID, func(p *pageData) bool {
+			// By its place: the same song may come twice.
+			gone := p.feed.drop(func(other youtube.MusicItem) bool {
+				return item.PlaylistSetID != "" && other.PlaylistSetID == item.PlaylistSetID
+			})
+			if gone && p.playlistMore != "" {
+				// YouTube counts the later songs from the first, so those on
+				// their way miss one now.
+				a.reloadBehind(p)
+			}
+			return gone
+		})
 		a.say("Removed “" + item.Title + "” from playlist")
-		if route, currentID := a.route(); route.id == routePlaylist && currentID == playlistID {
-			a.loadPage(route, playlistID)
-		}
 	})
 }
 
@@ -365,9 +433,15 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 	client, item := a.client(), d.item
 	d.busy.Set(true)
 	d.err.Set("")
-	spawnTimeout(a, writeTimeout, func(ctx context.Context) error {
-		return client.AddToPlaylist(ctx, target.ID, item.VideoID)
-	}, func(err error) {
+	type added struct {
+		setID string
+		err   error
+	}
+	spawnTimeout(a, writeTimeout, func(ctx context.Context) added {
+		setID, err := client.AddToPlaylist(ctx, target.ID, item.VideoID)
+		return added{setID, err}
+	}, func(r added) {
+		err := r.err
 		finish()
 		d.busy.Set(false)
 		if a.client() != client {
@@ -388,13 +462,33 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 			if open {
 				a.dismissAddToPlaylist()
 			}
-			a.pages.Clear()
-			if r, id := a.route(); r.id == routePlaylist && strings.TrimPrefix(id, "VL") == strings.TrimPrefix(target.ID, "VL") {
-				a.loadPage(r, id)
-			}
+			item.PlaylistSetID = r.setID
+			a.playlistEdited(target.ID, func(p *pageData) bool {
+				there := false
+				p.feed.each(func(other *youtube.MusicItem) { there = there || other.PlaylistSetID == item.PlaylistSetID })
+				if item.PlaylistSetID != "" && !there && p.playlistMore == "" {
+					p.addPlaylistRest(moreItems{items: []youtube.MusicItem{item}})
+				}
+				// The playlist may take new songs at its top, and only YouTube
+				// knows how it lists the song.
+				a.reloadBehind(p)
+				return true
+			})
 			a.say("Added “" + item.Title + "” to “" + playlist.Title + "”")
 		}
 	})
+}
+
+// reloadBehind loads p again behind what it shows, if it is the page shown and
+// the router is not about to leave it.
+func (a *app) reloadBehind(p *pageData) {
+	if p != a.page.Peek() || a.location != ui.Untrack(a.router.Location) {
+		return
+	}
+	r, id := a.route()
+	path := a.path()
+	p.refresh = func() { a.loadBehind(p, r, id, path) }
+	a.refreshPage()
 }
 
 func (a *app) mcpLibraryWriting(key string) bool {

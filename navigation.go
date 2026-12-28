@@ -113,6 +113,24 @@ func (s *pageState) each(fn func(*youtube.MusicItem)) {
 	}
 }
 
+// drop takes the songs and cards that are gone out of the feed, and says
+// whether there were any. The rows shown and the queue may share the old
+// slices, so it leaves those alone.
+func (s *pageState) drop(gone func(youtube.MusicItem) bool) bool {
+	dropped := false
+	drop := func(items *[]youtube.MusicItem) {
+		if slices.ContainsFunc(*items, gone) {
+			*items, dropped = slices.DeleteFunc(slices.Clone(*items), gone), true
+		}
+	}
+	drop(&s.items)
+	drop(&s.similar)
+	for i := range s.sections {
+		drop(&s.sections[i].Items)
+	}
+	return dropped
+}
+
 // pageRev follows the page shown and its revision, for a binding or a
 // region's key.
 func (a *app) pageRev() uint64 { return a.page.Get().rev.Get() }
@@ -120,6 +138,13 @@ func (a *app) pageRev() uint64 { return a.page.Get().rev.Get() }
 // loaded says the page has what a visit shows, however old.
 func (p *pageData) loaded() bool {
 	return !p.loadedAt.IsZero() && !p.feed.loading && !p.feed.partial && p.feed.err == ""
+}
+
+// outdate makes the next visit load the page again behind what it shows.
+func (p *pageData) outdate() {
+	if p.loaded() {
+		p.loadedAt = p.loadedAt.Add(-pageCacheTTL)
+	}
 }
 
 func (p *pageData) fresh(now time.Time) bool {
@@ -395,6 +420,9 @@ func (a *app) loadPlaylistRest(p *pageData, r *route, id string, client *youtube
 		if err != nil {
 			log.Printf("loading the rest of a playlist: %v", err)
 			return
+		}
+		if p.playlistMore == "" {
+			return // a refresh brought the whole playlist meanwhile
 		}
 		p.addPlaylistRest(more)
 		p.feed.each(func(item *youtube.MusicItem) {

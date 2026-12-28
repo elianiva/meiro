@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -442,34 +445,203 @@ func TestAnOldHomeKeepsTheShelvesAddedToIt(tb *testing.T) {
 	})
 }
 
-// A playlist edit that YouTube answers after the listener left leaves no page
-// from before it to go back to.
-func TestPlaylistEditsDropThePagesFromBefore(tb *testing.T) {
+// editedPlaylist takes edits as YouTube does, and lists the playlist on Home
+// and in the library. A created playlist joins the library.
+type editedPlaylist struct {
+	changingPlaylist
+	edits      int
+	made, gone bool
+}
+
+func playlistCard(id, title string) string {
+	return fmt.Sprintf(`{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":%q}]},"subtitle":{"runs":[{"text":"Playlist"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}}`, title, id)
+}
+
+func (m *editedPlaylist) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Body == nil {
+		request.Body = http.NoBody
+	}
+	body, _ := io.ReadAll(request.Body)
+	request.Body = io.NopCloser(bytes.NewReader(body))
+	var asked struct {
+		BrowseID string
+		Actions  []struct{ Action, AddedVideoID, SetVideoID string }
+	}
+	_ = json.Unmarshal(body, &asked)
+	reply := ""
+	switch {
+	case refuseWrites.Load():
+	case strings.HasSuffix(request.URL.Path, "/edit_playlist"):
+		m.edits++
+		edit := asked.Actions[0]
+		reply = `{"status":"STATUS_SUCCEEDED"}`
+		if edit.Action == "ACTION_REMOVE_VIDEO" {
+			m.tracks = slices.DeleteFunc(slices.Clone(m.tracks), func(item youtube.MusicItem) bool { return item.PlaylistSetID == edit.SetVideoID })
+			break
+		}
+		song := youtube.MusicItem{VideoID: edit.AddedVideoID, Title: "Added " + edit.AddedVideoID, Subtitle: "Someone", Duration: "3:00", PlaylistSetID: fmt.Sprintf("added-%d", m.edits)}
+		m.tracks = append(slices.Clone(m.tracks), song)
+		reply = fmt.Sprintf(`{"status":"STATUS_SUCCEEDED","playlistEditResults":[{"playlistEditVideoAddedResultData":{"videoId":%q,"setVideoId":%q}}]}`, song.VideoID, song.PlaylistSetID)
+	case strings.HasSuffix(request.URL.Path, "/playlist/create"):
+		m.made = true
+	case strings.HasSuffix(request.URL.Path, "/playlist/delete"):
+		m.gone, m.tracks = true, nil
+	}
+	if home := asked.BrowseID == "FEmusic_home"; home || asked.BrowseID == "FEmusic_library_landing" {
+		m.reads++
+		cards := []string{playlistCard("VLPL_other", "Other playlist")}
+		if !m.gone {
+			cards = append(cards, playlistCard("VLPL_rapid", "Rapid playlist"))
+		}
+		if m.made && !home {
+			cards = append(cards, playlistCard("VLPLnew", "Brand new"))
+		}
+		reply = `{"contents":{"sectionListRenderer":{"contents":[{"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Shelf"}]}}},"contents":[` + strings.Join(cards, ",") + `]}}]}}}`
+	}
+	if reply == "" {
+		return m.changingPlaylist.RoundTrip(request)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(reply)), Request: request}, nil
+}
+
+// entries are the songs of the page's feed by their place in the playlist:
+// one song may come twice.
+func entries(items []youtube.MusicItem) []string {
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = item.PlaylistSetID + "=" + item.VideoID
+	}
+	return out
+}
+
+func feedEntries(p *pageData) []string {
+	items := p.feed.items
+	for _, section := range p.feed.sections {
+		items = append(slices.Clone(items), section.Items...)
+	}
+	return entries(items)
+}
+
+func editedApp(t *rapid.T, r *rootUIRapidTB, songs, pageSize int) (*app, *editedPlaylist) {
+	tracks := rapidTracks("one", songs)
+	for i := range tracks {
+		tracks[i].PlaylistSetID = fmt.Sprintf("set-%d", i)
+		if rapid.IntRange(0, 3).Draw(t, "again") == 0 {
+			tracks[i].VideoID = tracks[0].VideoID
+		}
+	}
+	m := &editedPlaylist{changingPlaylist: changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: tracks, pageSize: pageSize}}}
+	return changingApp(r, m), m
+}
+
+func addTo(a *app, id, videoID string) {
+	a.openAddToPlaylist(youtube.MusicItem{VideoID: videoID, Title: "Added " + videoID, Subtitle: "Someone", PlaylistSetID: "set-0"})
+	a.choosePlaylist(youtube.MusicItem{BrowseID: "VL" + id, Title: "Rapid playlist"})
+	a.dismissAddToPlaylist()
+}
+
+// Edits change the open playlist where it is. Only what YouTube took shows, and
+// taking a song out reads nothing.
+func TestPlaylistEditsChangeTheOpenPageInPlace(tb *testing.T) {
 	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", rapid.IntRange(2, 9).Draw(t, "songs")), pageSize: 9}}
-		a := changingApp(r, m)
+		songs := rapid.IntRange(40, 60).Draw(t, "songs")
+		pageSize := rapid.SampledFrom([]int{30, 60}).Draw(t, "page size")
+		a, m := editedApp(t, r, songs, pageSize)
+		var held []func()
+		hold := func(work func()) { held = append(held, work) }
+		var later func()
+		if rapid.Bool().Draw(t, "later songs land last") {
+			a.run = func(work func()) {
+				if a.pageSimilar.busy() && later == nil {
+					later = work
+					return
+				}
+				work()
+			}
+		}
 		tt := open(r, a, "/playlist/VLPL_rapid")
-		a.router.Push("/library")
+		if rapid.Bool().Draw(t, "sorted") {
+			a.detailSort = playlistSort{field: playlistSortTitle, desc: true}
+			a.page.Peek().touch()
+			tt.Frame()
+			tt.Advance(time.Second) // the rows glide to their places
+		}
+		tt.Scroll(ui.Point{X: 500, Y: 500}, 0, 1000)
 		tt.Frame()
-		library := a.page.Peek()
+		p := a.page.Peek()
+		reads := m.reads
+		a.run = hold
+		refuseWrites.Store(rapid.Bool().Draw(t, "refused"))
+		removes := rapid.SliceOfNDistinct(rapid.IntRange(0, 29), 0, 3, rapid.ID).Draw(t, "removes")
+		adds := rapid.IntRange(0, 2).Draw(t, "adds")
+		var gone []string
+		for _, i := range removes {
+			gone = append(gone, m.tracks[i].Title)
+			a.removeFromPlaylist("VLPL_rapid", m.tracks[i])
+		}
+		// seen is a song in view that stays.
+		seen, place := "", float32(0)
+		for _, item := range m.tracks {
+			if box, ok := tt.Find(item.Title); ok && box.Y > 250 && box.Y < 500 && !slices.Contains(gone, item.Title) {
+				seen, place = item.Title, box.Y
+			}
+		}
+		r.must(seen != "", "no song in view: %q", tt.Texts())
+		for i := range adds {
+			addTo(a, "PL_rapid", fmt.Sprintf("new%d", i))
+		}
+		for len(held) > 0 {
+			work := held[0]
+			held = held[1:]
+			before := m.edits
+			work()
+			tt.Frame()
+			box, ok := tt.Find(seen)
+			r.must(p.loaded() && ok && math.Abs(float64(box.Y-place)) <= float64(len(removes)*rowHeight), "after edit %d %q went from %v to %v (%v)", m.edits, seen, place, box.Y, ok)
+			if later == nil && m.edits > before {
+				r.must(slices.Equal(feedEntries(p), entries(m.tracks)), "after edit %d the page has %v, want %v", m.edits, feedEntries(p), entries(m.tracks))
+			}
+		}
+		if adds == 0 && later == nil {
+			r.must(m.reads == reads, "%d edits read %d pages", len(removes), m.reads-reads)
+		}
+		if later != nil {
+			later()
+		}
+		r.must(slices.Equal(feedEntries(p), entries(m.tracks)), "in the end the page has %v, want %v", feedEntries(p), entries(m.tracks))
+	})
+}
+
+// A playlist edit that YouTube answers after the listener left shows on the
+// pages to go back to. A page it cannot change comes back as it was.
+func TestPlaylistEditsReachThePagesToGoBackTo(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		a, m := editedApp(t, r, rapid.IntRange(2, 9).Draw(t, "songs"), 9)
+		tt := open(r, a, "/artist/UCartist")
+		visit := func(path string) *pageData {
+			a.router.Push(path)
+			tt.Frame()
+			return a.page.Peek()
+		}
+		artist := a.page.Peek()
+		home, playlist, library := visit("/home"), visit("/playlist/VLPL_rapid"), visit("/library")
 		refreshing := rapid.Bool().Draw(t, "the library loads again meanwhile")
 		if refreshing {
-			a.router.Push("/settings")
-			tt.Frame()
-			library.loadedAt = library.loadedAt.Add(-pageCacheTTL)
+			visit("/settings")
+			library.outdate()
 		}
 		old := library.loadedAt
 		var held []func()
 		a.run = func(work func()) { held = append(held, work) }
 		if refreshing {
-			a.router.Back()
-			tt.Frame()
+			visit("/library")
 		}
-		switch rapid.SampledFrom([]string{"remove", "create", "delete"}).Draw(t, "edit") {
+		edit := rapid.SampledFrom([]string{"remove", "add", "create", "delete"}).Draw(t, "edit")
+		switch edit {
 		case "remove":
-			gone := m.tracks[0]
-			gone.PlaylistSetID = "set"
-			a.removeFromPlaylist("VLPL_rapid", gone)
+			a.removeFromPlaylist("VLPL_rapid", m.tracks[rapid.IntRange(0, len(m.tracks)-1).Draw(t, "song")])
+		case "add":
+			addTo(a, "PL_rapid", "new")
 		case "create":
 			a.openNewPlaylist(youtube.MusicItem{})
 			a.newPlaylist.Peek().name.Set("Brand new")
@@ -483,22 +655,36 @@ func TestPlaylistEditsDropThePagesFromBefore(tb *testing.T) {
 			r.must(library.loadedAt.Equal(old), "an answer from before the edit reached the library")
 			held = held[1:]
 		}
-		a.router.Push("/explore")
-		tt.Frame()
+		visit("/explore")
 		for len(held) > 0 {
 			work := held[0]
 			held = held[1:]
 			work()
 		}
-		a.run = func(work func()) { work() }
-		m.tracks = m.tracks[1:]
-		for _, path := range []string{"/library", "/playlist/VLPL_rapid"} {
-			reads := m.reads
-			a.router.Push(path)
-			tt.Frame()
-			r.must(m.reads > reads, "%s from before the edit came back", path)
+
+		// What shows before anything loads.
+		lists := func(p *pageData, title string) (listed bool) {
+			p.feed.each(func(item *youtube.MusicItem) { listed = listed || item.Title == title })
+			return listed
 		}
-		r.must(slices.Equal(ids(a.page.Peek().playable), ids(m.tracks)), "the playlist shows %v", ids(a.page.Peek().playable))
+		r.must(visit("/artist/UCartist") == artist && len(held) == 0, "%s made an artist load again", edit)
+		r.must(visit("/home") == home && lists(home, "Other playlist") && lists(home, "Rapid playlist") == (edit != "delete"), "after %s home shows %q", edit, tt.Texts())
+		p := visit("/library")
+		r.must(!p.loaded() || lists(p, "Brand new") == m.made && lists(p, "Rapid playlist") == !m.gone, "after %s the library shows %q", edit, tt.Texts())
+		p = visit("/playlist/VLPL_rapid")
+		if edit == "delete" {
+			r.must(p != playlist && !p.loaded(), "the deleted playlist shows %q", tt.Texts())
+			return
+		}
+		r.must(p == playlist && slices.Equal(feedEntries(p), entries(m.tracks)), "after %s the playlist shows %v, want %v", edit, feedEntries(p), entries(m.tracks))
+
+		// The pages with the number of songs load again.
+		a.run = func(work func()) { work() }
+		for _, path := range []string{"/library", "/home"} {
+			reads := m.reads
+			visit(path)
+			r.must((m.reads > reads) == (edit != "create" || path == "/library"), "after %s %s read %d pages", edit, path, m.reads-reads)
+		}
 	})
 }
 

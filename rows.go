@@ -66,7 +66,9 @@ func (r *row) key() string {
 
 func prepareTrackRow(r *row, item youtube.MusicItem) {
 	r.numbered = r.track != noTrack && item.Thumbnail == ""
-	r.glide = itemKey("track", item) + "\x00" + r.shelf
+	// With its place in the playlist: a song that comes twice stays itself when
+	// the other goes.
+	r.glide = itemKey("track", item) + "\x00" + item.PlaylistSetID + "\x00" + r.shelf
 }
 
 // trackItem is the track the row shows, nil if it has none.

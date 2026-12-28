@@ -109,7 +109,7 @@ func (m integrationsPlaylistMusic) RoundTrip(request *http.Request) (*http.Respo
 			if item.Duration != "" {
 				runs = fmt.Sprintf(`{"text":%q},{"text":" • "},{"text":%q}`, item.Subtitle, item.Duration)
 			}
-			out = append(out, fmt.Sprintf(`{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":%q},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[%s]}}}]}}`, item.VideoID, item.Title, runs))
+			out = append(out, fmt.Sprintf(`{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":%q,"playlistSetVideoId":%q},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[%s]}}}]}}`, item.VideoID, item.PlaylistSetID, item.Title, runs))
 		}
 		return strings.Join(out, ",")
 	}
