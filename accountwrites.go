@@ -116,8 +116,8 @@ func (a *app) setLike(videoID string, status youtube.LikeStatus) {
 	listsRatings := func(r *route, id string) bool {
 		return r.id == routeLibrary || r.id == routePlaylist && strings.TrimPrefix(id, "VL") == likedMusicID
 	}
-	if p := a.page.Peek(); p.loaded() && listsRatings(a.route()) {
-		p.loadedAt = p.loadedAt.Add(-pageCacheTTL)
+	if listsRatings(a.route()) {
+		a.page.Peek().outdate()
 	}
 	for location, page := range a.pages.All() {
 		if listsRatings(a.routeAt(location)) {

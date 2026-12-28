@@ -222,7 +222,7 @@ func TestOnlyReadsGoOutAgainAfterABrokenConnection(t *testing.T) {
 		{name: "loudness", run: func(ctx context.Context, c *Client) error { _, err := c.Loudness(ctx, "vid"); return err }},
 		{name: "subscribe", write: "/youtubei/v1/subscription/subscribe", run: func(ctx context.Context, c *Client) error { return c.Subscribe(ctx, "UCx") }},
 		{name: "create playlist", write: "/youtubei/v1/playlist/create", run: func(ctx context.Context, c *Client) error { _, err := c.CreatePlaylist(ctx, "x"); return err }},
-		{name: "add to playlist", write: "/youtubei/v1/browse/edit_playlist", run: func(ctx context.Context, c *Client) error { return c.AddToPlaylist(ctx, "PLx", "vid") }},
+		{name: "add to playlist", write: "/youtubei/v1/browse/edit_playlist", run: func(ctx context.Context, c *Client) error { _, err := c.AddToPlaylist(ctx, "PLx", "vid"); return err }},
 		{name: "delete playlist", write: "/youtubei/v1/playlist/delete", run: func(ctx context.Context, c *Client) error { return c.DeletePlaylist(ctx, "PLx") }},
 		{name: "rate", write: "/youtubei/v1/like/like", run: func(ctx context.Context, c *Client) error { return c.RateTrack(ctx, "vid", Liked) }},
 		{name: "report a play", write: "/api/stats/playback", run: func(ctx context.Context, c *Client) error { return c.ReportPlayback(ctx, "vid") }},

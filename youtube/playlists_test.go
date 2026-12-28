@@ -32,13 +32,31 @@ func TestAddToPlaylistTellsDuplicatesFromRefusals(t *testing.T) {
 		if rapid.Bool().Draw(t, "vl") {
 			input = "VL" + playlist
 		}
-		err := client.AddToPlaylist(context.Background(), input, video)
+		_, err := client.AddToPlaylist(context.Background(), input, video)
 		if err == nil || errors.Is(err, ErrAlreadyInPlaylist) != (replyKind == "duplicate") {
 			t.Fatalf("reply=%s: err = %v", replyKind, err)
 		}
 		gotActions, _ := payload["actions"].([]any)
 		if payload["playlistId"] != playlist || len(gotActions) != 1 || !strings.Contains(fmt.Sprint(gotActions), "action:ACTION_ADD_VIDEO") || !strings.Contains(fmt.Sprint(gotActions), "addedVideoId:"+video) {
 			t.Fatalf("payload = %#v", payload)
+		}
+	})
+}
+
+// A caller can tell the new entry from others of the same song.
+func TestAddToPlaylistReturnsTheNewEntry(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
+		entry := rapid.StringMatching(`[A-F0-9]{0,16}`).Draw(t, "entry")
+		body := `{"status":"STATUS_SUCCEEDED"}`
+		if entry != "" {
+			body = fmt.Sprintf(`{"status":"STATUS_SUCCEEDED","playlistEditResults":[{"playlistEditVideoAddedResultData":{"videoId":"video","setVideoId":%q}}]}`, entry)
+		}
+		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}})
+		if got, err := client.AddToPlaylist(context.Background(), "PLone", "video"); err != nil || got != entry {
+			t.Fatalf("got %q, %v, want %q", got, err, entry)
 		}
 	})
 }

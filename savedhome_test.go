@@ -236,6 +236,31 @@ func TestSavedHomeShowsOnlyToWhomItWasSent(tb *testing.T) {
 	})
 }
 
+// The next start does not offer a playlist deleted in this one.
+func TestTheSavedHomeForgetsADeletedPlaylist(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m := &editedPlaylist{changingPlaylist: changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", 3), pageSize: 9}}}
+		a := changingApp(r, m)
+		a.home.path = filepath.Join(r.TempDir(), "home.json")
+		r.Cleanup(a.home.writer.Wait)
+		tt := open(r, a, "/home")
+		saved := func(title string) bool {
+			a.home.writer.Wait()
+			data, _ := os.ReadFile(a.home.path)
+			return strings.Contains(string(data), title)
+		}
+		r.must(saved("Rapid playlist"), "Home was not saved")
+		a.router.Push(rapid.SampledFrom([]string{"/home", "/library", "/playlist/VLPL_rapid"}).Draw(t, "deleted from"))
+		tt.Frame()
+		refused := rapid.Bool().Draw(t, "refused")
+		refuseWrites.Store(refused)
+		a.askDeletePlaylist("PL_rapid", "Rapid playlist")
+		a.confirmDeletePlaylist()
+		tt.Frame()
+		r.must(saved("Rapid playlist") == refused && saved("Other playlist"), "refused %v: the saved Home has the playlist %v, the other %v", refused, saved("Rapid playlist"), saved("Other playlist"))
+	})
+}
+
 // However a session ends, its Home leaves the screen and the disk, also while
 // it still waits to be refreshed.
 func TestTheSavedHomeGoesWithTheSession(tb *testing.T) {
