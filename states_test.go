@@ -531,8 +531,9 @@ func TestALibraryLeftWhileItLoads(tb *testing.T) {
 // counts what is read.
 type changingPlaylist struct {
 	integrationsPlaylistMusic
-	err   error
-	reads int
+	err    error
+	answer func() error // decides whether a read fails, if set
+	reads  int
 }
 
 func (m *changingPlaylist) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -542,6 +543,11 @@ func (m *changingPlaylist) RoundTrip(request *http.Request) (*http.Response, err
 	if strings.HasSuffix(request.URL.Path, "/browse") {
 		if m.reads++; m.err != nil {
 			return nil, m.err
+		}
+		if m.answer != nil {
+			if err := m.answer(); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return m.integrationsPlaylistMusic.RoundTrip(request)
@@ -718,6 +724,320 @@ func TestAnOldPageShowsWhileItLoadsAgain(tb *testing.T) {
 			step() // the refresh asked for after it
 			r.must(shows(m.tracks), "the page was not loaded again after the rating")
 		}
+	})
+}
+
+// heldPlaylist opens the playlist of m and holds what runs in the background
+// from the second page on. step runs the oldest of it.
+func heldPlaylist(r *rootUIRapidTB, m *changingPlaylist) (a *app, tt *ui.Tester, step func() bool) {
+	resetFakes()
+	a, _ = playbackApp(r)
+	a.downloads.dir = r.TempDir()
+	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
+		return youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: m}, CookieAuth: auth})
+	}
+	signIn(r, a)
+	var held []func()
+	a.run = func(work func()) {
+		if a.pageSimilar.busy() || a.queueRest.busy() || len(a.writing) > 0 {
+			held = append(held, work)
+			return
+		}
+		work()
+	}
+	tt = open(r, a, "/playlist/VLPL_rapid")
+	return a, tt, func() bool {
+		if len(held) == 0 {
+			return false
+		}
+		work := held[0]
+		held = held[1:]
+		work()
+		tt.Frame()
+		return true
+	}
+}
+
+func pagesOf(songs, size int) int { return (songs + size - 1) / size }
+
+// The songs of a playlist come at its end as its pages do. Whatever the
+// listener does meanwhile, each page is read once, and nothing takes the songs
+// that are there for all of them.
+func TestAPlaylistGrowsAsItsPagesArrive(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		n, size := rapid.IntRange(20, 90).Draw(t, "songs"), rapid.IntRange(4, 30).Draw(t, "page size")
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: size}}
+		reads := pagesOf(n, size)
+		if rapid.Bool().Draw(t, "suggestions") {
+			m.suggestions = rapidTracks("pick", 3)
+			reads++
+		}
+		a, tt, step := heldPlaylist(r, m)
+		tt.Scroll(ui.Point{X: 500, Y: 500}, 0, float32(rapid.IntRange(0, 300).Draw(t, "scrolled")))
+		tt.Frame()
+		page := a.page.Peek()
+		place := page.scroll.Y()
+		want := make([]youtube.LikeStatus, n)
+		has := 0
+		for more := true; more; more = step() {
+			if a.page.Peek() == page {
+				got := ids(page.playable)
+				if a.detailSort.ordered() && len(got) < n {
+					r.must(len(got) == has, "a sorted playlist went from %d to %d songs", has, len(got))
+					slices.SortFunc(got, func(x, y string) int { return slices.Index(ids(m.tracks), x) - slices.Index(ids(m.tracks), y) })
+				}
+				r.must(len(got) >= has && (a.detailSort.ordered() || slices.Equal(got, ids(m.tracks[:len(got)]))), "after %d songs the playlist has %v", has, got)
+				r.must(page.scroll.Y() == place, "the page moved from %v to %v", place, page.scroll.Y())
+				download, _, _ := a.pageDownload()
+				r.must(download.disabled || len(got) == n, "Download takes %d of %d songs", len(got), n)
+				if a.detailFilter != "" {
+					var shown, match []string
+					for _, row := range page.rows {
+						if row.kind == rowTrack {
+							shown = append(shown, row.title)
+						}
+					}
+					for _, item := range page.playable {
+						if strings.Contains(item.Title, a.detailFilter) {
+							match = append(match, item.Title)
+						}
+					}
+					r.must(slices.Equal(shown, match), "the filter %q shows %q of %d songs, want %q", a.detailFilter, shown, len(got), match)
+				}
+				has = len(got)
+			}
+			switch rapid.SampledFrom([]string{"wait", "wait", "rate", "leave", "return", "sort", "filter"}).Draw(t, "then") {
+			case "rate":
+				song := rapid.IntRange(0, n-1).Draw(t, "rated")
+				if want[song] == youtube.LikeUnknown {
+					want[song] = youtube.Liked
+					a.toggleLike(m.tracks[song])
+				}
+			case "leave":
+				if a.page.Peek() == page {
+					a.router.Push("/settings")
+				}
+			case "return":
+				if a.page.Peek() != page {
+					a.router.Back()
+				}
+			case "sort":
+				if a.page.Peek() == page {
+					a.detailSort.desc = !a.detailSort.desc
+					page.touch()
+				}
+			case "filter":
+				if a.page.Peek() == page {
+					a.detailFilter = rapid.SampledFrom([]string{"", "1", "song 3"}).Draw(t, "filter")
+					page.touch()
+				}
+			}
+			tt.Frame()
+			place = page.scroll.Y() // a filter can leave less to scroll
+		}
+		if a.page.Peek() != page {
+			a.router.Back()
+		}
+		a.detailSort, a.detailFilter = playlistSort{}, ""
+		page.touch()
+		tt.Frame()
+		var likes []youtube.LikeStatus
+		for _, item := range page.playable {
+			likes = append(likes, item.Like)
+		}
+		r.must(a.page.Peek() == page && slices.Equal(ids(page.playable), ids(m.tracks)) && slices.Equal(likes, want), "the playlist ends with %v rated %v, want %v", ids(page.playable), likes, want)
+		r.must(m.reads == reads && len(page.feed.similar) == len(m.suggestions), "%d reads, want %d, and %d suggestions", m.reads, reads, len(page.feed.similar))
+		r.must(!slices.ContainsFunc(page.rows, func(r row) bool { return r.kind == rowStreaming }), "the loading row stays")
+	})
+}
+
+// A song removed while the playlist loads stays away, and no other goes with it.
+func TestRemovingASongWhileThePlaylistLoads(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		n, size := rapid.IntRange(20, 60).Draw(t, "songs"), rapid.IntRange(4, 20).Draw(t, "page size")
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: size}}
+		if rapid.Bool().Draw(t, "suggestions") {
+			m.suggestions = rapidTracks("pick", 3)
+		}
+		a, _, step := heldPlaylist(r, m)
+		for range rapid.IntRange(0, 6).Draw(t, "pages") {
+			step()
+		}
+		page := a.page.Peek()
+		song := rapid.IntRange(0, len(page.playable)-1).Draw(t, "removed")
+		item := page.playable[song]
+		item.PlaylistSetID = "set"
+		m.tracks = slices.Delete(slices.Clone(m.tracks), song, song+1)
+		a.removeFromPlaylist("VLPL_rapid", item)
+		for step() {
+		}
+		r.must(a.page.Peek() == page && slices.Equal(ids(page.playable), ids(m.tracks)) && len(page.feed.similar) == len(m.suggestions), "without %s the playlist has %v and %d suggestions", item.VideoID, ids(page.playable), len(page.feed.similar))
+	})
+}
+
+// Playing a playlist that still loads plays all of it.
+func TestPlayingAPlaylistWhileItsPagesArrive(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		n, size := rapid.IntRange(20, 60).Draw(t, "songs"), rapid.IntRange(4, 20).Draw(t, "page size")
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: size}}
+		a, tt, step := heldPlaylist(r, m)
+		for range rapid.IntRange(0, pagesOf(n, size)).Draw(t, "pages") {
+			step()
+		}
+		a.detailSort.desc = rapid.Bool().Draw(t, "sorted")
+		a.page.Peek().touch()
+		for range rapid.IntRange(0, 2).Draw(t, "pages after the sort") {
+			step()
+		}
+		button := rapid.SampledFrom([]string{"Play", "Shuffle"}).Draw(t, "button")
+		r.must(tt.Click(button) == nil, "no %s: %q", button, tt.Texts())
+		for step() {
+		}
+		got, want := ids(a.queue.items()), ids(m.tracks)
+		if button == "Shuffle" || a.detailSort.desc {
+			slices.Sort(got)
+			slices.Sort(want)
+		}
+		r.must(slices.Equal(got, want), "%s queued %v", button, got)
+	})
+}
+
+// A page that fails is asked for again. If it keeps failing the songs before it
+// stay, and Try again goes on from there.
+func TestAPlaylistKeepsThePagesThatArrived(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		n, size := rapid.IntRange(20, 60).Draw(t, "songs"), rapid.IntRange(4, 15).Draw(t, "page size")
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: size}}
+		a, tt, step := heldPlaylist(r, m)
+		page := a.page.Peek()
+		good := rapid.IntRange(0, pagesOf(n, size)-2).Draw(t, "pages before the failure")
+		for range good {
+			step()
+		}
+		reads, fails := m.reads, rapid.IntRange(1, restTries+1).Draw(t, "failures")
+		m.answer = func() error {
+			if m.reads-reads <= fails {
+				return errors.New("connection reset by peer")
+			}
+			return nil
+		}
+		for step() {
+		}
+		if fails < restTries {
+			r.must(slices.Equal(ids(page.playable), ids(m.tracks)) && a.notice == "", "after %d failures the playlist has %v and says %q", fails, ids(page.playable), a.notice)
+			return
+		}
+		has := size * (good + 1)
+		download, _, _ := a.pageDownload()
+		r.must(slices.Equal(ids(page.playable), ids(m.tracks[:has])) && download.disabled && a.notice != "", "the playlist kept %v and says %q", ids(page.playable), a.notice)
+		r.must(page.rows[len(page.rows)-1].kind == rowMore, "the playlist ends in %+v", page.rows[len(page.rows)-1])
+		m.answer = nil
+		if rapid.Bool().Draw(t, "leave") {
+			a.router.Push("/settings")
+			tt.Frame()
+			a.router.Back()
+		} else {
+			page.scroll.ScrollTo(0, page.scroll.MaxY())
+			tt.Frame()
+			r.must(tt.Click(page.rows[len(page.rows)-1].title) == nil, "no way to go on: %q", tt.Texts())
+		}
+		tt.Frame()
+		for step() {
+		}
+		r.must(slices.Equal(ids(page.playable), ids(m.tracks)), "going on left %v", ids(page.playable))
+	})
+}
+
+// twoPlaylists answers for VLPL_second as well, with songs of its own.
+type twoPlaylists struct{ first, second *changingPlaylist }
+
+func (m twoPlaylists) RoundTrip(request *http.Request) (*http.Response, error) {
+	body, _ := io.ReadAll(request.Body)
+	asked := string(body)
+	if !strings.Contains(asked, "VLPL_second") && !strings.Contains(asked, `"second-`) {
+		request.Body = io.NopCloser(strings.NewReader(asked))
+		return m.first.RoundTrip(request)
+	}
+	request.Body = io.NopCloser(strings.NewReader(strings.NewReplacer("VLPL_second", "VLPL_rapid", `"second-`, `"rapid-`).Replace(asked)))
+	response, err := m.second.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+	reply, _ := io.ReadAll(response.Body)
+	response.Body = io.NopCloser(strings.NewReader(strings.ReplaceAll(string(reply), `"rapid-`, `"second-`)))
+	return response, nil
+}
+
+// A playlist opened while another loads gets all its songs, and going back to
+// the first one shows what it had and goes on. Signing out or switching account
+// ends both.
+func TestASecondPlaylistLoadsWhileTheFirstWaits(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		playlist := func(name string) *changingPlaylist {
+			return &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks(name, rapid.IntRange(20, 60).Draw(t, name)), pageSize: rapid.IntRange(4, 15).Draw(t, name+" page size")}}
+		}
+		one, two := playlist("one"), playlist("two")
+		a, tt, step := heldPlaylist(r, one)
+		a.account.session.Set(&session{client: youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: twoPlaylists{one, two}}})})
+		a.reloadPage()
+		tt.Frame()
+		first := a.page.Peek()
+		for first.size() == 0 {
+			step()
+		}
+		one.reads = 1
+		for range rapid.IntRange(0, 2).Draw(t, "pages of the first") {
+			step()
+		}
+		a.router.Push("/playlist/VLPL_second")
+		tt.Frame()
+		had := first.size()
+		for range rapid.IntRange(0, 8).Draw(t, "pages of the second") {
+			step()
+		}
+		second := a.page.Peek()
+		if rapid.Bool().Draw(t, "all of the second") {
+			for step() {
+			}
+			r.must(slices.Equal(ids(second.playable), ids(two.tracks)), "opened while another loads, the playlist ends with %v", ids(second.playable))
+		}
+
+		if switched := rapid.Bool().Draw(t, "switch account"); switched || rapid.Bool().Draw(t, "sign out") {
+			public := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("public", 30), pageSize: 10}}
+			a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: twoPlaylists{public, public}}})
+			reads := one.reads + two.reads
+			if switched {
+				a.account.session.Set(&session{client: a.account.public})
+				a.accountChanged(true)
+			} else {
+				a.endSession("")
+			}
+			tt.Frame()
+			for step() {
+			}
+			// Each playlist had at most one page on its way.
+			r.must(one.reads+two.reads <= reads+2, "signed out, %d more pages of the account were read", one.reads+two.reads-reads)
+			r.must(slices.Equal(ids(a.page.Peek().playable), ids(public.tracks)), "signed out, the page shows %v", ids(a.page.Peek().playable))
+			return
+		}
+
+		old := rapid.Bool().Draw(t, "old")
+		if old {
+			first.loadedAt = first.loadedAt.Add(-pageCacheTTL)
+		}
+		a.router.Back()
+		tt.Frame()
+		r.must(a.page.Peek() == first && len(first.playable) >= had, "going back shows %d songs of %d", len(first.playable), had)
+		for step() {
+		}
+		r.must(slices.Equal(ids(first.playable), ids(one.tracks)), "the first playlist ends with %v", ids(first.playable))
+		// What was on its way as a playlist stopped is asked for again.
+		r.must(old || one.reads <= pagesOf(len(one.tracks), one.pageSize)+1, "the first playlist took %d reads", one.reads)
+		a.router.Push("/playlist/VLPL_second")
+		tt.Frame()
+		for step() {
+		}
+		r.must(slices.Equal(ids(a.page.Peek().playable), ids(two.tracks)), "the second playlist ends with %v", ids(second.playable))
 	})
 }
 

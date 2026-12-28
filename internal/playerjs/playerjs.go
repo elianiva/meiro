@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/elianiva/meiro/internal/fsutil"
 	"github.com/elianiva/meiro/internal/proc"
+	"github.com/elianiva/meiro/youtube"
 )
 
 // The solver scripts come from the yt-dlp-ejs release that yt-dlp 2026.12.12
@@ -43,7 +45,9 @@ var (
 
 const (
 	playerPath     = "tv-player-ias.vflset/tv-player-ias.js"
-	hashCheckEvery = time.Hour
+	hashCheckEvery = 55 * time.Minute // so every second half-hourly Prepare checks
+	checkTimeout   = 15 * time.Second
+	refreshTimeout = 90 * time.Second
 	keepPlayers    = 2
 	maxPlayerBytes = 16 << 20
 	solveTimeout   = 5 * time.Second
@@ -61,25 +65,31 @@ var (
 	savedPattern      = regexp.MustCompile(`^([0-9a-f]{8})-([0-9]{5})\.js$`)
 )
 
-// Solver keeps the compiled player of the current YouTube player version.
+// Solver keeps a compiled player at hand and brings in a new version behind it.
 type Solver struct {
 	http   *http.Client
 	origin string
 
-	mu  sync.Mutex
-	dir string
-
-	turn    chan struct{}
+	mu      sync.Mutex
+	dir     string
+	player  *Player // the last one that worked, not always the current version
+	hash    string  // the version YouTube named at checked
 	checked time.Time
-	hash    string
-	player  *Player
+	doubted string // the hash of a player whose stream broke off
+	running *refresh
+}
 
-	untrimmable string // the hash of a player that trim could not handle
+// refresh is one run of the work behind the current player.
+type refresh struct {
+	ready  chan struct{} // closes when Solver.player is as new as this run gets it
+	done   chan struct{} // closes after the trimming too
+	err    error         // set before ready closes
+	waited bool          // a track waits for ready; guarded by Solver.mu
 }
 
 // New returns a solver that reads players from origin, which is Origin outside tests.
 func New(origin string) *Solver {
-	return &Solver{http: http.DefaultClient, origin: origin, turn: make(chan struct{}, 1)}
+	return &Solver{http: &http.Client{Transport: youtube.Transport}, origin: origin, turn: make(chan struct{}, 1)}
 }
 
 // UseDir keeps rewritten players in dir, so a new session skips the rewrite.
@@ -89,110 +99,182 @@ func (s *Solver) UseDir(dir string) {
 	s.dir = dir
 }
 
-func (s *Solver) cacheDir() string {
+// Prepare rewrites, compiles and trims the current player as far as earlier
+// sessions have not, so tracks get it without waiting.
+func (s *Solver) Prepare(ctx context.Context) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.dir
-}
-
-func (s *Solver) acquire(ctx context.Context) error {
-	select {
-	case s.turn <- struct{}{}:
+	if s.dir == "" {
+		s.mu.Unlock()
+		return errors.New("playerjs: no directory to prepare the player in")
+	}
+	_, run := s.atHand(ctx)
+	s.mu.Unlock()
+	if run == nil {
 		return nil
+	}
+	select {
+	case <-run.done:
+		return run.err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-func (s *Solver) release() { <-s.turn }
-
-// Prepare rewrites, trims and compiles the current player as far as earlier
-// sessions have not, so the first track that needs it does not wait. Tracks can
-// use the solver while it trims.
-func (s *Solver) Prepare(ctx context.Context) error {
-	dir := s.cacheDir()
-	if dir == "" {
-		return errors.New("playerjs: no directory to prepare the player in")
-	}
-	if err := s.acquire(ctx); err != nil {
-		return err
-	}
-	hash, err := s.currentHash(ctx)
-	if err != nil || hash == s.untrimmable || s.player != nil && s.player.hash == hash && s.player.full != nil {
-		s.release()
-		return err
-	}
-	if player, err := loadTrimmed(dir, hash); err == nil {
-		s.player = player
-		s.release()
-		return nil
-	}
-	script, sts, err := s.rewritten(ctx, hash)
-	s.release()
-	if err != nil {
-		return err
-	}
-	var player *Player
-	trimmed, trimErr := trim(hash, sts, script)
-	if trimErr == nil {
-		if trimErr = save(dir, trimmedName(hash, sts), trimmed); trimErr == nil {
-			player, trimErr = loadTrimmed(dir, hash)
-		}
-	}
-	if err := s.acquire(ctx); err != nil {
-		return err
-	}
-	defer s.release()
-	if trimErr != nil {
-		s.untrimmable = hash
-		return trimErr
-	}
-	if s.hash == hash {
-		s.player = player
-	}
-	return nil
-}
-
-// Player returns the compiled current player. When YouTube's player changed but
-// the new one cannot be prepared, it keeps the previous one, which YouTube
-// still accepts for a while.
+// Player returns the player at hand without waiting for the network. When it
+// may be out of date, a refresh starts behind it, since YouTube accepts the
+// previous player for a while; see Newer for when it does not. Only without a
+// usable player does Player wait for that refresh.
 func (s *Solver) Player(ctx context.Context) (*Player, error) {
-	if err := s.acquire(ctx); err != nil {
-		return nil, err
+	s.mu.Lock()
+	player, run := s.atHand(ctx)
+	wait := run != nil && (player == nil || player.hash == s.doubted)
+	if wait {
+		run.waited = true
 	}
-	defer s.release()
-	hash, err := s.currentHash(ctx)
-	if err == nil && s.player != nil && s.player.hash == hash {
-		return s.player, nil
-	}
-	if err == nil {
-		var player *Player
-		if player, err = s.compiled(ctx, hash); err == nil {
-			s.player = player
-			return player, nil
-		}
-	}
-	if s.player != nil && ctx.Err() == nil {
-		return s.player, nil
-	}
-	return nil, err
-}
-
-func (s *Solver) compiled(ctx context.Context, hash string) (*Player, error) {
-	if player, err := loadTrimmed(s.cacheDir(), hash); err == nil {
+	s.mu.Unlock()
+	if !wait {
 		return player, nil
 	}
-	script, sts, err := s.rewritten(ctx, hash)
-	if err != nil {
-		return nil, err
+	select {
+	case <-run.ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.player == nil {
+		return nil, run.err
+	}
+	return s.player, nil
+}
+
+// Newer returns the player that replaces old after a request with old failed,
+// or nil when there is none. It waits for a refresh that is running, but starts
+// none, so a track pays for at most one.
+func (s *Solver) Newer(ctx context.Context, old *Player) *Player {
+	s.mu.Lock()
+	run := s.running
+	if run != nil {
+		run.waited = true
+	}
+	s.mu.Unlock()
+	if run != nil {
+		select {
+		case <-run.ready:
+		case <-ctx.Done():
+			return nil
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.player.hash == old.hash {
+		return nil
+	}
+	return s.player
+}
+
+// Doubt reports that a stream solved by the player with this hash broke off,
+// which a wrong n can cause. Unless that player is current, Player waits for a
+// refresh before it hands it out again.
+func (s *Solver) Doubt(hash string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.current() {
+		s.doubted = hash
+	}
+}
+
+// current reports whether the player at hand is the version YouTube named less
+// than hashCheckEvery ago. It needs s.mu.
+func (s *Solver) current() bool {
+	return s.player != nil && s.player.hash == s.hash && time.Since(s.checked) < hashCheckEvery
+}
+
+// atHand returns the last player that worked, from disk in a new session, and
+// the refresh to wait for unless that player is current. It needs s.mu.
+func (s *Solver) atHand(ctx context.Context) (*Player, *refresh) {
+	if s.player == nil {
+		s.player = loadNewest(s.dir)
+	}
+	if s.current() {
+		return s.player, nil
+	}
+	if s.running == nil {
+		s.running = &refresh{ready: make(chan struct{}), done: make(chan struct{})}
+		go s.refresh(context.WithoutCancel(ctx), s.running, s.dir, s.player)
+	}
+	return s.player, s.running
+}
+
+// refresh has its own deadline, since the track that started it may be skipped.
+func (s *Solver) refresh(ctx context.Context, run *refresh, dir string, player *Player) {
+	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	defer cancel()
+	var next *Player
+	script, sts := "", 0
+	hash, err := s.currentHash(ctx)
+	if err == nil && (player == nil || player.hash != hash) {
+		if player != nil {
+			savedPath(dir, player.hash) // marks it as used, so prune keeps it
+		}
+		if next, err = loadTrimmed(dir, hash); err != nil {
+			if script, sts, err = s.rewritten(ctx, dir, hash); err == nil {
+				next, err = s.compiled(run, dir, player == nil, hash, sts, script)
+			}
+		}
+	}
+	s.mu.Lock()
+	if err == nil && next != nil {
+		s.player = next
+	}
+	s.doubted, run.err = "", err
+	s.mu.Unlock()
+	close(run.ready)
+
+	if next != nil && next.full == nil && dir != "" {
+		trimmed, err := prepareTrimmed(dir, hash, sts, script)
+		if err != nil {
+			log.Print(err)
+		} else {
+			s.mu.Lock()
+			s.player = trimmed
+			s.mu.Unlock()
+		}
+	}
+	if script != "" {
+		// Trimming takes over 100 MB for a moment.
+		debug.FreeOSMemory()
+	}
+	s.mu.Lock()
+	s.running = nil
+	s.mu.Unlock()
+	close(run.done)
+}
+
+// compiled returns the whole player when a track waits for it, since trimming
+// first takes longer. Otherwise it returns the trimmed one, which saves memory.
+func (s *Solver) compiled(run *refresh, dir string, first bool, hash string, sts int, script string) (*Player, error) {
+	s.mu.Lock()
+	waited := run.waited
+	s.mu.Unlock()
+	if !first && !waited && dir != "" {
+		if player, err := prepareTrimmed(dir, hash, sts, script); err == nil {
+			return player, nil
+		}
 	}
 	return compile(hash, sts, script, nil)
 }
 
+// currentHash is only for the refresh that is running.
 func (s *Solver) currentHash(ctx context.Context) (string, error) {
-	if s.hash != "" && time.Since(s.checked) < hashCheckEvery {
-		return s.hash, nil
+	s.mu.Lock()
+	hash, checked := s.hash, s.checked
+	s.mu.Unlock()
+	if hash != "" && time.Since(checked) < hashCheckEvery {
+		return hash, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
 	body, err := s.get(ctx, s.origin+"/iframe_api", 1<<20)
 	if err != nil {
 		return "", fmt.Errorf("playerjs: find the player version: %w", err)
@@ -201,14 +283,16 @@ func (s *Solver) currentHash(ctx context.Context) (string, error) {
 	if match == nil {
 		return "", errors.New("playerjs: the iframe API names no player version")
 	}
-	s.hash, s.checked = strings.ToLower(string(match[1])), time.Now()
-	return s.hash, nil
+	hash = strings.ToLower(string(match[1]))
+	s.mu.Lock()
+	s.hash, s.checked = hash, time.Now()
+	s.mu.Unlock()
+	return hash, nil
 }
 
 // rewritten returns the solver's rewrite of the player and its signature
 // timestamp, from disk when an earlier session saved them.
-func (s *Solver) rewritten(ctx context.Context, hash string) (string, int, error) {
-	dir := s.cacheDir()
+func (s *Solver) rewritten(ctx context.Context, dir, hash string) (string, int, error) {
 	if script, sts, ok := loadSaved(dir, hash); ok {
 		return script, sts, nil
 	}
@@ -266,7 +350,7 @@ func (s *Solver) get(ctx context.Context, target string, limit int64) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	resp, err := s.http.Do(req)
+	resp, err := youtube.DoRead(s.http, req, limit+1)
 	if err != nil {
 		return nil, err
 	}
@@ -323,29 +407,33 @@ func save(dir, name, script string) error {
 	return nil
 }
 
-// prune keeps the most recently used players. YouTube rolls a new player out
-// gradually, so the one before the newest may still come back.
-func prune(dir string) {
+// savedPlayers lists the rewrites in dir, the most recently used first.
+func savedPlayers(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		return nil
 	}
-	type saved struct {
-		path string
-		used time.Time
-	}
-	var players []saved
+	used := make(map[string]time.Time)
+	var paths []string
 	for _, entry := range entries {
 		info, err := entry.Info()
 		if err != nil || !savedPattern.MatchString(entry.Name()) {
 			continue
 		}
-		players = append(players, saved{filepath.Join(dir, entry.Name()), info.ModTime()})
+		path := filepath.Join(dir, entry.Name())
+		paths, used[path] = append(paths, path), info.ModTime()
 	}
-	slices.SortFunc(players, func(a, b saved) int { return b.used.Compare(a.used) })
-	for _, old := range players[min(keepPlayers, len(players)):] {
-		_ = os.Remove(old.path)
-		_ = os.Remove(strings.TrimSuffix(old.path, ".js") + trimmedSuffix)
+	slices.SortFunc(paths, func(a, b string) int { return used[b].Compare(used[a]) })
+	return paths
+}
+
+// prune keeps the most recently used players. YouTube rolls a new player out
+// gradually, so the one before the newest may still come back.
+func prune(dir string) {
+	players := savedPlayers(dir)
+	for _, path := range players[min(keepPlayers, len(players)):] {
+		_ = os.Remove(path)
+		_ = os.Remove(strings.TrimSuffix(path, ".js") + trimmedSuffix)
 	}
 }
 
