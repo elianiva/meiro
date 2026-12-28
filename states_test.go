@@ -486,3 +486,27 @@ func TestPlaylistEditsDropThePagesFromBefore(tb *testing.T) {
 		r.must(slices.Equal(ids(a.page.Peek().playable), ids(m.tracks)), "the playlist shows %v", ids(a.page.Peek().playable))
 	})
 }
+
+// A rating given while the library or Liked Music shows makes the next visit
+// load it again. Another playlist only takes the rating.
+func TestRatingOnAPageThatListsRatingsLoadsItAgain(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", 3), pageSize: 3}}
+		a := changingApp(r, m)
+		path := rapid.SampledFrom([]string{"/library", "/playlist/VLLM", "/playlist/VLPL_rapid"}).Draw(t, "path")
+		tt := open(r, a, path)
+		p := a.page.Peek()
+		r.must(p.loaded(), "%s did not load: %q", path, tt.Texts())
+		rated := rapid.Bool().Draw(t, "rated")
+		if rated {
+			a.toggleRating(m.tracks[0], rapid.SampledFrom([]youtube.LikeStatus{youtube.Liked, youtube.Disliked}).Draw(t, "rating"))
+		}
+		a.router.Push("/settings")
+		tt.Frame()
+		reads := m.reads
+		a.router.Back()
+		tt.Frame()
+		want := rated && path != "/playlist/VLPL_rapid"
+		r.must(a.page.Peek() == p && (m.reads > reads) == want, "back on %s after rated=%v read %d pages, want a load: %v", path, rated, m.reads-reads, want)
+	})
+}
