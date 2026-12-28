@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **The next song starts at once with loudness normalization on.** Skipping to a cached or downloaded song used to wait for its loudness, up to two seconds on a slow connection. Meiro now asks for it while the song before plays.
 - **Large playlist downloads no longer freeze the window.** With thousands of songs, removing a download, starting or cancelling one, and every song that finished could make Meiro hang, for over ten seconds at 10,000 songs. All of these now stay quick.
 - **Seeking in a new song no longer waits for the network.** Once Meiro has the whole song in its audio cache, a seek or a speed change plays from that file at once, also without a connection. Before, this worked only from the second time you played the song.
+- **Memory no longer grows with every song.** Meiro now frees the sound of a song when it ends. Before, it kept 0.1 to 0.3 MB of each song until you quit, and up to 2.7 MB with a long crossfade.
 - **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
 
 ### Fixed
