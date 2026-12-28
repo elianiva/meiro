@@ -1105,6 +1105,7 @@ type editedPlaylist struct {
 	changingPlaylist
 	edits      int
 	made, gone bool
+	taken      func() // runs once YouTube took an edit, before its answer
 }
 
 func playlistCard(id, title string) string {
@@ -1140,6 +1141,9 @@ func (m *editedPlaylist) RoundTrip(request *http.Request) (*http.Response, error
 		m.made = true
 	case strings.HasSuffix(request.URL.Path, "/playlist/delete"):
 		m.gone, m.tracks = true, nil
+	}
+	if m.taken != nil && strings.HasSuffix(request.URL.Path, "/edit_playlist") {
+		m.taken()
 	}
 	if home := asked.BrowseID == "FEmusic_home"; home || asked.BrowseID == "FEmusic_library_landing" {
 		m.reads++
@@ -1263,6 +1267,140 @@ func TestPlaylistEditsChangeTheOpenPageInPlace(tb *testing.T) {
 			later()
 		}
 		r.must(slices.Equal(feedEntries(p), entries(m.tracks)), "in the end the page has %v, want %v", feedEntries(p), entries(m.tracks))
+	})
+}
+
+// Edits while the later songs arrive lose none and show none twice, whatever
+// lands between an edit and its answer, on screen or not. An added song waits
+// for the songs before it.
+func TestPlaylistEditsWhileItsSongsArrive(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		a, m := editedApp(t, r, rapid.IntRange(20, 60).Draw(t, "songs"), rapid.IntRange(4, 20).Draw(t, "page size"))
+		if rapid.Bool().Draw(t, "suggestions") {
+			m.suggestions = rapidTracks("pick", 3)
+		}
+		type task struct {
+			edit bool
+			work func()
+		}
+		var held []task
+		editing := false
+		a.run = func(work func()) {
+			if a.pageSimilar.busy() || editing {
+				held = append(held, task{editing, work})
+				return
+			}
+			work()
+		}
+		tt := open(r, a, "/playlist/VLPL_rapid")
+		p := a.page.Peek()
+		a.run = func(work func()) { held = append(held, task{editing, work}) }
+		step := func(edit bool) bool {
+			i := slices.IndexFunc(held, func(h task) bool { return h.edit == edit })
+			if i < 0 {
+				return false
+			}
+			work := held[i].work
+			held = slices.Delete(held, i, i+1)
+			work()
+			return true
+		}
+		// The songs of a sorted playlist wait for the last one to land.
+		a.detailSort.desc = rapid.Bool().Draw(t, "sorted")
+		if rapid.SampledFrom([]bool{false, false, true}).Draw(t, "every song first") {
+			for p.playlistMore != "" {
+				step(false) // only the suggestions can still be on their way
+			}
+		}
+		// raced says that songs landed that may miss one until the page loads again.
+		raced, failed := false, false
+		m.taken = func() {
+			for range rapid.SampledFrom([]int{0, 0, 0, 1, 2, 16}).Draw(t, "pages before the answer") {
+				raced = step(false) || raced
+			}
+		}
+		removed := map[string]bool{}
+		check := func() {
+			tt.Frame()
+			got, want := feedEntries(p), entries(m.tracks)
+			r.must(p.loaded(), "the page loads anew: %q", tt.Texts())
+			r.must(len(p.landed.items) == 0 || a.loadingRest(p), "%d songs that landed do not show", len(p.landed.items))
+			if !raced && !slices.ContainsFunc(held, func(h task) bool { return h.edit }) {
+				r.must(len(got) <= len(want) && slices.Equal(got, want[:len(got)]), "the page has %v, want the first of %v", got, want)
+			}
+		}
+		for i := range rapid.IntRange(1, 12).Draw(t, "steps") {
+			editing = true
+			switch rapid.SampledFrom([]string{"land", "answer", "remove", "remove", "add", "add", "leave", "return", "fail"}).Draw(t, "then") {
+			case "remove":
+				song := rapid.SampledFrom(p.playable).Draw(t, "song")
+				if a.page.Peek() == p && !removed[song.PlaylistSetID] {
+					removed[song.PlaylistSetID] = true
+					a.removeFromPlaylist("VLPL_rapid", song)
+				}
+			case "add":
+				editing = false // the dialog reads the library
+				a.openAddToPlaylist(youtube.MusicItem{VideoID: fmt.Sprintf("new%d", i), Title: "New"})
+				editing = true
+				a.choosePlaylist(youtube.MusicItem{BrowseID: "VLPL_rapid", Title: "Rapid playlist"})
+				a.dismissAddToPlaylist()
+			case "leave":
+				if a.page.Peek() == p {
+					a.router.Push("/settings")
+				}
+			case "return":
+				if a.page.Peek() != p {
+					a.router.Back()
+				}
+			case "land":
+				editing = false
+				step(false)
+			case "answer":
+				editing = false
+				step(true)
+			case "fail":
+				editing = false
+				m.err = errors.New("connection reset by peer")
+				failed = step(false) || failed
+				m.err = nil
+			}
+			editing = false
+			check()
+		}
+		for step(true) {
+			check()
+		}
+		if rapid.Bool().Draw(t, "the connection drops") {
+			m.err = errors.New("connection reset by peer")
+			failed = step(false) || failed
+			m.err = nil
+		}
+		drain := func() {
+			for step(true) || step(false) {
+				tt.Frame()
+			}
+		}
+		drain()
+		if a.page.Peek() != p {
+			a.router.Back()
+			tt.Frame()
+			drain()
+		}
+		switch {
+		case p.feed.moreErr != "":
+			a.loadMore() // Try again
+			drain()
+		case raced && failed: // nothing says that a song is missing, but the next visit brings it
+			a.router.Push("/settings")
+			tt.Frame()
+			a.router.Back()
+			tt.Frame()
+			drain()
+		}
+		tt.Frame()
+		r.must(a.page.Peek() == p && !a.restMissing(p) && !slices.ContainsFunc(p.rows, func(r row) bool { return r.kind == rowStreaming }), "the playlist still loads")
+		r.must(slices.Equal(feedEntries(p), entries(m.tracks)), "the playlist ends with %v, want %v", feedEntries(p), entries(m.tracks))
+		r.must(failed || len(p.feed.similar) == len(m.suggestions), "%d suggestions, want %d", len(p.feed.similar), len(m.suggestions))
 	})
 }
 

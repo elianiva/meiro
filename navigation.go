@@ -90,6 +90,9 @@ type landedSongs struct {
 	items []youtube.MusicItem
 	more  string // the token of the songs after them
 	read  map[string]bool
+	// moved says that a song was taken out since more was read. YouTube counts
+	// the later songs from the first, so reading on from more would miss one.
+	moved bool
 }
 
 func newPageData() *pageData {
@@ -831,6 +834,10 @@ func (a *app) loadMore() {
 	s := a.pageState()
 	r, id := a.route()
 	if p := a.page.Peek(); r.id == routePlaylist && p.playlistMore != "" {
+		if p.landed.moved {
+			a.reloadBehind(p)
+			return
+		}
 		a.loadPlaylistRest(p, r, id, a.client())
 		return
 	}

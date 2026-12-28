@@ -259,6 +259,9 @@ func (a *app) forgetPlaylist(id string) {
 		}
 	}
 	a.search.drop(same)
+	if saved := (pageState{sections: a.home.sections}); saved.drop(same) {
+		a.home.write()
+	}
 	if same(a.search.top) {
 		a.search.top = youtube.MusicItem{}
 	}
@@ -276,7 +279,7 @@ func (a *app) forgetPlaylist(id string) {
 // whether it could: otherwise the page loads anew. Pages that list the
 // playlist, maybe with its number of songs, load again behind what they show.
 func (a *app) playlistEdited(id string, edit func(p *pageData) bool) {
-	same := opensPlaylist(id)
+	same, shown := opensPlaylist(id), a.page.Peek()
 	update := func(location string, p *pageData) bool {
 		r, at := a.routeAt(location)
 		if !isPlaylistPage(r, at, id) {
@@ -291,13 +294,20 @@ func (a *app) playlistEdited(id string, edit func(p *pageData) bool) {
 			return false
 		}
 		p.outdate()
+		if a.loadingRest(p) {
+			// What is on its way comes from before the edit, or counts on it.
+			a.pageSimilar.stop()
+			a.showLanded(p)
+		}
 		if !edit(p) {
 			return false
+		}
+		if p == shown && p.refresh == nil && !p.landed.moved {
+			a.loadPlaylistRest(p, r, at, a.client())
 		}
 		p.changed()
 		return true
 	}
-	shown := a.page.Peek()
 	for location, p := range a.pages.All() {
 		if p != shown && !update(location, p) {
 			a.pages.Delete(location)
@@ -395,6 +405,8 @@ func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
 		return
 	}
 	client := a.client()
+	// Songs that land before the answer can already miss one.
+	loading := a.page.Peek().playlistMore != ""
 	spawnTimeout(a, writeTimeout, func(ctx context.Context) error {
 		return client.RemoveFromPlaylist(ctx, playlistID, item.PlaylistSetID)
 	}, func(err error) {
@@ -408,9 +420,8 @@ func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
 			gone := p.feed.drop(func(other youtube.MusicItem) bool {
 				return item.PlaylistSetID != "" && other.PlaylistSetID == item.PlaylistSetID
 			})
-			if gone && p.playlistMore != "" {
-				// YouTube counts the later songs from the first, so those on
-				// their way miss one now.
+			if gone && (loading || p.playlistMore != "") {
+				p.landed.moved = true
 				a.reloadBehind(p)
 			}
 			return gone
@@ -467,7 +478,7 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 				there := false
 				p.feed.each(func(other *youtube.MusicItem) { there = there || other.PlaylistSetID == item.PlaylistSetID })
 				if item.PlaylistSetID != "" && !there && p.playlistMore == "" {
-					p.addPlaylistRest(moreItems{items: []youtube.MusicItem{item}})
+					p.addSongs([]youtube.MusicItem{item})
 				}
 				// The playlist may take new songs at its top, and only YouTube
 				// knows how it lists the song.
@@ -487,8 +498,9 @@ func (a *app) reloadBehind(p *pageData) {
 	}
 	r, id := a.route()
 	path := a.path()
-	p.refresh = func() { a.loadBehind(p, r, id, path) }
+	p.refresh, p.feed.moreErr = func() { a.loadBehind(p, r, id, path) }, ""
 	a.refreshPage()
+	p.touch()
 }
 
 func (a *app) mcpLibraryWriting(key string) bool {

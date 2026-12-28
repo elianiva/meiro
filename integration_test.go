@@ -114,6 +114,7 @@ func (m integrationsPlaylistMusic) RoundTrip(request *http.Request) (*http.Respo
 		return strings.Join(out, ",")
 	}
 	page := func(from int) (string, string) {
+		from = min(from, len(m.tracks)) // songs can go after the token was sent
 		end := min(from+m.pageSize, len(m.tracks))
 		next := ""
 		if end < len(m.tracks) {
