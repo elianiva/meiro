@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -142,4 +144,98 @@ func TestARestartContinuesAnUnfinishedPlaylist(t *testing.T) {
 	if second.queue.len() != 146 || second.queue.remaining() != 145 || second.current.Peek().VideoID != "track-0" || second.queue.playlistMore() != "" {
 		t.Fatalf("resumed playlist: current=%q queue=%d remaining=%d more=%q", second.current.Peek().VideoID, second.queue.len(), second.queue.remaining(), second.queue.playlistMore())
 	}
+}
+
+func TestOnlyAMovedPositionLeavesTheQueueFileAloneAndARestartFindsWhatPlayed(tb *testing.T) {
+	a := newTestApp(tb)
+	root := tb.TempDir()
+	checks := 0
+	rapid.Check(tb, func(t *rapid.T) {
+		checks++
+		path := filepath.Join(root, fmt.Sprint(checks), "playback.json")
+		a.playSave = playbackSave{writer: playstate.Writer{Path: path}}
+		a.episodes = nil
+		made := 0
+		song := func() youtube.MusicItem {
+			made++
+			return youtube.MusicItem{VideoID: fmt.Sprintf("v%d", made), Title: fmt.Sprintf("Song %d", made)}
+		}
+		songs := make([]youtube.MusicItem, rapid.IntRange(1, 70).Draw(t, "songs"))
+		for i := range songs {
+			songs[i] = song()
+		}
+		position := time.Duration(0)
+		save := func(step time.Duration) []byte {
+			item := a.queue.current()
+			a.current.Set(item)
+			a.scrub, a.resumeID = position.Seconds(), item.VideoID
+			a.savePlayback(step)
+			a.playSave.writer.Wait()
+			data, _ := os.ReadFile(path)
+			return data
+		}
+		restartFinds := func(after string) {
+			first := max(a.queue.index()-playstate.MaxHistoryItems, 0)
+			var want []youtube.MusicItem
+			var disliked []string
+			for _, item := range a.queue.items()[first:] {
+				if item.Like == youtube.Disliked {
+					disliked = append(disliked, item.VideoID)
+				}
+				item.Like = youtube.LikeUnknown
+				want = append(want, item)
+			}
+			got := playstate.Load(path)
+			if !slices.Equal(got.Items, want) || got.Index != a.queue.index()-first || got.Position != position || !slices.Equal(got.Dislikes, disliked) || !slices.Equal(got.Episodes, a.episodes) {
+				t.Fatalf("%s: a restart finds %v at %d, %v, disliked %v, episodes %v; want %v at %d, %v, disliked %v, episodes %v", after, ids(got.Items), got.Index, got.Position, got.Dislikes, got.Episodes, ids(want), a.queue.index()-first, position, disliked, a.episodes)
+			}
+		}
+		a.queue.replace(songs[0], songs, 0, "Mix")
+		file := save(positionStep)
+		for range rapid.IntRange(1, 12).Draw(t, "steps") {
+			position += time.Duration(rapid.IntRange(5, 60).Draw(t, "seconds")) * time.Second
+			anySong := rapid.IntRange(0, a.queue.len()-1)
+			step := rapid.SampledFrom([]string{"listen", "listen", "go to", "go to", "add", "play next", "remove", "move", "shuffle", "dislike", "learn about AI", "clear", "restart"}).Draw(t, "step")
+			switch step {
+			case "go to":
+				a.queue.moveTo(anySong.Draw(t, "song"))
+				position = time.Duration(rapid.IntRange(0, 9).Draw(t, "seconds in")) * time.Second
+				a.episodes = append(a.episodes, playstate.Episode{VideoID: "e", Position: time.Duration(len(a.episodes) + 1)})
+			case "add", "play next":
+				a.queue.insert(song(), step == "play next", true)
+			case "remove":
+				a.queue.remove(anySong.Draw(t, "song"))
+			case "move":
+				a.queue.shift(anySong.Draw(t, "song"), rapid.SampledFrom([]int{-1, 1}).Draw(t, "by"))
+			case "shuffle":
+				a.queue.shuffleQueue()
+			case "dislike":
+				a.setLike(a.queue.at(anySong.Draw(t, "song")).VideoID, youtube.Disliked)
+			case "learn about AI":
+				a.rememberAIDisclosure(a.queue.at(anySong.Draw(t, "song")).VideoID, youtube.AIAlteredOrGenerated)
+			case "clear":
+				a.queue.clearUpcoming()
+			case "restart":
+				a.playSave = playbackSave{}
+				a.restorePlayback(path)
+				// The first write of a run is the whole queue, which no
+				// position can go without.
+				file = save(positionStep)
+				restartFinds("playing on after a restart")
+				position += positionStep
+				step = "listen"
+			}
+			was := file
+			file = save(positionStep)
+			if step == "listen" && !bytes.Equal(was, file) {
+				t.Fatal("a moved position wrote the queue again")
+			}
+			restartFinds(step)
+		}
+		// An older Meiro reads only the queue's file.
+		position += time.Duration(rapid.IntRange(0, 9).Draw(t, "seconds before quitting")) * time.Second
+		save(0)
+		_ = os.Remove(filepath.Join(filepath.Dir(path), "playback-position.json"))
+		restartFinds("quit")
+	})
 }
