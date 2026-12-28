@@ -125,6 +125,7 @@ func (a *app) showPlaylist(id, name string) {
 		feed.sections[0].Items = append([]youtube.MusicItem{item}, feed.sections[0].Items...)
 	}
 	a.page.Peek().changed()
+	a.refreshPage()
 }
 
 type deletePlaylistState struct {
@@ -230,7 +231,14 @@ func (a *app) forgetPlaylist(id string) {
 	same := func(item youtube.MusicItem) bool {
 		return strings.TrimPrefix(item.Target().ID, "VL") == gone
 	}
+	// A kept page shows again whatever its age, so none may list the playlist.
+	for location := range a.pages.All() {
+		if r, at := a.routeAt(location); r.id == routeLibrary || r.id == routePlaylist && strings.TrimPrefix(at, "VL") == gone {
+			a.pages.Delete(location)
+		}
+	}
 	if r, current := a.route(); r.id == routePlaylist && strings.TrimPrefix(current, "VL") == gone {
+		a.page.Peek().loadedAt = time.Time{}
 		a.navigate(routeLibrary)
 		return
 	}
@@ -404,11 +412,13 @@ func (a *app) startDesktopPlaylistWrite(id string) func() {
 		a.playlistWriting = make(map[string]int)
 	}
 	a.playlistWriting[key]++
+	a.refreshPage()
 	return func() {
 		a.playlistWriting[key]--
 		if a.playlistWriting[key] == 0 {
 			delete(a.playlistWriting, key)
 		}
+		a.refreshPage()
 	}
 }
 
