@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -37,6 +38,25 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
 		return err
 	}
 	return os.Rename(file.Name(), path)
+}
+
+// DamagedSuffix is what SetAside adds to a file's name, before a number.
+const DamagedSuffix = ".damaged-"
+
+// SetAside keeps a file that could not be read out of the way of the next
+// save. data is what was read of it, if anything.
+func SetAside(path string, data []byte) {
+	aside := path + DamagedSuffix + strconv.FormatInt(time.Now().UnixNano(), 10)
+	err := os.Rename(path, aside)
+	if err != nil {
+		// Another program may hold the file open.
+		err = os.WriteFile(aside, data, 0o600)
+	}
+	if err != nil {
+		log.Printf("setting the damaged %s aside: %v", path, err)
+		return
+	}
+	log.Printf("kept the damaged %s as %s", path, aside)
 }
 
 func RemoveAll(directory string) {

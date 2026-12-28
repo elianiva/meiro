@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/elianiva/meiro/internal/localplaylist"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -292,6 +293,10 @@ func (a *app) loadPage(r *route, id string) {
 	client := a.client()
 	path := a.path()
 	p := a.page.Peek()
+	if localplaylist.IsID(id) {
+		a.showLocalPlaylist(p, r, id, path)
+		return
+	}
 	p.refresh = nil
 	p.feed.loading, p.feed.err, p.feed.offline = true, "", false
 	if r.id == routePlaylist {
@@ -429,6 +434,10 @@ func (a *app) refreshPage() {
 // lost its later songs or shelves would lose its place too. If any of it fails
 // the old page stays, and the next visit tries again.
 func (a *app) loadBehind(p *pageData, r *route, id, path string) {
+	if localplaylist.IsID(id) {
+		a.showLocalPlaylist(p, r, id, path)
+		return
+	}
 	client := a.client()
 	shown, similar := countItems(p.feed.sections, p.feed.items), len(p.feed.similar) > 0
 	type answer struct {

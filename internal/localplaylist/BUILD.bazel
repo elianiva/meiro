@@ -1,0 +1,22 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "localplaylist",
+    srcs = ["localplaylist.go"],
+    importpath = "github.com/elianiva/meiro/internal/localplaylist",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/fsutil",
+        "//youtube",
+    ],
+)
+
+go_test(
+    name = "localplaylist_test",
+    srcs = ["localplaylist_test.go"],
+    embed = [":localplaylist"],
+    deps = [
+        "//youtube",
+        "@net_pgregory_rapid//:rapid",
+    ],
+)

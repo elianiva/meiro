@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/elianiva/meiro/internal/localplaylist"
 	"github.com/elianiva/meiro/m3"
 	"github.com/elianiva/meiro/youtube"
 )
@@ -24,14 +25,35 @@ type newPlaylistState struct {
 	open *ui.Signal[bool]
 	name *ui.Signal[string]
 	song youtube.MusicItem
-	busy *ui.Signal[bool]
-	err  *ui.Signal[string]
+	// place is where the playlist goes, as an index of playlistPlaces.
+	place *ui.Signal[int]
+	// renames is the ID of the playlist on this device that gets the name,
+	// empty for a new one.
+	renames string
+	busy    *ui.Signal[bool]
+	err     *ui.Signal[string]
 }
+
+const (
+	placeAccount = iota
+	placeDevice
+)
+
+var playlistPlaces = []string{"YouTube Music", "This device"}
 
 const writeTimeout = time.Minute
 
 func (a *app) openNewPlaylist(song youtube.MusicItem) {
-	a.newPlaylist.Set(&newPlaylistState{open: ui.NewSignal(true), name: ui.NewSignal(""), song: song, busy: ui.NewSignal(false), err: ui.NewSignal("")})
+	place := placeAccount
+	if !a.signedIn() {
+		place = placeDevice
+	}
+	a.newPlaylist.Set(&newPlaylistState{open: ui.NewSignal(true), name: ui.NewSignal(""), song: song, place: ui.NewSignal(place), busy: ui.NewSignal(false), err: ui.NewSignal("")})
+}
+
+// openRenamePlaylist asks for a new name for a playlist on this device.
+func (a *app) openRenamePlaylist(id, title string) {
+	a.newPlaylist.Set(&newPlaylistState{open: ui.NewSignal(true), name: ui.NewSignal(title), place: ui.NewSignal(placeDevice), renames: id, busy: ui.NewSignal(false), err: ui.NewSignal("")})
 }
 
 func (a *app) createNewPlaylist() {
@@ -44,6 +66,25 @@ func (a *app) createNewPlaylist() {
 		return
 	}
 	client, song := a.client(), d.song
+	msg := "Created “" + name + "”"
+	if song.VideoID != "" {
+		msg = "Added “" + song.Title + "” to “" + name + "”"
+	}
+	switch {
+	case d.renames != "":
+		a.newPlaylist.Set(nil)
+		a.renameLocalPlaylist(d.renames, name)
+		return
+	case d.place.Peek() == placeDevice:
+		a.newPlaylist.Set(nil)
+		list := a.local.lib.Create(name)
+		if song.VideoID != "" {
+			a.local.lib.Add(list.ID, song)
+		}
+		a.saveLocalPlaylists()
+		a.say(msg)
+		return
+	}
 	finish := a.startDesktopPlaylistWrite(newPlaylistID)
 	d.busy.Set(true)
 	d.err.Set("")
@@ -74,10 +115,6 @@ func (a *app) createNewPlaylist() {
 			if open {
 				a.newPlaylist.Set(nil)
 			}
-			msg := "Created “" + name + "”"
-			if song.VideoID != "" {
-				msg = "Added “" + song.Title + "” to “" + name + "”"
-			}
 			a.say(msg)
 		}
 	})
@@ -93,13 +130,23 @@ func (a *app) newPlaylistDialog() {
 			a.newPlaylist.Set(nil)
 		}
 	})
+	title, action := "New playlist", "Create"
+	if d.renames != "" {
+		title, action = "Rename playlist", "Rename"
+	}
+	choose := d.renames == "" && a.signedIn()
 	sc := m3.Live()
 	m3.Dialog(d.open, 480, func() {
-		m3.EmphasizedText(m3.HeadlineSmall, "New playlist")
+		m3.EmphasizedText(m3.HeadlineSmall, title)
 		if song := d.song; song.VideoID != "" {
 			m3.Text(m3.BodyMedium, "It will hold “"+song.Title+"”.").Style(s.TextColor(sc.OnSurfaceVariant), s.SingleLine(true))
 		}
-		m3.Text(m3.BodyMedium, "Meiro makes it private to your account.").Style(s.TextColor(sc.OnSurfaceVariant))
+		if choose {
+			ui.Row().Children(func() { m3.ButtonGroup("playlist-place", d.place, playlistPlaces) })
+			ui.Show(func() bool { return d.place.Get() == placeAccount }, func() {
+				m3.Text(m3.BodyMedium, "Meiro makes it private to your account.").Style(s.TextColor(sc.OnSurfaceVariant))
+			})
+		}
 		m3.TextField(m3.TextFieldSpec{
 			Value: d.name, Label: "Name", Key: "playlist-name", AutoFocus: true,
 			Container: sc.SurfaceContainerHigh, OnSubmit: a.on(a.createNewPlaylist),
@@ -115,7 +162,7 @@ func (a *app) newPlaylistDialog() {
 					m3.LoadingIndicator(40, false)
 				}
 				m3.Button(m3.ButtonSpec{Label: "Cancel", Kind: m3.TextOnly, Key: "cancel-new-playlist", OnClick: func() { a.newPlaylist.Set(nil) }})
-				m3.Button(m3.ButtonSpec{Label: "Create", Disabled: k.busy || k.disabled, Key: "create-playlist", OnClick: a.on(a.createNewPlaylist)})
+				m3.Button(m3.ButtonSpec{Label: action, Disabled: k.busy || k.disabled, Key: "create-playlist", OnClick: a.on(a.createNewPlaylist)})
 			})
 		})
 	})
@@ -163,7 +210,14 @@ func (a *app) deletePlaylistDialog() {
 	sc := m3.Live()
 	m3.Dialog(d.open, 480, func() {
 		m3.EmphasizedText(m3.HeadlineSmall, "Delete playlist")
-		m3.Text(m3.BodyMedium, playlistName(d.title)+" is deleted from your account, and this cannot be undone.").Style(s.TextColor(sc.OnSurfaceVariant))
+		place := "your account"
+		if localplaylist.IsID(d.id) {
+			place = "this device"
+			if _, ok := a.downloads.lib.Collection(d.id); ok {
+				place += " with its downloads"
+			}
+		}
+		m3.Text(m3.BodyMedium, playlistName(d.title)+" is deleted from "+place+", and this cannot be undone.").Style(s.TextColor(sc.OnSurfaceVariant))
 		region(a, "the delete playlist dialog's state", func() dialogKey {
 			return dialogKey{busy: d.busy.Get(), err: d.err.Get()}
 		}, func(k dialogKey) {
@@ -187,6 +241,19 @@ func (a *app) confirmDeletePlaylist() {
 		return
 	}
 	client, id, title := a.client(), d.id, d.title
+	deleted := func() {
+		if strings.TrimSpace(title) == "" {
+			a.say("Playlist deleted")
+			return
+		}
+		a.say("Deleted “" + title + "”")
+	}
+	if localplaylist.IsID(id) {
+		a.deletePlaylist.Set(nil)
+		a.deleteLocalPlaylist(id)
+		deleted()
+		return
+	}
 	finish := a.startDesktopPlaylistWrite(id)
 	if finish == nil {
 		d.err.Set(errMCPLibraryBusy.Error())
@@ -210,12 +277,7 @@ func (a *app) confirmDeletePlaylist() {
 				a.deletePlaylist.Set(nil)
 			}
 			a.forgetPlaylist(id)
-			switch strings.TrimSpace(title) {
-			case "":
-				a.say("Playlist deleted")
-			default:
-				a.say("Deleted “" + title + "”")
-			}
+			deleted()
 		}
 	})
 }
@@ -336,25 +398,30 @@ const likedMusicID = "LM"
 func (a *app) openAddToPlaylist(item youtube.MusicItem) {
 	d := &addToPlaylistState{
 		open: ui.NewSignal(true), item: item, playlists: ui.NewSignalFunc[[]youtube.MusicItem](nil, nil), rev: ui.NewSignal(0),
-		loading: ui.NewSignal(true), busy: ui.NewSignal(false), err: ui.NewSignal(""),
+		loading: ui.NewSignal(a.signedIn()), busy: ui.NewSignal(false), err: ui.NewSignal(""),
 	}
-	client := a.client()
-	if known := a.knownPlaylists; known.client == client {
-		d.playlists.Set(known.items)
-	}
+	client, local := a.client(), a.localPlaylistItems()
+	d.playlists.Set(local)
 	a.addToPlaylist.Set(d)
+	if !a.signedIn() {
+		return
+	}
+	known := a.knownPlaylists.client == client
+	if known {
+		d.playlists.Set(slices.Concat(local, a.knownPlaylists.items))
+	}
 	startTask(a, &d.load, writeTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
 		return client.StreamLibrary(ctx, client.ContinueBrowse, nil)
 	}, func(library *youtube.BrowseResult, err error) {
 		d.loading.Set(false)
 		if err != nil {
-			if len(d.playlists.Peek()) == 0 {
+			if !known || len(d.playlists.Peek()) == 0 {
 				d.err.Set(err.Error())
 			}
 			return
 		}
 		playlists := libraryPlaylists(library)
-		d.playlists.Set(playlists)
+		d.playlists.Set(slices.Concat(local, playlists))
 		d.rev.Set(d.rev.Peek() + 1)
 		a.knownPlaylists = knownPlaylists{client: client, items: playlists}
 	})
@@ -399,6 +466,13 @@ func libraryPlaylists(library *youtube.BrowseResult) []youtube.MusicItem {
 }
 
 func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
+	if localplaylist.IsID(playlistID) {
+		if a.local.lib.Remove(playlistID, item.PlaylistSetID) {
+			a.localPlaylistEdited(playlistID)
+			a.say("Removed “" + item.Title + "” from playlist")
+		}
+		return
+	}
 	finish := a.startDesktopPlaylistWrite(playlistID)
 	if finish == nil {
 		a.say(errMCPLibraryBusy.Error())
@@ -434,6 +508,16 @@ func (a *app) choosePlaylist(playlist youtube.MusicItem) {
 	d := a.addToPlaylist.Peek()
 	target := playlist.Target()
 	if d == nil || d.busy.Peek() || d.item.VideoID == "" || target.ID == "" {
+		return
+	}
+	if localplaylist.IsID(target.ID) {
+		a.dismissAddToPlaylist()
+		if !a.local.lib.Add(target.ID, d.item) {
+			a.say("“" + d.item.Title + "” is already in “" + playlist.Title + "”")
+			return
+		}
+		a.localPlaylistEdited(target.ID)
+		a.say("Added “" + d.item.Title + "” to “" + playlist.Title + "”")
 		return
 	}
 	finish := a.startDesktopPlaylistWrite(target.ID)
@@ -546,11 +630,13 @@ func (a *app) addToPlaylistDialog() {
 		region(a, "the add to playlist dialog's state", func() dialogKey {
 			return dialogKey{busy: d.busy.Get(), err: d.err.Get(), playlists: len(d.playlists.Get()), rev: d.rev.Get(), loading: d.loading.Get()}
 		}, func(k dialogKey) {
+			if k.err != "" {
+				m3.Text(m3.BodyMedium, k.err).Style(s.TextColor(sc.Error), s.MaxLines(4))
+			}
 			switch {
 			case k.playlists == 0 && k.loading:
 				ui.Row().Style(s.Height(72), s.Align(s.Center), s.Justify(s.Center)).Children(func() { m3.LoadingIndicator(40, true) })
-			case k.err != "":
-				m3.Text(m3.BodyMedium, k.err).Style(s.TextColor(sc.Error), s.MaxLines(4))
+			case k.playlists == 0 && k.err != "":
 			case k.playlists == 0:
 				m3.Text(m3.BodyMedium, "You have no playlists yet.").Style(s.TextColor(sc.OnSurfaceVariant))
 			default:
@@ -560,7 +646,7 @@ func (a *app) addToPlaylistDialog() {
 				}).Style(s.Height(min(float32(len(playlists))*playlistChoiceHeight, 280)))
 			}
 			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
-				if k.busy {
+				if k.busy || k.loading && k.playlists > 0 {
 					m3.LoadingIndicator(40, false)
 				}
 				m3.Button(m3.ButtonSpec{Label: "New playlist", Kind: m3.TextOnly, Key: "new-playlist-from-picker", OnClick: a.on(func() {
@@ -584,6 +670,9 @@ func (a *app) playlistChoice(playlist youtube.MusicItem) {
 	row.Children(func() {
 		a.art(playlist.Thumbnail, 96, 40, m3.Small)
 		m3.Text(m3.BodyLarge, playlist.Title).Style(s.Grow(1), s.SingleLine(true), s.TextColor(sc.OnSurface))
+		if localplaylist.IsID(playlist.BrowseID) && a.signedIn() {
+			m3.Text(m3.BodyMedium, playlistPlaces[placeDevice]).Style(s.NoShrink(true), s.TextColor(sc.OnSurfaceVariant))
+		}
 	})
 	row.OnClick(a.on(func() { a.choosePlaylist(playlist) }))
 }

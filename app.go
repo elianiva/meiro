@@ -173,6 +173,7 @@ type app struct {
 	statsRangeDays      int
 
 	downloads downloads
+	local     localPlaylists
 
 	audioCacheMu       sync.RWMutex
 	audioCache         *audio.Cache

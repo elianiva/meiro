@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Speed dial on Home.** When signed in, Home now shows YouTube Music's Speed dial as a scrollable shelf of squircle artwork tiles with overlaid titles above the other shelves.
+- **Playlists without an account.** Create, rename, and delete playlists that Meiro keeps on your device, and add or remove songs, without signing in. Find them at the top of the Library. If you sign in, choose **This device** or **YouTube Music** for each new playlist. Meiro saves only the list, and streams the songs as usual.
 
 ### Changed
 

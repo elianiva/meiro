@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/elianiva/meiro/internal/localplaylist"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -12,6 +13,9 @@ const (
 	noTrack            = -1
 	minSongsForColumns = 3
 )
+
+// localShelf marks the empty row of a playlist on this device.
+const localShelf = "local"
 
 type rowKind uint8
 
@@ -30,6 +34,7 @@ const (
 	rowError
 	rowEmpty
 	rowStreaming
+	rowSignIn
 )
 
 type row struct {
@@ -60,7 +65,7 @@ func (r *row) key() string {
 		return strconv.Itoa(int(r.kind)) + ":" + r.shelf + "#" + strconv.Itoa(r.position)
 	case rowCards, rowColumns, rowSpeedDial, rowHeading:
 		return strconv.Itoa(int(r.kind)) + ":" + r.shelf
-	case rowTrack, rowHero, rowMore, rowLoading, rowError, rowEmpty, rowStreaming, rowSimilar:
+	case rowTrack, rowHero, rowMore, rowLoading, rowError, rowEmpty, rowStreaming, rowSimilar, rowSignIn:
 	}
 	return strconv.Itoa(int(r.kind)) + ":" + r.title
 }
@@ -113,6 +118,8 @@ type rowsKey struct {
 	blocked      uint64
 	filter       string
 	sort         playlistSort
+	local        int
+	signIn       bool
 }
 
 func (a *app) syncRows() {
@@ -139,8 +146,16 @@ func (a *app) syncRows() {
 	if r.id == routeSearch {
 		key.submitted, key.top = a.search.submitted, a.search.top
 	}
+	var local []youtube.MusicItem
+	if r.id == routeLibrary {
+		key.local, key.signIn = a.local.version, !a.signedIn()
+		local = a.localPlaylistItems()
+	}
 	if r.id == routePlaylist {
 		key.filter, key.sort = a.detailFilter, a.detailSort
+		if _, id := a.route(); localplaylist.IsID(id) {
+			key.local = a.local.version
+		}
 		p := a.page.Peek()
 		key.restBusy = a.loadingRest(p) || p.playlistMore != "" && p.refresh != nil
 	}
@@ -157,7 +172,7 @@ func (a *app) syncRows() {
 		// The page list holds on to the rows and the tracks it was given, so
 		// they are made anew, not written over.
 		p := a.page.Peek()
-		p.rows, p.playable = buildRows(make([]row, 0, len(p.rows)), make([]youtube.MusicItem, 0, len(p.playable)), r, s, p.detail, key, exclude)
+		p.rows, p.playable = buildRows(make([]row, 0, len(p.rows)), make([]youtube.MusicItem, 0, len(p.playable)), r, s, p.detail, key, exclude, local)
 		p.built++
 	}
 }
@@ -184,9 +199,19 @@ func shelfShape(sections []youtube.MusicSection) uint64 {
 	return shape
 }
 
-func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState, heading detail, key rowsKey, exclude func(youtube.MusicItem) bool) ([]row, []youtube.MusicItem) {
+func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState, heading detail, key rowsKey, exclude func(youtube.MusicItem) bool, local []youtube.MusicItem) ([]row, []youtube.MusicItem) {
 	if r.isDetail() {
 		rows = append(rows, row{kind: rowHero, title: heading.title, track: noTrack})
+	}
+	// The library starts with the card that makes a playlist and with the
+	// playlists on this device, which wait for no answer of YouTube.
+	var lead []youtube.MusicItem
+	leadShelf := key.path + "#new-playlist"
+	if r.id == routeLibrary {
+		lead = append([]youtube.MusicItem{newPlaylistItem}, local...)
+	}
+	if len(local) > 0 && (s.loading || s.err != "") {
+		rows = append(rows, gridRows(leadShelf, lead, nil, key.columns)...)
 	}
 	switch {
 	case s.loading:
@@ -337,19 +362,11 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 			kind = rowGrid
 		}
 		if r.id == routeLibrary && !placed && (kind == rowGrid || kind == rowCards) {
-			items = append([]youtube.MusicItem{newPlaylistItem}, items...)
+			items = append(lead, items...)
 			placed = true
 		}
 		if kind == rowGrid {
-			perLine := max(key.columns, 1)
-			for start := 0; start < len(items); start += perLine {
-				line := items[start:min(start+perLine, len(items))]
-				cards := make([]cardView, len(line))
-				for i := range line {
-					cards[i] = newCardView(line[i], shelf, start+i)
-				}
-				rows = append(rows, row{kind: rowGrid, shelf: shelf, items: line, cards: cards, queue: tracks, track: noTrack, position: start})
-			}
+			rows = append(rows, gridRows(shelf, items, tracks, key.columns)...)
 			continue
 		}
 		if heading >= 0 && topShelf && kind == rowColumns {
@@ -398,23 +415,43 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 	}
 	if len(rows) == 0 || (len(rows) == 1 && rows[0].kind == rowHero) ||
 		(searching && len(rows) == 2 && rows[0].kind == rowHero && rows[1].shelf == "playlist-sort-header") {
-		title, body := r.empty.title, r.empty.body
+		rw := row{kind: rowEmpty, title: r.empty.title, body: r.empty.body, track: noTrack}
 		switch {
 		case hiddenAI:
-			title, body = "No non-AI tracks found", "YouTube marked every song here as made with AI, or the page has nothing else to show."
+			rw.title, rw.body = "No non-AI tracks found", "YouTube marked every song here as made with AI, or the page has nothing else to show."
 		case r.id == routeSearch:
-			title, body = "No results for “"+key.submitted+"”", "Check the spelling, or try a different search."
+			rw.title, rw.body = "No results for “"+key.submitted+"”", "Check the spelling, or try a different search."
 		case searching:
-			title, body = "No songs match “"+key.filter+"”", ""
+			rw.title, rw.body = "No songs match “"+key.filter+"”", ""
+		case r.id == routePlaylist && key.local > 0:
+			rw.body, rw.shelf = "", localShelf
 		}
-		rows = append(rows, row{kind: rowEmpty, title: title, body: body, track: noTrack})
+		if len(local) == 0 && !key.signIn {
+			rows = append(rows, rw)
+		}
 	}
 	if r.id == routeLibrary && !placed {
-		shelf := key.path + "#new-playlist"
-		card := row{kind: rowGrid, shelf: shelf, items: []youtube.MusicItem{newPlaylistItem}, cards: []cardView{newCardView(newPlaylistItem, shelf, 0)}, track: noTrack}
-		rows = slices.Insert(rows, firstRow, card)
+		rows = slices.Insert(rows, firstRow, gridRows(leadShelf, lead, nil, key.columns)...)
+	}
+	if key.signIn {
+		rows = append(rows, row{kind: rowSignIn, track: noTrack})
 	}
 	return rows, playable
+}
+
+// gridRows are the lines of a shelf of cards that fill the width of the page.
+func gridRows(shelf string, items, tracks []youtube.MusicItem, columns int) []row {
+	var rows []row
+	perLine := max(columns, 1)
+	for start := 0; start < len(items); start += perLine {
+		line := items[start:min(start+perLine, len(items))]
+		cards := make([]cardView, len(line))
+		for i := range line {
+			cards[i] = newCardView(line[i], shelf, start+i)
+		}
+		rows = append(rows, row{kind: rowGrid, shelf: shelf, items: line, cards: cards, queue: tracks, track: noTrack, position: start})
+	}
+	return rows
 }
 
 // shelfKey names a shelf of the page at path, for its row and its carousel.

@@ -225,6 +225,7 @@ func (a *app) setup() {
 		a.openListenBrainz(secretfile.File{Path: filepath.Join(directory, "listenbrainz-token.txt"), Keychain: keychain{mygo.Secrets}, Name: credentialsKey}, filepath.Join(directory, "listenbrainz-pending.json"), mygo.App.Version())
 		a.openCredits(filepath.Join(directory, "credits.json"))
 		a.openDownloads(filepath.Join(directory, "Downloads"))
+		a.openLocalPlaylists(filepath.Join(directory, "playlists.json"))
 	} else {
 		a.account.signIn.err.Set(err.Error())
 	}
@@ -315,6 +316,7 @@ func (a *app) shutdown() {
 		a.historyWriter.Wait()
 		a.home.writer.Wait()
 		a.downloads.writer.Wait()
+		a.local.writer.Wait()
 		a.playSave.writer.Wait()
 		a.scrobble.outbox.Wait()
 		a.scrobble.lb.outbox.Wait()

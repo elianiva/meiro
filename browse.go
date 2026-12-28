@@ -299,7 +299,13 @@ func (a *app) rowView(r pageRow, playable func() []youtube.MusicItem, current fu
 		} else {
 			a.message(m3.IconError, "Could not load this page", firstLine(r.title), "Retry", a.on(a.retry))
 		}
+	case rowSignIn:
+		a.signInMessage()
 	case rowEmpty:
+		if r.shelf == localShelf {
+			a.message(m3.IconMusicNote, r.title, r.body, "Search", a.on(func() { a.navigate(routeSearch) }))
+			return
+		}
 		a.message(m3.IconMusicNote, r.title, r.body, "Retry", a.on(a.retry))
 	}
 }

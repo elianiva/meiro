@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/elianiva/meiro/internal/localplaylist"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -129,7 +130,7 @@ func drawFirst(tracks []youtube.MusicItem, ok func(youtube.MusicItem) bool) (int
 func (a *app) queueContext(index int) (youtube.UpNextOptions, string) {
 	options := youtube.UpNextOptions{}
 	r, id := a.route()
-	if r.target == youtube.TargetPlaylist {
+	if r.target == youtube.TargetPlaylist && !localplaylist.IsID(id) {
 		playlistIndex := index
 		options.PlaylistID, options.PlaylistIndex = id, &playlistIndex
 	}
@@ -180,7 +181,7 @@ func (a *app) playCollectionResult(active func() bool, item youtube.MusicItem, k
 			return
 		}
 		options := youtube.UpNextOptions{}
-		if target.Kind == youtube.TargetPlaylist {
+		if target.Kind == youtube.TargetPlaylist && !localplaylist.IsID(target.ID) {
 			playlistIndex := start
 			options.PlaylistID, options.PlaylistIndex = target.ID, &playlistIndex
 		}
@@ -214,6 +215,17 @@ func (a *app) withCollectionTracks(item youtube.MusicItem, key string, all bool,
 func (a *app) withCollectionTracksResult(item youtube.MusicItem, key string, all bool, then func([]youtube.MusicItem, string, error)) {
 	target := item.Target()
 	if target.Kind != youtube.TargetAlbum && target.Kind != youtube.TargetPlaylist && target.Kind != youtube.TargetArtist {
+		return
+	}
+	if localplaylist.IsID(target.ID) {
+		list, _ := a.local.lib.Playlist(target.ID)
+		songs := tracksOf(&youtube.BrowseResult{Items: list.Songs}, "")
+		if len(songs) == 0 {
+			a.say("“" + item.Title + "” has no songs yet")
+			then(nil, "", errors.New("the collection has no playable tracks"))
+			return
+		}
+		then(songs, "", nil)
 		return
 	}
 	if a.isOpening(key) {

@@ -414,7 +414,7 @@ func (a *app) pageContents() {
 		page := a.page.Get()
 		r, _ := a.routeAt(loc)
 		if r.needsAccount != nil && !signedIn {
-			return pageKey{loc, true, a.account.expired.Get(), nil}
+			return pageKey{loc, true, a.account.expired.Get(), page}
 		}
 		return pageKey{loc: loc, page: page}
 	}, func(k pageKey) {
@@ -422,25 +422,27 @@ func (a *app) pageContents() {
 		from := a.pageShown
 		a.pageShown = k.loc
 		dir := pageSlide(from, k.loc, reduceMotion(ui.Current()))
-		ui.Column().Style(pageFrame(dir, from != "" && from != k.loc)).Children(func() { a.pageBody(k, r) })
+		ui.Column().Style(pageFrame(dir, from != "" && from != k.loc)).Children(func() { a.pageBody(r) })
 	})
 }
 
-func (a *app) pageBody(k pageKey, r *route) {
-	switch {
-	case k.gated:
-		prompt := *r.needsAccount
-		if k.expired != "" {
-			prompt = signInPrompt{m3.IconLogin, "Your session expired", "Sign in again to see " + prompt.what + ".", prompt.what}
-		}
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			a.message(prompt.icon, prompt.title, prompt.body, "Sign in", a.on(a.openSignIn))
-		})
-	case r.view != nil:
+func (a *app) pageBody(r *route) {
+	if r.view != nil {
 		r.view(a)
-	default:
-		a.pageList()
+		return
 	}
+	a.pageList()
+}
+
+// signInMessage asks to sign in for what the page shows of an account. The
+// page is made anew as the session ends or expires.
+func (a *app) signInMessage() {
+	r, _ := a.route()
+	prompt := *r.needsAccount
+	if a.account.expired.Peek() != "" {
+		prompt = signInPrompt{m3.IconLogin, "Your session expired", "Sign in again to see " + prompt.what + ".", prompt.what}
+	}
+	a.message(prompt.icon, prompt.title, prompt.body, "Sign in", a.on(a.openSignIn))
 }
 
 func (a *app) clearance() float32 {

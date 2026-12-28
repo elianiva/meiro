@@ -6,6 +6,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/elianiva/meiro/internal/localplaylist"
 	"github.com/elianiva/meiro/m3"
 	"github.com/elianiva/meiro/youtube"
 )
@@ -155,11 +156,14 @@ func (a *app) cardMenu(anchor ui.Element, key string, item youtube.MusicItem, qu
 				})
 			}
 		}
-		if target.ID != "" {
+		if target.ID != "" && !localplaylist.IsID(target.ID) {
 			a.menuEntry(m3.MenuItem("Copy link", m3.IconCopy), func() {
 				c.Clipboard().SetText(youtube.BrowseURL(target.ID))
 				c.Toast("Link copied")
 			})
+		}
+		if localplaylist.IsID(target.ID) {
+			a.menuEntry(m3.MenuItem("Rename playlist", m3.IconEdit), func() { a.openRenamePlaylist(target.ID, item.Title) })
 		}
 		if target.Kind == youtube.TargetPlaylist {
 			a.menuEntry(m3.MenuItem("Delete playlist", m3.IconDelete), func() { a.askDeletePlaylist(target.ID, item.Title) })
@@ -283,11 +287,14 @@ func (a *app) heroMenu(anchor ui.Element) {
 			a.menuEntry(m3.MenuItem("Start radio", m3.IconShuffle), a.startRadioPage)
 			a.menuEntry(m3.MenuItem("Shuffle play", m3.IconShuffle), a.shufflePage)
 		}
-		if id != "" {
+		if id != "" && !localplaylist.IsID(id) {
 			a.menuEntry(m3.MenuItem("Copy link", m3.IconCopy), func() {
 				c.Clipboard().SetText(youtube.BrowseURL(id))
 				c.Toast("Link copied")
 			})
+		}
+		if localplaylist.IsID(id) {
+			a.menuEntry(m3.MenuItem("Rename playlist", m3.IconEdit), func() { a.openRenamePlaylist(id, a.page.Peek().detail.title) })
 		}
 		if r.id == routePlaylist {
 			a.menuEntry(m3.MenuItem("Delete playlist", m3.IconDelete), func() { a.askDeletePlaylist(id, a.page.Peek().detail.title) })

@@ -86,6 +86,8 @@ scrobble your listening to Last.fm.
   signing in.
 - **Manage your library.** Like songs, follow artists, save albums and
   playlists, and create or delete your own playlists.
+- **Keep playlists on your device.** Create, rename and fill playlists without
+  an account. Meiro saves the list on your computer and streams the songs.
 - **Organize playlists.** Sort a playlist by title, artist or length, or
   search inside it.
 

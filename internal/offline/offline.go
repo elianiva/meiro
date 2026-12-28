@@ -10,9 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/fsutil"
@@ -24,7 +22,7 @@ const (
 	indexName = "downloads.json"
 	// damagedPrefix starts the names of indexes that could not be read. While
 	// one is there, audio the index does not list may still belong to the user.
-	damagedPrefix = indexName + ".damaged-"
+	damagedPrefix = indexName + fsutil.DamagedSuffix
 )
 
 type Library struct {
@@ -55,34 +53,18 @@ func Read(dir string) Library {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
 		log.Printf("reading downloads: %v", err)
-		setAside(dir, nil)
+		fsutil.SetAside(filepath.Join(dir, indexName), nil)
 		return lib
 	default:
 		if err := json.Unmarshal(data, &lib); err != nil {
 			log.Printf("downloads index in %s is not readable, starting fresh: %v", dir, err)
-			setAside(dir, data)
+			fsutil.SetAside(filepath.Join(dir, indexName), data)
 			return Library{}
 		}
 	}
 	lib.reindex()
 	lib.sweep(dir)
 	return lib
-}
-
-// setAside keeps an index that could not be read out of the way of the next
-// save, and with it stops sweep from deleting the audio it lists.
-func setAside(dir string, data []byte) {
-	index, aside := filepath.Join(dir, indexName), filepath.Join(dir, damagedPrefix+strconv.FormatInt(time.Now().UnixNano(), 10))
-	err := os.Rename(index, aside)
-	if err != nil {
-		// Another program may hold the index open.
-		err = os.WriteFile(aside, data, 0o600)
-	}
-	if err != nil {
-		log.Printf("setting the damaged downloads index aside: %v", err)
-		return
-	}
-	log.Printf("kept the damaged downloads index as %s; audio that no index lists stays while it is there", aside)
 }
 
 // sweep deletes audio that the index does not list, such as a download that
