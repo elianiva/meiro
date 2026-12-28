@@ -202,6 +202,9 @@ type changingPlaylist struct {
 }
 
 func (m *changingPlaylist) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Body == nil {
+		request.Body = http.NoBody
+	}
 	if strings.HasSuffix(request.URL.Path, "/browse") {
 		if m.reads++; m.err != nil {
 			return nil, m.err
@@ -314,7 +317,7 @@ func TestAnOldPageShowsWhileItLoadsAgain(tb *testing.T) {
 		tt.Frame()
 		r.must(len(held) == 1 && shows(before) && p.scroll.Y() == place, "going back shows %q at %v, want the old songs at %v", tt.Texts(), p.scroll.Y(), place)
 
-		switch rapid.SampledFrom([]string{"answered", "filtered", "failed", "left", "signed out", "rated"}).Draw(t, "then") {
+		switch rapid.SampledFrom([]string{"answered", "filtered", "failed", "left", "signed out", "switched", "rated"}).Draw(t, "then") {
 		case "answered":
 			step()
 			r.must(shows(m.tracks) && p.scroll.Y() == place, "the new page has %d songs at %v, want %d at %v", len(p.playable), p.scroll.Y(), len(m.tracks), place)
@@ -359,6 +362,18 @@ func TestAnOldPageShowsWhileItLoadsAgain(tb *testing.T) {
 				step()
 			}
 			r.must(shows(public.tracks), "signed out, the page shows %v", ids(a.page.Peek().playable))
+		case "switched":
+			// The first account's like is still going out as the other one comes.
+			a.toggleLike(before[0])
+			other := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("other", 3), pageSize: 3}}
+			auth, _ := youtube.NewCookieAuth("SAPISID=other", youtube.CookieOptions{})
+			a.useSession(&session{client: youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: other}, CookieAuth: auth})}, sessionSource{})
+			tt.Frame()
+			r.must(len(a.page.Peek().playable) == 0 && a.pages.Len() == 0, "switching left the first account's songs: %q", tt.Texts())
+			for len(held) > 0 {
+				step()
+			}
+			r.must(shows(other.tracks) && len(a.writing) == 0, "switched, the page shows %v with %v going out", ids(a.page.Peek().playable), a.writing)
 		case "rated":
 			refuseWrites.Store(rapid.Bool().Draw(t, "refused"))
 			a.toggleLike(before[0])
