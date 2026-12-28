@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	dux "github.com/duxlabs-dev/dux-go/lyrics"
@@ -131,7 +133,15 @@ func TestLookupBoundsEveryAttemptAndFollowsThePolicy(t *testing.T) {
 		p.slowTimeout = time.Duration(rapid.IntRange(1, 3).Draw(t, "slow")) * time.Millisecond
 		duration := time.Duration(rapid.OneOf(rapid.Just(0), rapid.IntRange(1, 600)).Draw(t, "duration")) * time.Second
 		var requests []dux.Request
+		overran := 0
 		fetch := func(ctx context.Context, r dux.Request) (*dux.Result, error) {
+			if n := len(requests); r.CacheOnly && n > 0 && !requests[n-1].CacheOnly {
+				overran++ // reads what the attempt that ran out of time left in the cache
+				if want := requests[n-1]; r.Duration != want.Duration || !slices.Equal(r.Providers, want.Providers) {
+					t.Fatalf("after %+v the lookup read the cache for %+v", want, r)
+				}
+				return &dux.Result{}, nil
+			}
 			requests = append(requests, r)
 			if r.CacheOnly {
 				if _, ok := ctx.Deadline(); ok {
@@ -160,8 +170,8 @@ func TestLookupBoundsEveryAttemptAndFollowsThePolicy(t *testing.T) {
 		if duration > 0 {
 			want = 8
 		}
-		if err == nil || got.Source != "" || got.Plain != "" || len(got.Synced) != 0 || len(requests) != want {
-			t.Fatalf("lookup = %#v, %v, %d attempts; want %d attempts", got, err, len(requests), want)
+		if err == nil || got.Source != "" || got.Plain != "" || len(got.Synced) != 0 || len(requests) != want || overran != want/2 {
+			t.Fatalf("lookup = %#v, %v, %d attempts, %d read again; want %d attempts, half read again", got, err, len(requests), overran, want)
 		}
 		var fastDur, slowDur []time.Duration
 		sawSlow, sawNet := false, false
@@ -190,6 +200,68 @@ func TestLookupBoundsEveryAttemptAndFollowsThePolicy(t *testing.T) {
 		if !slices.Equal(fastDur, wantFast) || !slices.Equal(slowDur, wantSlow) {
 			t.Fatalf("fast attempts with %v, slow with %v", fastDur, slowDur)
 		}
+	})
+}
+
+func TestAHangingProviderHidesNothingTheOthersFound(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		// What each provider has: nothing, plain text, lines or words. One of
+		// them hangs, so the engine answers no attempt that asks it.
+		kinds := map[dux.Provider]int{}
+		best := rankNone
+		hangs := rapid.SampledFrom(defaultPolicy.fast).Draw(rt, "hangs")
+		for _, p := range append(slices.Clone(defaultPolicy.fast), defaultPolicy.slow...) {
+			if p != hangs {
+				kinds[p] = rapid.IntRange(rankNone, rankWord).Draw(rt, string(p))
+				best = max(best, kinds[p])
+			}
+		}
+		fastHasWords := false
+		for _, p := range defaultPolicy.fast {
+			fastHasWords = fastHasWords || kinds[p] == rankWord
+		}
+		synctest.Test(t, func(*testing.T) {
+			var mu sync.Mutex
+			cached := map[dux.Provider]bool{}
+			asked := 0
+			fetch := func(ctx context.Context, r dux.Request) (*dux.Result, error) {
+				if !r.CacheOnly {
+					mu.Lock()
+					asked++
+					for _, p := range r.Providers {
+						cached[p] = p != hangs
+					}
+					mu.Unlock()
+					if slices.Contains(r.Providers, hangs) {
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				pick := &dux.Result{}
+				for _, p := range r.Providers {
+					if !cached[p] || kinds[p] <= rank(convert(pick)) {
+						continue
+					}
+					pick = &dux.Result{Found: true, Source: p, Lyrics: dux.Lyrics{Plain: "text"}}
+					if kinds[p] >= rankLine {
+						pick.Synced = []dux.Line{{Start: 1, Text: "text"}}
+					}
+					if kinds[p] == rankWord {
+						pick.Synced[0].Words = []dux.Word{{Start: 1, Text: "text"}}
+					}
+				}
+				return pick, nil
+			}
+			got, err := Lookup(context.Background(), fetch, lyrics.Query{Title: "T", Artist: "A", Duration: time.Minute})
+			if rank(got) != best || best > rankNone && err != nil {
+				rt.Fatalf("%s hangs, the others have %v: lookup = %#v, %v", hangs, kinds, got, err)
+			}
+			if fastHasWords && asked != 1 {
+				rt.Fatalf("%s hangs, the others have %v: asked %d times", hangs, kinds, asked)
+			}
+		})
 	})
 }
 

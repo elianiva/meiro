@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
+- **Lyrics no longer wait for a source that hangs.** When one lyrics source stopped answering, Meiro threw away what the others had found, took over four seconds and often said that a song had no lyrics. It now shows their lyrics after half a second.
+- **The next song's lyrics open at once more often.** Meiro looks them up while the song before plays, but asked for them again when the player and the list disagreed on the length by a second.
 - **Fewer requests while recommendations fail.** On the last song of the queue with Auto-play on, Meiro asked YouTube Music for recommendations four times a second while offline or after a reply without songs. It now waits longer between tries, up to 15 seconds after a failed one, up to two minutes after a reply without songs, and as long as YouTube Music asks when it limits requests. Opening Up next, pressing Next, changing the queue, or reaching the end of the song still asks right away.
 - **The next song starts at once with loudness normalization on.** Skipping to a cached or downloaded song used to wait for its loudness, up to two seconds on a slow connection. Meiro now asks for it while the song before plays.
 - **Large playlist downloads no longer freeze the window.** With thousands of songs, removing a download, starting or cancelling one, and every song that finished could make Meiro hang, for over ten seconds at 10,000 songs. All of these now stay quick.
