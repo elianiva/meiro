@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Cards keep the colors of your theme.** After another part of the window closed or changed, cards that appeared as you scrolled could take the default purple colors instead of yours.
 
+### Fixed
+
+- **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
+
 ## [0.9.8] - 2026-12-25
 
 ### Changed

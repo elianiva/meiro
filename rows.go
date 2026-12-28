@@ -370,7 +370,7 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 			prepareTrackRow(&rw, item)
 			rows = append(rows, rw)
 		}
-		if s.similarShown < len(similar) || s.similarMore != "" {
+		if s.moreErr == "" && (s.similarShown < len(similar) || s.similarMore != "") {
 			rows = append(rows, row{kind: rowMore, title: "Show more", shelf: "similar", track: noTrack})
 		}
 	}
