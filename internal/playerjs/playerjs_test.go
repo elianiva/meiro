@@ -24,6 +24,8 @@ type fakeYouTube struct {
 	mu        sync.Mutex
 	hash      string
 	broken    bool
+	hold      chan struct{} // when set, the iframe API answers once it closes
+	checks    atomic.Int32
 	downloads atomic.Int32
 }
 
@@ -35,10 +37,14 @@ func (f *fakeYouTube) set(hash string, broken bool) {
 
 func (f *fakeYouTube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	hash, broken := f.hash, f.broken
+	hash, broken, hold := f.hash, f.broken, f.hold
 	f.mu.Unlock()
 	switch {
 	case r.URL.Path == "/iframe_api":
+		f.checks.Add(1)
+		if hold != nil {
+			<-hold
+		}
 		_, _ = w.Write([]byte(`var scriptUrl = 'https:\/\/www.youtube.com\/s\/player\/` + hash + `\/www-widgetapi.vflset\/www-widgetapi.js';`))
 	case strings.HasPrefix(r.URL.Path, "/s/player/"+hash+"/") && strings.HasSuffix(r.URL.Path, playerPath) && !broken:
 		f.downloads.Add(1)
@@ -83,7 +89,7 @@ printf '%s\n' '` + string(answer) + `'
 	return runs
 }
 
-func countRuns(t *testing.T, runs string) int {
+func countRuns(t rapid.TB, runs string) int {
 	t.Helper()
 	data, err := os.ReadFile(runs)
 	if os.IsNotExist(err) {
@@ -93,6 +99,19 @@ func countRuns(t *testing.T, runs string) int {
 		t.Fatal(err)
 	}
 	return strings.Count(string(data), "run")
+}
+
+// expire waits for the work behind the player and makes the next check due.
+func expire(s *Solver) {
+	s.mu.Lock()
+	run := s.running
+	s.mu.Unlock()
+	if run != nil {
+		<-run.done
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.checked = time.Time{}
 }
 
 // challenge draws a challenge the way YouTube writes them: URL-safe base64.
@@ -138,23 +157,123 @@ func TestAPlayerIsRewrittenOncePerVersion(t *testing.T) {
 		t.Errorf("two sessions rewrote the player %d times and downloaded it %d times; want once each", got, downloads)
 	}
 
-	youtube.set("5e6f7a8b", true)
-	again.checked = time.Time{}
-	if player, err := again.Player(ctx); err != nil || player.Hash() != "1a2b3c4d" {
-		t.Errorf("with the new player unavailable, got %v, %v; want the previous player", player, err)
-	}
-
-	for _, hash := range []string{"5e6f7a8b", "9c0d1e2f"} {
-		youtube.set(hash, false)
-		again.checked = time.Time{}
-		if player, err := again.Player(ctx); err != nil || player.Hash() != hash {
-			t.Fatalf("got player %v, %v; want %s", player, err, hash)
+	for _, next := range []struct {
+		hash   string
+		broken bool
+	}{{"5e6f7a8b", true}, {"5e6f7a8b", false}, {"9c0d1e2f", false}} {
+		youtube.set(next.hash, next.broken)
+		expire(again)
+		old, err := again.Player(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if newer := again.Newer(ctx, old); next.broken && newer != nil || !next.broken && (newer == nil || newer.Hash() != next.hash) {
+			t.Fatalf("after player %s, YouTube's player %s (unavailable: %t) brought %v", old.Hash(), next.hash, next.broken, newer)
 		}
 	}
-	saved, _ := filepath.Glob(filepath.Join(dir, "*.js"))
+	expire(again)
+	saved := savedPlayers(dir)
 	if len(saved) != keepPlayers || strings.Contains(strings.Join(saved, " "), "1a2b3c4d") {
 		t.Errorf("after three players the cache holds %v; want the two newest", saved)
 	}
+}
+
+func TestThePlayerAtHandPlaysWhileTheNextOneIsPrepared(t *testing.T) {
+	const old, next = "1a2b3c4d", "5e6f7a8b"
+	runs := addRuntime(t, "node")
+	rapid.Check(t, func(t *rapid.T) {
+		dir, err := os.MkdirTemp("", "playerjs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		youtube := &fakeYouTube{hash: old}
+		server := httptest.NewServer(youtube)
+		hold := make(chan struct{})
+		release := sync.OnceFunc(func() { close(hold) })
+		defer func() { release(); server.Close(); _ = os.RemoveAll(dir) }()
+		// A regression waits for the held check, so the deadline only ends a failure.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		solver := New(server.URL)
+		solver.UseDir(dir)
+		if err := solver.Prepare(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if rapid.Bool().Draw(t, "unusable") {
+			// A version between them whose rewrite does not run must not push out the old one.
+			if err := save(dir, "0f0f0f0f-20795.js", "(("); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if rapid.Bool().Draw(t, "relaunched") {
+			solver = New(server.URL)
+			solver.UseDir(dir)
+		}
+		expire(solver)
+
+		changed, broken := rapid.Bool().Draw(t, "changed"), rapid.Bool().Draw(t, "broken")
+		youtube.mu.Lock()
+		youtube.hold, youtube.broken = hold, broken
+		if changed {
+			youtube.hash = next
+		}
+		youtube.mu.Unlock()
+		youtube.checks.Store(0)
+		ran := countRuns(t, runs)
+
+		var used *Player
+		for range rapid.IntRange(1, 4).Draw(t, "songs") {
+			if used, err = solver.Player(ctx); err != nil || used.Hash() != old {
+				t.Fatalf("during the check, got player %v, %v; want the one at hand", used, err)
+			}
+		}
+		doubted := rapid.Bool().Draw(t, "doubted")
+		waited := make(chan string, 1)
+		if doubted {
+			solver.Doubt(old)
+			go func() {
+				player, err := solver.Player(ctx)
+				if err != nil {
+					waited <- err.Error()
+					return
+				}
+				waited <- player.Hash()
+			}()
+			runtime.Gosched()
+			select {
+			case got := <-waited:
+				t.Fatalf("a doubted player did not wait for the check: got %s", got)
+			default:
+			}
+		}
+		release()
+
+		want, wantRuns := old, 0
+		if changed && !broken {
+			want, wantRuns = next, 1
+		}
+		got := old
+		if newer := solver.Newer(ctx, used); newer != nil {
+			got = newer.Hash()
+		}
+		if got != want {
+			t.Fatalf("changed=%t broken=%t: the check brought player %s, want %s", changed, broken, got, want)
+		}
+		if doubted {
+			if got := <-waited; got != want {
+				t.Fatalf("changed=%t broken=%t: after a doubt, got player %s, want %s", changed, broken, got, want)
+			}
+		}
+		expire(solver)
+		if youtube.checks.Load() != 1 || countRuns(t, runs)-ran != wantRuns {
+			t.Fatalf("made %d checks and %d rewrites; want 1 and %d", youtube.checks.Load(), countRuns(t, runs)-ran, wantRuns)
+		}
+		for _, hash := range []string{old, want} {
+			if _, err := loadTrimmed(dir, hash); err != nil {
+				t.Fatalf("player %s is no longer saved: %v", hash, err)
+			}
+		}
+	})
 }
 
 // trimmablePlayer reverses n and upper-cases sig, but doubles a challenge that
