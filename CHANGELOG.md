@@ -9,11 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
+- **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
 
 ### Fixed
 
 - **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
 - **Waiting plays outlast a broken scrobble server.** When ListenBrainz or Last.fm rejected everything Meiro sent, Meiro dropped every play that waited. It now keeps them, and drops a rejected play only after the service accepts a later one.
+- **Downloads survive a power cut.** If the power went out within seconds of a download, Meiro could keep an empty song that never played. Meiro now makes sure the disk has the whole song before it lists the download.
 
 ## [0.9.8] - 2026-12-25
 
