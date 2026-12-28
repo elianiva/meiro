@@ -71,6 +71,11 @@ type pageData struct {
 	// refresh loads the page again behind what it shows. It is set from the
 	// visit that found the page too old until a load of it answers.
 	refresh func()
+	// land puts the new page a refresh brought in place of what p shows, while
+	// that waits. Whatever makes the refresh start over or end drops it.
+	land func()
+	// saved says that the page still shows the Home of the last run.
+	saved bool
 }
 
 func newPageData() *pageData {
@@ -270,6 +275,9 @@ func (a *app) loadPage(r *route, id string) {
 			return
 		}
 		a.applyPage(p, r, path, client, result)
+		if r.id == routeHome {
+			a.saveHome(client, result)
+		}
 		a.syncCollectionDownload(p, r, id)
 		if r.id == routePlaylist {
 			token, suggestions := playlistContinuations(feed.sections, feed.more)
@@ -290,13 +298,17 @@ func (a *app) checkRefused(err error, client *youtube.Client) {
 // refreshPage starts the refresh the page shown waits for, if any, over again.
 // It waits while a change to the account is being written: an answer from
 // before the change would undo it on the page. Call it as a write starts and
-// as it ends.
+// as it ends. The saved Home of an account also waits for the session.
 func (a *app) refreshPage() {
 	p := a.page.Peek()
 	if p.refresh == nil {
 		return
 	}
 	a.pageLoad.stop()
+	p.land = nil
+	if a.awaitsSession(p) {
+		return
+	}
 	if len(a.writing) == 0 && len(a.playlistWriting) == 0 {
 		p.refresh()
 	}
@@ -328,12 +340,22 @@ func (a *app) loadBehind(p *pageData, r *route, id, path string) {
 		rest, err := readWholePlaylist(ctx, client, token, suggestions)
 		return answer{page, rest}, err
 	}, func(got answer, err error) {
-		p.refresh = nil
 		if err != nil {
+			p.refresh = nil
 			log.Printf("refreshing %s: %v", path, err)
 			a.checkRefused(err, client)
+			a.homeRefreshFailed(p)
 			return
 		}
+		if r.id == routeHome {
+			a.saveHome(client, got.page)
+			a.replaceHome(p, got.page, func() {
+				p.refresh, p.land, p.saved = nil, nil, false
+				a.applyPage(p, r, path, client, got.page)
+			})
+			return
+		}
+		p.refresh = nil
 		defer p.changed()
 		a.applyPage(p, r, path, client, got.page)
 		if r.id == routePlaylist {
@@ -573,7 +595,7 @@ func (a *app) loadMore() {
 	p := a.page.Peek()
 	if p.refresh != nil {
 		// What comes next belongs after what is shown, not after a new page.
-		p.refresh = nil
+		p.refresh, p.land = nil, nil
 		a.pageLoad.stop()
 	}
 	p.changed()

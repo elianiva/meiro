@@ -1,7 +1,6 @@
 package main
 
 import (
-	"hash/fnv"
 	"slices"
 	"time"
 
@@ -17,32 +16,11 @@ const restoreEndGuard = 2 * time.Second
 
 type playbackSave struct {
 	writer playstate.Writer
-	last   queueMark
+	edits  int // the queue's count when it was last saved
 	lastAt time.Duration
-	saved  bool
-}
-
-type queueMark struct {
-	tracks       uint64
-	index        int
-	recStart     int
-	playNext     string
-	source       string
-	playlistMore string
-	dislikes     uint64
-}
-
-func (q *queueData) mark() queueMark {
-	h, d := fnv.New64a(), fnv.New64a()
-	for _, item := range q.items {
-		_, _ = h.Write([]byte(item.VideoID))
-		_, _ = h.Write([]byte{0})
-		if item.Like == youtube.Disliked {
-			_, _ = d.Write([]byte(item.VideoID))
-			_, _ = d.Write([]byte{0})
-		}
-	}
-	return queueMark{h.Sum64(), q.index, q.recStart, q.playNext, q.source, q.playlistMore, d.Sum64()}
+	// written is set once this run has written the queue, so its file is the
+	// one that a position belongs to.
+	written bool
 }
 
 func (q *queueData) dislikes() []string {
@@ -103,7 +81,7 @@ func (a *app) restorePlayback(path string) {
 	}
 	a.scrub, a.resumeID = position.Seconds(), item.VideoID
 	a.resetUpNext(youtube.UpNextOptions{VideoID: item.VideoID})
-	a.playSave.last, a.playSave.lastAt, a.playSave.saved = a.queue.mark(), position, true
+	a.playSave.edits, a.playSave.lastAt = a.queue.edits, position
 }
 
 func (a *app) playbackPosition() time.Duration {
@@ -118,17 +96,24 @@ func (a *app) playbackPosition() time.Duration {
 
 func (a *app) persistPlayback() { a.savePlayback(positionStep) }
 
+// savePlayback writes the queue if it was edited, which a change of song is
+// too, and only the position if that moved by step. A step of 0, at quit,
+// writes everything, so the queue's file alone tells where playback was.
 func (a *app) savePlayback(step time.Duration) {
 	if a.current.Peek().VideoID == "" || a.queue.len() == 0 {
 		return
 	}
-	s := &a.playSave
-	mark, position := a.queue.mark(), a.playbackPosition()
-	moved := position - s.lastAt
-	if s.saved && mark == s.last && moved > -step && moved < step {
+	s, position := &a.playSave, a.playbackPosition()
+	edited, moved := a.queue.edits != s.edits, position-s.lastAt
+	if !edited && moved > -step && moved < step {
 		return
 	}
-	s.last, s.lastAt, s.saved = mark, position, true
+	s.edits, s.lastAt = a.queue.edits, position
+	if !edited && s.written && step > 0 {
+		s.writer.SavePosition(position)
+		return
+	}
+	s.written = true
 	state := a.queue.state(position)
 	state.Episodes = a.episodes
 	s.writer.Save(state)
