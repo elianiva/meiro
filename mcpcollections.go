@@ -491,6 +491,7 @@ func (a *app) invalidateMCPLibraryWrite() {
 	a.pages.Clear()
 	a.knownPlaylists = knownPlaylists{}
 	a.dismissAddToPlaylist()
+	a.refreshPage()
 }
 
 func (a *app) finishMCPLibrary(op *mcpLibraryOp, result mcpLibraryResult) {
