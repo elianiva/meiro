@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
 - **Playing a long queue writes far less to disk.** Meiro used to write the whole queue again about every 10 seconds, only to note how far the song had played. With 10,000 songs that came to about 2 GB an hour. It now writes the queue when the song or the queue changes, and keeps the position in a small file of its own.
+- **Playing a long queue writes far less to disk.** Meiro used to write the whole queue again about every 10 seconds, only to note how far the song had played. With 10,000 songs that came to about 2 GB an hour. It now writes the queue when the queue changes, and keeps your place in a small file of its own. If you go back to an older version, it opens your queue at the song that played when the queue last changed.
+- **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
+
+### Fixed
+
+- **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
 
 ## [0.9.8] - 2026-12-25
 
