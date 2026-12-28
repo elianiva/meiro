@@ -512,6 +512,8 @@ What Meiro keeps on your device:
 - **Settings**, **listening history** (the latest plays, used for History and
   the stats), and the **playback state**, in the app's user data folder.
   Settings has a button to clear the history.
+- **The last Home page**, in a file readable only by your user, so that it
+  shows at once at the next start. **Sign out** and switching accounts delete it.
 - **Your session**, if you sign in, in a file readable only by your user,
   encrypted with a key in the system credential store when there is one.
   **Sign out** removes it.

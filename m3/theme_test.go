@@ -98,3 +98,59 @@ func TestFocusHoverAndRadiusSpringsFollowGeneratedTheme(t *testing.T) {
 		}
 	})
 }
+
+// A row that a list makes later follows the window's theme, whichever parts
+// of the window came and went before.
+func TestAThemeOutlivesTheOtherPartsOfTheWindow(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		th := New(Config{Seed: style.RGB(rapid.Byte().Draw(t, "r"), rapid.Byte().Draw(t, "g"), rapid.Byte().Draw(t, "b")), Mode: Dark}, false)
+		parts := make([]*ui.Signal[int], rapid.IntRange(1, 4).Draw(t, "parts"))
+		for i := range parts {
+			parts[i] = ui.NewSignal(1)
+		}
+		row := ui.NewSignal(false)
+		var c *ui.Context
+		var got *Theme
+		tt := ui.NewTester(func() {
+			c = ui.Current()
+			ProvideLive(func() *Theme { return th })
+			ui.DynamicOn(row.Get, func(on bool) {
+				if on {
+					got = source()()
+				}
+			})
+			for _, part := range parts {
+				ui.DynamicOn(part.Get, func(build int) {
+					if build > 0 {
+						ProvideLive(func() *Theme { return th })
+					}
+				})
+			}
+		}, 200, 200)
+		tt.Frame()
+		for range rapid.IntRange(0, 12).Draw(t, "changes") {
+			part := rapid.SampledFrom(parts).Draw(t, "part")
+			if rapid.Bool().Draw(t, "goes") {
+				part.Set(0)
+			} else {
+				part.Set(part.Peek() + 1)
+			}
+			tt.Frame()
+		}
+		row.Set(true)
+		tt.Frame()
+		if got != th {
+			t.Fatal("a row made later does not follow the window's theme")
+		}
+		shown, kept := 1, 0
+		for _, part := range parts {
+			shown += min(part.Peek(), 1)
+		}
+		for p := active[c]; p != nil; p = p.under {
+			kept++
+		}
+		if kept != shown {
+			t.Fatalf("the window keeps %d themes for %d parts", kept, shown)
+		}
+	})
+}

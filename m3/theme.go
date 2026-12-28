@@ -76,9 +76,12 @@ var (
 	active   = map[*ui.Context]*provider{}
 )
 
-// provider is one window's theme source, so the window's cleanup can tell its
-// own entry from a newer one still in use.
-type provider struct{ get func() *Theme }
+// provider is the theme source that one part of a window gave, over the one
+// that the window had before.
+type provider struct {
+	get   func() *Theme
+	under *provider
+}
 
 // window is the context of the window being made or handled, nil outside.
 func window() (c *ui.Context) {
@@ -86,21 +89,31 @@ func window() (c *ui.Context) {
 	return ui.Current()
 }
 
-// provide records get for the window being made, and drops it when that
-// window's view goes, as the app does for its own per-window maps. A window
-// that closes and opens again must not leave the old theme and its window
-// behind.
+// provide records get for the window being made, and drops it when the part
+// of the view that gave it goes. The parts that stay keep theirs: a list in
+// one of them still makes rows. A window that closes and opens again must not
+// leave the old theme and its window behind.
 func provide(get func() *Theme) {
-	c, p := window(), &provider{get}
+	c := window()
 	activeMu.Lock()
+	p := &provider{get, active[c]}
 	active[c] = p
 	activeMu.Unlock()
 	ui.OnCleanup(func() {
 		activeMu.Lock()
-		if active[c] == p {
-			delete(active, c)
+		defer activeMu.Unlock()
+		top := active[c]
+		for at := &top; *at != nil; at = &(*at).under {
+			if *at == p {
+				*at = p.under
+				break
+			}
 		}
-		activeMu.Unlock()
+		if top == nil {
+			delete(active, c)
+		} else {
+			active[c] = top
+		}
 	})
 }
 

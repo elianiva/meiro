@@ -44,6 +44,7 @@ func (a *app) createNewPlaylist() {
 		return
 	}
 	client, song := a.client(), d.song
+	finish := a.startDesktopPlaylistWrite(newPlaylistID)
 	d.busy.Set(true)
 	d.err.Set("")
 	type created struct {
@@ -54,6 +55,8 @@ func (a *app) createNewPlaylist() {
 		id, err := client.CreatePlaylist(ctx, name, song.VideoID)
 		return created{id, err}
 	}, func(r created) {
+		// Last, so that a library loading again cannot list the playlist twice.
+		defer finish()
 		d.busy.Set(false)
 		open := a.newPlaylist.Peek() == d
 		switch {
@@ -62,6 +65,7 @@ func (a *app) createNewPlaylist() {
 		case r.err != nil:
 			a.say("Could not create “" + name + "”: " + firstLine(r.err.Error()))
 		default:
+			a.pages.Clear()
 			a.showPlaylist(r.id, name)
 			if open {
 				a.newPlaylist.Set(nil)
@@ -125,7 +129,6 @@ func (a *app) showPlaylist(id, name string) {
 		feed.sections[0].Items = append([]youtube.MusicItem{item}, feed.sections[0].Items...)
 	}
 	a.page.Peek().changed()
-	a.refreshPage()
 }
 
 type deletePlaylistState struct {
@@ -231,12 +234,7 @@ func (a *app) forgetPlaylist(id string) {
 	same := func(item youtube.MusicItem) bool {
 		return strings.TrimPrefix(item.Target().ID, "VL") == gone
 	}
-	// A kept page shows again whatever its age, so none may list the playlist.
-	for location := range a.pages.All() {
-		if r, at := a.routeAt(location); r.id == routeLibrary || r.id == routePlaylist && strings.TrimPrefix(at, "VL") == gone {
-			a.pages.Delete(location)
-		}
-	}
+	a.pages.Clear()
 	if r, current := a.route(); r.id == routePlaylist && strings.TrimPrefix(current, "VL") == gone {
 		a.page.Peek().loadedAt = time.Time{}
 		a.navigate(routeLibrary)
@@ -276,7 +274,7 @@ func (a *app) openAddToPlaylist(item youtube.MusicItem) {
 	}
 	a.addToPlaylist.Set(d)
 	startTask(a, &d.load, writeTimeout, func(ctx context.Context) (*youtube.BrowseResult, error) {
-		return client.StreamLibrary(ctx)
+		return client.StreamLibrary(ctx, client.ContinueBrowse, nil)
 	}, func(library *youtube.BrowseResult, err error) {
 		d.loading.Set(false)
 		if err != nil {
@@ -345,6 +343,7 @@ func (a *app) removeFromPlaylist(playlistID string, item youtube.MusicItem) {
 			a.say("Could not remove “" + item.Title + "” from playlist: " + firstLine(err.Error()))
 			return
 		}
+		a.pages.Clear()
 		a.say("Removed “" + item.Title + "” from playlist")
 		if route, currentID := a.route(); route.id == routePlaylist && currentID == playlistID {
 			a.loadPage(route, playlistID)
