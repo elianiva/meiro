@@ -11,6 +11,7 @@ go_library(
     deps = [
         "//internal/lru",
         "//m3",
+        "//youtube",
         "@com_github_egoist_mygo//style",
         "@com_github_egoist_mygo//ui",
         "@org_golang_x_image//draw",

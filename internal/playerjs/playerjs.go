@@ -31,6 +31,7 @@ import (
 
 	"github.com/elianiva/meiro/internal/fsutil"
 	"github.com/elianiva/meiro/internal/proc"
+	"github.com/elianiva/meiro/youtube"
 )
 
 // The solver scripts come from the yt-dlp-ejs release that yt-dlp 2026.12.12
@@ -88,7 +89,7 @@ type refresh struct {
 
 // New returns a solver that reads players from origin, which is Origin outside tests.
 func New(origin string) *Solver {
-	return &Solver{http: http.DefaultClient, origin: origin}
+	return &Solver{http: &http.Client{Transport: youtube.Transport}, origin: origin, turn: make(chan struct{}, 1)}
 }
 
 // UseDir keeps rewritten players in dir, so a new session skips the rewrite.
@@ -349,7 +350,7 @@ func (s *Solver) get(ctx context.Context, target string, limit int64) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	resp, err := s.http.Do(req)
+	resp, err := youtube.DoRead(s.http, req, limit+1)
 	if err != nil {
 		return nil, err
 	}

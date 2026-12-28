@@ -25,6 +25,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 
 	"github.com/elianiva/meiro/m3"
+	"github.com/elianiva/meiro/youtube"
 )
 
 const thumbBudget = 24 << 20
@@ -337,7 +338,7 @@ func (t *Cache) download(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	response, err := t.client.Do(request)
+	response, err := youtube.DoRead(t.client, request, thumbLimit+1)
 	if err != nil {
 		return nil, err
 	}
