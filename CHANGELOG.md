@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Waiting plays outlast a broken scrobble server.** When ListenBrainz or Last.fm rejected everything Meiro sent, Meiro dropped every play that waited. It now keeps them, and drops a rejected play only after the service accepts a later one.
 - **A damaged downloads list no longer costs you the songs.** When Meiro could not read `downloads.json`, a later launch deleted every downloaded song. Meiro now keeps the audio files and saves the damaged list beside them.
 - **Downloads survive a power cut.** If the power went out within seconds of a download, Meiro could keep an empty song that never played. Meiro now makes sure the disk has the whole song before it lists the download.
+- **Going back after a playlist edit shows the edit.** If you left the page before YouTube Music confirmed that you removed a song or created a playlist, going back showed the old songs, or a library without the new playlist. Going back to Home could also offer a playlist that you had deleted.
 
 ## [0.9.8] - 2026-12-25
 

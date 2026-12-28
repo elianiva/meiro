@@ -426,3 +426,63 @@ func TestAnOldHomeKeepsTheShelvesAddedToIt(tb *testing.T) {
 		r.must(p.loadedAt.After(old) && slices.Equal(got, titles) && (p.feed.more != "") == (more+1 < pages), "home came back with %q (more %q), want %q", got, p.feed.more, titles)
 	})
 }
+
+// A playlist edit that YouTube answers after the listener left leaves no page
+// from before it to go back to.
+func TestPlaylistEditsDropThePagesFromBefore(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", rapid.IntRange(2, 9).Draw(t, "songs")), pageSize: 9}}
+		a := changingApp(r, m)
+		tt := open(r, a, "/playlist/VLPL_rapid")
+		a.router.Push("/library")
+		tt.Frame()
+		library := a.page.Peek()
+		refreshing := rapid.Bool().Draw(t, "the library loads again meanwhile")
+		if refreshing {
+			a.router.Push("/settings")
+			tt.Frame()
+			library.loadedAt = library.loadedAt.Add(-pageCacheTTL)
+		}
+		old := library.loadedAt
+		var held []func()
+		a.run = func(work func()) { held = append(held, work) }
+		if refreshing {
+			a.router.Back()
+			tt.Frame()
+		}
+		switch rapid.SampledFrom([]string{"remove", "create", "delete"}).Draw(t, "edit") {
+		case "remove":
+			gone := m.tracks[0]
+			gone.PlaylistSetID = "set"
+			a.removeFromPlaylist("VLPL_rapid", gone)
+		case "create":
+			a.openNewPlaylist(youtube.MusicItem{})
+			a.newPlaylist.Peek().name.Set("Brand new")
+			a.createNewPlaylist()
+		case "delete":
+			a.askDeletePlaylist("PL_rapid", "Rapid playlist")
+			a.confirmDeletePlaylist()
+		}
+		if refreshing {
+			held[0]()
+			r.must(library.loadedAt.Equal(old), "an answer from before the edit reached the library")
+			held = held[1:]
+		}
+		a.router.Push("/explore")
+		tt.Frame()
+		for len(held) > 0 {
+			work := held[0]
+			held = held[1:]
+			work()
+		}
+		a.run = func(work func()) { work() }
+		m.tracks = m.tracks[1:]
+		for _, path := range []string{"/library", "/playlist/VLPL_rapid"} {
+			reads := m.reads
+			a.router.Push(path)
+			tt.Frame()
+			r.must(m.reads > reads, "%s from before the edit came back", path)
+		}
+		r.must(slices.Equal(ids(a.page.Peek().playable), ids(m.tracks)), "the playlist shows %v", ids(a.page.Peek().playable))
+	})
+}
