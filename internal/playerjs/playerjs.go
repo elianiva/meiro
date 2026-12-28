@@ -89,7 +89,7 @@ type refresh struct {
 
 // New returns a solver that reads players from origin, which is Origin outside tests.
 func New(origin string) *Solver {
-	return &Solver{http: &http.Client{Transport: youtube.Transport}, origin: origin, turn: make(chan struct{}, 1)}
+	return &Solver{http: &http.Client{Transport: youtube.Transport}, origin: origin}
 }
 
 // UseDir keeps rewritten players in dir, so a new session skips the rewrite.
