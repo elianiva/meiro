@@ -15,6 +15,7 @@ import (
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/lru"
 	"github.com/elianiva/meiro/internal/playstate"
+	"github.com/elianiva/meiro/player"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -499,9 +500,9 @@ func (a *app) seek(position time.Duration) {
 }
 
 func (a *app) applySeek() {
-	at := a.seekTarget
+	at, playing := a.seekTarget, a.playing
 	startTask(a, &a.seeking, noTimeout, func(ctx context.Context) (time.Duration, error) {
-		a.player.SeekContext(ctx, at)
+		a.player.SeekContext(ctx, at, a.cachedCopy(playing))
 		return at, nil
 	}, func(applied time.Duration, _ error) {
 		a.seekVersion++
@@ -514,6 +515,16 @@ func (a *app) applySeek() {
 			a.applySeek()
 		}
 	})
+}
+
+// cachedCopy is the cached file of a song that started as a stream, once its
+// download is complete. It touches the disk, so call it off the main thread.
+func (a *app) cachedCopy(playing playingAudio) player.Copy {
+	if playing.file {
+		return player.Copy{}
+	}
+	path, _ := a.currentAudioCache().Get(playing.videoID)
+	return player.Copy{URL: playing.url, Path: path}
 }
 
 func (a *app) togglePlay() {
@@ -621,9 +632,9 @@ func (a *app) applySpeed() {
 	if a.starting() {
 		return
 	}
-	speed := a.speedFor(a.current.Peek())
+	speed, playing := a.speedFor(a.current.Peek()), a.playing
 	startTask(a, &a.speeding, noTimeout, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, a.player.SetSpeed(ctx, speed)
+		return struct{}{}, a.player.SetSpeed(ctx, speed, a.cachedCopy(playing))
 	}, func(struct{}, error) {
 		a.syncSystemMedia()
 	})

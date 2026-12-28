@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -875,6 +876,68 @@ func TestABrokenStreamResumesFromItsPosition(t *testing.T) {
 	waitFor(t, func() bool { a.update(a.poll); return a.player.Playing() && a.player.Failure() == "" })
 	must(t, res.count("a") == 2, "resolved %d times, want 2", res.count("a"))
 	must(t, a.player.Position() >= 12*time.Second && a.playErr.Peek() == "" && a.current.Peek().VideoID == "a", "position=%v playErr=%q current=%q", a.player.Position(), a.playErr.Peek(), a.current.Peek().VideoID)
+}
+
+// Once the song is in the cache, a seek or a speed change reads the file. A
+// file that is gone or unreadable by then sends it back to the stream.
+func TestSeeksAndSpeedChangesLeaveTheStreamForTheCachedFile(t *testing.T) {
+	const length = 120
+	song, err := os.ReadFile(playbackTone(t, length))
+	must(t, err == nil, "read the tone: %v", err)
+	var streamed atomic.Int32
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Icy-Metadata") != "" { // ffmpeg, not the cache
+			streamed.Add(1)
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(song))
+	}))
+	defer media.Close()
+	rootUICheck(t, func(t *rapid.T, r *rootUIRapidTB) {
+		file := rapid.SampledFrom([]string{"kept", "deleted", "unreadable", "in the old folder"}).Draw(t, "file")
+		a, res := playbackApp(r)
+		res.url = func(id string, _ int) (string, error) { return media.URL + "/" + id, nil }
+		cache, _, err := audio.Open(r.TempDir(), 2)
+		must(t, err == nil, "open the audio cache: %v", err)
+		r.Cleanup(cache.Close)
+		a.replaceAudioCache(cache)
+		a.play(tracks("a")[0], nil)
+		pollUntil(r, a, "sound", func() bool { return a.player.Position() > 0 })
+		a.player.Pause()
+		var path string
+		waitFor(r, func() bool { var ok bool; path, ok = cache.Get("a"); return ok })
+
+		for _, change := range rapid.SliceOfN(rapid.SampledFrom([]string{"seek", "speed"}), 1, 3).Draw(t, "changes") {
+			switch file {
+			case "deleted":
+				_ = os.Remove(path)
+			case "unreadable":
+				if _, err := os.Stat(path); err == nil {
+					must(t, os.WriteFile(path, []byte("not a song"), 0o600) == nil, "could not spoil %s", path)
+				}
+			case "in the old folder":
+				other, _, err := audio.Open(r.TempDir(), 2)
+				must(t, err == nil, "open the other audio cache: %v", err)
+				r.Cleanup(other.Close)
+				a.replaceAudioCache(other)
+				cache.Purge()
+			}
+			before, want := streamed.Load(), a.player.Position()
+			if change == "seek" {
+				want = time.Duration(rapid.IntRange(0, length/2).Draw(t, "second")) * time.Second
+				a.seek(want)
+			} else {
+				a.setSpeed(rapid.SampledFrom(playbackSpeeds).Filter(func(v float64) bool { return v != a.player.Speed() }).Draw(t, "speed"))
+			}
+			// The device may still take what it was reading as it paused.
+			got := a.player.Position()
+			must(t, a.player.Paused() && got >= want && got < want+time.Second, "%s: paused=%v at %v, want %v", change, a.player.Paused(), got, want)
+			a.player.Resume()
+			pollUntil(r, a, "sound after the "+change, func() bool { return a.player.Position() > got })
+			a.player.Pause()
+			must(t, a.playErr.Peek() == "" && a.current.Peek().VideoID == "a", "%s with the file %s: playErr=%q current=%q", change, file, a.playErr.Peek(), a.current.Peek().VideoID)
+			must(t, (streamed.Load() == before) == (file == "kept"), "%s with the file %s asked the stream %d times", change, file, streamed.Load()-before)
+		}
+	})
 }
 
 func TestAPodcastEpisodeComesBackWhereItStopped(t *testing.T) {
