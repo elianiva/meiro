@@ -6,9 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Speed dial on Home.** When signed in, Home now shows YouTube Music's Speed dial as a scrollable shelf of squircle artwork tiles with overlaid titles above the other shelves.
+
 ### Changed
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
+- **Line-timed lyrics show up to two seconds sooner.** Meiro shows them as soon as it finds them, and replaces them once if a slower source times every word. The line being sung stays in the middle.
+- **Lyrics no longer wait for a source that hangs.** When one lyrics source stopped answering, Meiro threw away what the others had found, took over four seconds and often said that a song had no lyrics. It now shows their lyrics after half a second.
+- **The next song's lyrics open at once more often.** Meiro looks them up while the song before plays, but asked for them again when the player and the list disagreed on the length by a second.
 - **Songs start without waiting for a new YouTube player.** When YouTube ships a new version of its player, Meiro keeps playing with the one it has and prepares the new version in the background. Before, the next streamed song could wait several seconds, most often with “Audio from account” on.
 - **Playing a long queue writes far less to disk.** Meiro used to write the whole queue again about every 10 seconds, only to note how far the song had played. With 10,000 songs that came to about 2 GB an hour. It now writes the queue when the song or the queue changes, and keeps the position in a small file of its own.
 - **Fewer requests while recommendations fail.** On the last song of the queue with Auto-play on, Meiro asked YouTube Music for recommendations four times a second while offline or after a reply without songs. It now waits longer between tries, up to 15 seconds after a failed one, up to two minutes after a reply without songs, and as long as YouTube Music asks when it limits requests. Opening Up next, pressing Next, changing the queue, or reaching the end of the song still asks right away.
@@ -27,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Lyrics found on the second try show up.** For a song listed without a length, the Lyrics tab could keep saying "No lyrics for this song" after Meiro learned the length and found them.
 - **Cards keep the colors of your theme.** After another part of the window closed or changed, cards that appeared as you scrolled could take the default purple colors instead of yours.
 - **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
 - **Waiting plays outlast a broken scrobble server.** When ListenBrainz or Last.fm rejected everything Meiro sent, Meiro dropped every play that waited. It now keeps them, and drops a rejected play only after the service accepts a later one.

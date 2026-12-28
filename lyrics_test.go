@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -90,8 +91,124 @@ func TestLyricsUseTheCreditedArtistOnceTheLengthIsKnown(t *testing.T) {
 		a.refreshLyrics()
 		a.loadLyrics()
 		want := []lyrics.Query{{Title: title, Artist: artist, Album: album}, {Title: title, Artist: artist, Album: album, Duration: known}}
-		if len(asked) != 2 || asked[0] != want[0] || asked[1] != want[1] || len(a.nowPlaying.lyrics.synced) != 1 || a.nowPlaying.lyrics.footer != "Source: Better Lyrics" {
-			t.Fatalf("lookups %+v, want %+v; lyrics %#v from %q", asked, want, a.nowPlaying.lyrics.synced, a.nowPlaying.lyrics.footer)
+		if len(asked) != 2 || asked[0] != want[0] || asked[1] != want[1] || len(a.nowPlaying.lyrics.synced) != 1 || a.nowPlaying.lyrics.footer != "Source: Better Lyrics" || a.nowPlaying.lyrics.err != "" {
+			t.Fatalf("lookups %+v, want %+v; lyrics %#v from %q, error %q", asked, want, a.nowPlaying.lyrics.synced, a.nowPlaying.lyrics.footer, a.nowPlaying.lyrics.err)
+		}
+	})
+}
+
+func TestLyricsAskForTheLengthThePrefetchAskedFor(t *testing.T) {
+	a := newTestApp(t)
+	var asked []lyrics.Query
+	a.lyricsSource = func(_ context.Context, q lyrics.Query) (lyrics.Result, error) {
+		asked = append(asked, q)
+		return lyrics.Result{Synced: []lyrics.Line{{Text: "line"}}}, nil
+	}
+	seq := 0
+	rapid.Check(t, func(t *rapid.T) {
+		seq++
+		id := fmt.Sprintf("length-%d", seq)
+		listed := time.Duration(rapid.IntRange(30, 600).Draw(t, "listed")) * time.Second
+		playing := listed + time.Duration(rapid.IntRange(-20_000, 20_000).Draw(t, "off"))*time.Millisecond
+		a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: id + "-before", Title: "Before"}, {VideoID: id, Title: "Track", Artist: "Artist", Duration: clock(listed)}}, Index: 0, RecStart: -1})
+		a.current.Set(a.queue.current())
+		asked = nil
+		a.prefetchNextLyrics()
+		a.current.Set(a.queue.at(1))
+		a.total.Set(playing)
+		a.loadLyrics()
+		want := playing
+		if (playing - listed).Abs() < 2*time.Second {
+			want = listed // the same recording, so what the prefetch cached answers
+		}
+		if len(asked) != 2 || asked[0].Duration != listed || asked[1].Duration != want {
+			t.Fatalf("listed %v, playing %v: asked %+v, want %v then %v", listed, playing, asked, listed, want)
+		}
+	})
+}
+
+func TestTimedLyricsShowWhileTheLookupGoesOn(t *testing.T) {
+	a := newTestApp(t)
+	a.setMiniShown(true)
+	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
+	seq := 0
+	rapid.Check(t, func(t *rapid.T) {
+		seq++
+		id := fmt.Sprintf("early-%d", seq)
+		lines, step := lyricLines(t, rapid.IntRange(14, 24).Draw(t, "lines"))
+		static, skipped, scrolled := rapid.Bool().Draw(t, "static"), rapid.Bool().Draw(t, "skipped"), rapid.Bool().Draw(t, "scrolled")
+		late := rapid.IntRange(8, len(lines)-3).Draw(t, "line")
+		// The better lyrics have their own words, and may split the lines
+		// before the sung one another way.
+		var better []lyrics.Line
+		for i, line := range lines {
+			text := "better " + line.Text
+			better = append(better, lyrics.Line{At: line.At, Text: text, Words: []lyrics.Word{{At: line.At, Text: text}}})
+			if i < late && rapid.Bool().Draw(t, "split") {
+				better = append(better, lyrics.Line{At: line.At + step/2, Text: fmt.Sprintf("half %d", i)})
+			}
+		}
+		a.settings.StaticLyrics = static
+		a.touch(a.t.settings)
+		a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: id, Title: "Track"}, {VideoID: id + "-next", Title: "Next"}}, Index: 0, RecStart: -1})
+		a.current.Set(a.queue.current())
+		a.total.Set(lines[len(lines)-1].At + step)
+		a.resumeID, a.scrub = id, (lines[late].At + step/4).Seconds()
+		centered := func(when, text string) {
+			tt.Advance(time.Second)
+			line, ok := tt.Find(text)
+			mode, okMode := tt.Find("Synced lyrics")
+			footer, okFooter := tt.Find("Open Meiro")
+			if middle := (mode.Y + mode.H + footer.Y) / 2; !ok || !okMode || !okFooter || line.Y+line.H/2 < middle-32 || line.Y+line.H/2 > middle+32 {
+				t.Fatalf("%s: %q is at %.0f, want it in the middle at %.0f: %q", when, text, line.Y+line.H/2, middle, tt.Texts())
+			}
+		}
+		skip := func() {
+			a.current.Set(a.queue.at(1))
+			a.loadLyrics()
+		}
+		a.lyricsSource = func(ctx context.Context, q lyrics.Query) (lyrics.Result, error) {
+			if q.Title != "Track" {
+				return lyrics.Result{Synced: []lyrics.Line{{Text: "next song"}}}, nil
+			}
+			lyrics.Early(ctx, lyrics.Result{Source: "Early", Synced: lines})
+			tt.Frame()
+			if static {
+				if tt.HasText(lines[0].Text) {
+					t.Fatalf("static text showed before the lookup ended: %q", tt.Texts())
+				}
+			} else {
+				centered("early", lines[late].Text)
+				if scrolled {
+					tt.Scroll(ui.Point{X: miniWidth / 2, Y: miniHeight / 2}, 0, -200)
+					tt.Frame()
+				}
+			}
+			if skipped {
+				skip()
+				lyrics.Early(ctx, lyrics.Result{Source: "Early", Synced: lines})
+			}
+			return lyrics.Result{Source: "Better", Synced: better}, nil
+		}
+		a.nowPlaying.tab.Set(tabLyrics)
+		a.loadLyrics()
+		a.sync()
+		tt.Advance(time.Second)
+		l := &a.nowPlaying.lyrics
+		switch {
+		case skipped:
+			if !tt.HasText("next song") || len(l.synced) != 1 {
+				t.Fatalf("lyrics of the skipped song replaced those of the next one: %q", tt.Texts())
+			}
+		case static:
+			if l.text != lyrics.Text(better) || !tt.HasText(better[0].Text) {
+				t.Fatalf("static text is not that of the better lyrics: %q", tt.Texts())
+			}
+		default:
+			centered("upgraded", better[slices.IndexFunc(better, func(b lyrics.Line) bool { return b.At == lines[late].At })].Text)
+			if l.footer != "Source: Better" {
+				t.Fatalf("the lyrics name %q", l.footer)
+			}
 		}
 	})
 }
