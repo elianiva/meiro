@@ -45,6 +45,8 @@ type playback struct {
 
 	stream              task
 	aiCheck             task
+	aiAhead             task
+	aiAheadOf           *aiLookup // the last lookup of aiAhead
 	notificationArtwork task
 	notices             trackNotices
 	loudnessLoad        task

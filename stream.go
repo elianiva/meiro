@@ -298,15 +298,23 @@ type preloadedAudio struct {
 	resolvedAudio
 }
 
-func (a *app) following() (int, youtube.MusicItem, bool) {
+// following is the song that plays after this one, and the queue indexes that
+// lead to it: first those of the excluded songs that skipExcluded would pass on
+// the way, then its own. There are none when the track repeats.
+func (a *app) following() (path []int, next youtube.MusicItem, ok bool) {
 	if a.repeat.Peek() == repeatTrack {
-		return -1, a.current.Peek(), a.current.Peek().VideoID != ""
+		return nil, a.current.Peek(), a.current.Peek().VideoID != ""
 	}
-	i, ok := a.queue.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked)
-	if !ok {
-		return 0, youtube.MusicItem{}, false
+	q := a.queue.data() // moveTo on this copy leaves the queue as it is
+	i, ok := q.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked)
+	for ok && len(path) < len(q.items) {
+		path, next = append(path, i), q.moveTo(i)
+		if !a.excludesItem(next) {
+			return path, next, true
+		}
+		i, ok = q.next(a.settings.AutoPlay, a.repeat.Peek())
 	}
-	return i, a.queue.at(i), true
+	return nil, youtube.MusicItem{}, false
 }
 
 // holdsPrefetch reports whether next may yet be skipped, so nothing of it is
@@ -320,6 +328,7 @@ func (a *app) syncPreload() {
 	_, next, ok := a.following()
 	if ok && a.holdsPrefetch(next) {
 		ok = false
+		defer a.askAIAhead(next)
 	}
 	if held := a.player.Preloaded(); held != "" && (!ok || held != next.VideoID) {
 		a.player.CancelPreload()
@@ -359,14 +368,17 @@ func (a *app) syncPreload() {
 }
 
 func (a *app) followed(tag string) {
-	i, next, ok := a.following()
+	path, next, ok := a.following()
 	if !ok || next.VideoID != tag || a.preloaded.id != tag {
 		a.trackEnded()
 		return
 	}
 	found := a.preloaded
 	item := next
-	if i >= 0 {
+	if len(path) > 1 {
+		a.sayExcluded(a.queue.at(path[0]))
+	}
+	for _, i := range path {
 		item = a.queue.moveTo(i)
 	}
 	startAt, changed := a.enterTrack(item, true)

@@ -306,6 +306,7 @@ func (a *app) shutdown() {
 		a.stopTicking()
 		a.closeMCP()
 		a.aiCheck.stop()
+		a.aiAhead.stop()
 		a.notificationArtwork.stop()
 		a.finishEpisodeProgress(true)
 		a.savePlayback(0)

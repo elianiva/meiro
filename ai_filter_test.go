@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +24,8 @@ func resetAIFilterApp(t *rapid.T, a *app, r *resolved) {
 	t.Cleanup(resetFakes)
 	a.player.Stop()
 	a.aiCheck.stop()
+	a.aiAhead.stop()
+	a.aiAheadOf = nil
 	a.preload.stop()
 	a.streams.Reset()
 	a.aiFilter, a.run = newAIFilter(), func(work func()) { work() }
@@ -222,6 +229,268 @@ func TestAIFilterScansTheQueuePastFourMarkedSongs(t *testing.T) {
 		if int(aiChecks.Load()) != len(items) || human && (a.current.Peek().VideoID != "scan-human" || len(r.ids) != 1 || !r.asked("scan-human")) ||
 			!human && (a.player.Active() || a.aiCheck.busy() || len(r.ids) != 0) {
 			t.Fatalf("human=%v repeat=%v: lookups %d of %d, current %q resolved %v active %v checking %v", human, repeat, aiChecks.Load(), len(items), a.current.Peek().VideoID, r.ids, a.player.Active(), a.aiCheck.busy())
+		}
+	})
+}
+
+// aiAsks answers as fakeMusic does and counts, by song, the AI lookups that
+// reach YouTube. hold, if set, runs before each answer.
+type aiAsks struct {
+	mu    sync.Mutex
+	count map[string]int
+	hold  func(videoID string) error
+}
+
+func (m *aiAsks) RoundTrip(request *http.Request) (*http.Response, error) {
+	if err := request.Context().Err(); err != nil {
+		return nil, err
+	}
+	if request.Header.Get("X-YouTube-Client-Name") == "1" {
+		body, _ := io.ReadAll(request.Body)
+		request.Body = io.NopCloser(bytes.NewReader(body))
+		id := nextVideoID(string(body))
+		m.mu.Lock()
+		m.count[id]++
+		m.mu.Unlock()
+		if m.hold != nil {
+			if err := m.hold(id); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return fakeMusic{}.RoundTrip(request)
+}
+
+func aiAheadApp(t *testing.T) (*app, *resolved, *aiAsks) {
+	a, r := tonesApp(t, 60)
+	asks := &aiAsks{}
+	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: asks}})
+	return a, r, asks
+}
+
+func resetAIAhead(t *rapid.T, a *app, r *resolved, asks *aiAsks) {
+	resetAIFilterApp(t, a, r)
+	a.stream.stop()
+	a.settings.ExcludeAIGenerated = true
+	a.shuffle.Set(false)
+	a.repeat.Set(repeatOff)
+	a.notice = ""
+	asks.count, asks.hold = map[string]int{}, nil
+}
+
+func TestTheNextSongIsCheckedWhileOnePlays(t *testing.T) {
+	a, r, asks := aiAheadApp(t)
+	rapid.Check(t, func(t *rapid.T) {
+		resetAIAhead(t, a, r, asks)
+		marked := append([]bool{false}, rapid.SliceOfN(rapid.Bool(), 1, 6).Draw(t, "marked")...)
+		loop := rapid.Bool().Draw(t, "repeat queue")
+		items := tracks("n0", "n1", "n2", "n3", "n4", "n5", "n6")[:len(marked)]
+		wantAsks := map[string]int{}
+		want := -1
+		for i, item := range items {
+			if marked[i] {
+				markFakeAI(item.VideoID)
+			}
+			if want < 0 {
+				wantAsks[item.VideoID] = 1
+				if i > 0 && !marked[i] {
+					want = i
+				}
+			}
+		}
+		if want < 0 && loop {
+			want = 0
+		}
+		if loop {
+			a.repeat.Set(repeatQueue)
+		}
+		a.play(items[0], items)
+		a.update(a.poll)
+		a.update(a.poll)
+		ready := ""
+		if want >= 0 {
+			ready = items[want].VideoID
+		}
+		if a.player.Preloaded() != ready || !maps.Equal(asks.count, wantAsks) || a.notice != "" || a.current.Peek().VideoID != "n0" || !slices.Equal(ids(a.queue.items()), ids(items)) {
+			t.Fatalf("marked %v: readied %q, want %q; asked %v, want %v; notice %q, current %q, queue %v", marked, a.player.Preloaded(), ready, asks.count, wantAsks, a.notice, a.current.Peek().VideoID, ids(a.queue.items()))
+		}
+		if want < 0 {
+			a.trackEnded()
+			if a.player.Active() || a.starting() {
+				t.Fatalf("marked %v: playback went on after the last song", marked)
+			}
+		} else {
+			a.followed(ready)
+			if a.current.Peek().VideoID != ready || a.queue.index() != want || a.playing.videoID != ready {
+				t.Fatalf("marked %v: current %q at %d, want %q", marked, a.current.Peek().VideoID, a.queue.index(), ready)
+			}
+		}
+		notice := ""
+		if marked[1] {
+			notice = "Skipped Track n1: YouTube marks it as made with AI"
+		}
+		if a.notice != notice || !maps.Equal(asks.count, wantAsks) {
+			t.Fatalf("marked %v: notice %q, want %q; asked %v, want %v", marked, a.notice, notice, asks.count, wantAsks)
+		}
+		for _, id := range r.ids {
+			if fakeMarksAI(id) {
+				t.Fatalf("marked %v: fetched the audio of %s", marked, id)
+			}
+		}
+	})
+}
+
+func TestNextWaitsForTheLookupThatIsOut(t *testing.T) {
+	a, r, asks := aiAheadApp(t)
+	rapid.Check(t, func(t *rapid.T) {
+		resetAIAhead(t, a, r, asks)
+		answer := rapid.SampledFrom([]string{"marked", "clean", "failed"}).Draw(t, "answer")
+		items := tracks("o0", "o1", "o2")
+		if answer == "marked" {
+			markFakeAI("o1")
+		}
+		arrived, release := make(chan struct{}), make(chan struct{})
+		asks.hold = func(id string) error {
+			if id != "o1" {
+				return nil
+			}
+			close(arrived)
+			<-release
+			if answer == "failed" {
+				return errors.New("connection reset")
+			}
+			return nil
+		}
+		a.play(items[0], items)
+		var pending []func()
+		a.run = func(work func()) { pending = append(pending, work) }
+		a.update(a.poll)
+		if len(pending) != 1 {
+			t.Fatalf("%d jobs after a poll, want the lookup of the next song", len(pending))
+		}
+		answered := make(chan struct{})
+		go func() { defer close(answered); pending[0]() }()
+		<-arrived
+		a.run = func(work func()) { pending = append(pending, work) }
+		a.advance()
+		early, busy := r.asked("o1"), a.starting()
+		close(release)
+		<-answered
+		for i := 1; i < len(pending); i++ {
+			pending[i]()
+		}
+		want := "o1"
+		if answer == "marked" {
+			want = "o2"
+		}
+		if early || !busy || asks.count["o1"] != 1 || a.current.Peek().VideoID != want || a.playing.videoID != want || r.asked("o1") != (want == "o1") {
+			t.Fatalf("%s: fetched before the answer %v, loading %v, asked %v, plays %q, fetched %v", answer, early, busy, asks.count, a.playing.videoID, r.ids)
+		}
+	})
+}
+
+func TestAFailedLookupAheadIsNotRepeatedUntilTheSongStarts(t *testing.T) {
+	a, r, asks := aiAheadApp(t)
+	rapid.Check(t, func(t *rapid.T) {
+		resetAIAhead(t, a, r, asks)
+		polls, recovers := rapid.IntRange(1, 5).Draw(t, "polls"), rapid.Bool().Draw(t, "recovers")
+		items := tracks("q0", "q1", "q2")
+		markFakeAI("q1")
+		asks.hold = func(id string) error {
+			if id == "q1" && (!recovers || asks.count["q1"] == 1) {
+				return errors.New("no route to host")
+			}
+			return nil
+		}
+		a.play(items[0], items)
+		for range polls {
+			a.update(a.poll)
+		}
+		if asks.count["q1"] != 1 || r.asked("q1") {
+			t.Fatalf("after %d polls: asked %v, fetched %v", polls, asks.count, r.ids)
+		}
+		a.trackEnded()
+		want := "q1" // a song YouTube says nothing about still plays
+		if recovers {
+			want = "q2"
+		}
+		if asks.count["q1"] != 2 || a.playing.videoID != want {
+			t.Fatalf("recovers %v: asked %v, plays %q, want %q", recovers, asks.count, a.playing.videoID, want)
+		}
+	})
+}
+
+func TestNoMarkedSongIsFetchedWhateverTheListenerDoes(t *testing.T) {
+	a, r, asks := aiAheadApp(t)
+	rapid.Check(t, func(t *rapid.T) {
+		resetAIAhead(t, a, r, asks)
+		fresh := 0
+		song := func() youtube.MusicItem {
+			item := tracks(fmt.Sprintf("r%d", fresh))[0]
+			fresh++
+			if rapid.Bool().Draw(t, "marked") {
+				markFakeAI(item.VideoID)
+			}
+			return item
+		}
+		var items []youtube.MusicItem
+		for range rapid.IntRange(1, 6).Draw(t, "songs") {
+			items = append(items, song())
+		}
+		var pending []func()
+		a.run = func(work func()) { pending = append(pending, work) }
+		work := func() {
+			if len(pending) > 0 {
+				first := pending[0]
+				pending = pending[1:]
+				first()
+			}
+		}
+		index := func() int { return rapid.IntRange(0, a.queue.len()-1).Draw(t, "index") }
+		a.play(items[0], items)
+		for range rapid.IntRange(5, 40).Draw(t, "steps") {
+			step := rapid.SampledFrom([]string{"work", "work", "finish work", "finish work", "poll", "poll", "hand over", "next", "hand over", "choose", "play next", "remove", "move", "shuffle", "repeat"}).Draw(t, "step")
+			switch step {
+			case "work":
+				work()
+			case "finish work":
+				for len(pending) > 0 {
+					work()
+				}
+			case "poll":
+				a.update(a.poll)
+			case "next":
+				a.advance()
+			case "hand over":
+				if tag := a.player.Preloaded(); tag != "" && !a.starting() {
+					a.followed(tag)
+				}
+			case "choose":
+				a.playVideoID(a.queue.at(index()).VideoID)
+			case "play next":
+				a.enqueue(song(), true)
+			case "remove":
+				a.removeFromQueue(index())
+			case "move":
+				a.shiftInQueue(index(), 1)
+			case "shuffle":
+				a.setShuffle(!a.shuffle.Peek())
+			case "repeat":
+				a.cycleRepeat()
+			}
+			for _, id := range r.ids {
+				if fakeMarksAI(id) || asks.count[id] == 0 {
+					t.Fatalf("after %q: fetched %s, marked %v, asked %d times", step, id, fakeMarksAI(id), asks.count[id])
+				}
+			}
+			for id, n := range asks.count {
+				if n > 1 {
+					t.Fatalf("after %q: asked %d times about %s", step, n, id)
+				}
+			}
+			if a.aiCheck.busy() && a.aiAhead.busy() && a.aiAheadOf.videoID != a.current.Peek().VideoID {
+				t.Fatalf("after %q: two lookups at once", step)
+			}
 		}
 	})
 }
