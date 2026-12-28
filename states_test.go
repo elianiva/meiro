@@ -202,6 +202,9 @@ type changingPlaylist struct {
 }
 
 func (m *changingPlaylist) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Body == nil {
+		request.Body = http.NoBody
+	}
 	if strings.HasSuffix(request.URL.Path, "/browse") {
 		if m.reads++; m.err != nil {
 			return nil, m.err
@@ -314,7 +317,7 @@ func TestAnOldPageShowsWhileItLoadsAgain(tb *testing.T) {
 		tt.Frame()
 		r.must(len(held) == 1 && shows(before) && p.scroll.Y() == place, "going back shows %q at %v, want the old songs at %v", tt.Texts(), p.scroll.Y(), place)
 
-		switch rapid.SampledFrom([]string{"answered", "filtered", "failed", "left", "signed out", "rated"}).Draw(t, "then") {
+		switch rapid.SampledFrom([]string{"answered", "filtered", "failed", "left", "signed out", "switched", "rated"}).Draw(t, "then") {
 		case "answered":
 			step()
 			r.must(shows(m.tracks) && p.scroll.Y() == place, "the new page has %d songs at %v, want %d at %v", len(p.playable), p.scroll.Y(), len(m.tracks), place)
@@ -359,6 +362,18 @@ func TestAnOldPageShowsWhileItLoadsAgain(tb *testing.T) {
 				step()
 			}
 			r.must(shows(public.tracks), "signed out, the page shows %v", ids(a.page.Peek().playable))
+		case "switched":
+			// The first account's like is still going out as the other one comes.
+			a.toggleLike(before[0])
+			other := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("other", 3), pageSize: 3}}
+			auth, _ := youtube.NewCookieAuth("SAPISID=other", youtube.CookieOptions{})
+			a.useSession(&session{client: youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: other}, CookieAuth: auth})}, sessionSource{})
+			tt.Frame()
+			r.must(len(a.page.Peek().playable) == 0 && a.pages.Len() == 0, "switching left the first account's songs: %q", tt.Texts())
+			for len(held) > 0 {
+				step()
+			}
+			r.must(shows(other.tracks) && len(a.writing) == 0, "switched, the page shows %v with %v going out", ids(a.page.Peek().playable), a.writing)
 		case "rated":
 			refuseWrites.Store(rapid.Bool().Draw(t, "refused"))
 			a.toggleLike(before[0])
@@ -424,5 +439,89 @@ func TestAnOldHomeKeepsTheShelvesAddedToIt(tb *testing.T) {
 			got = append(got, section.Title)
 		}
 		r.must(p.loadedAt.After(old) && slices.Equal(got, titles) && (p.feed.more != "") == (more+1 < pages), "home came back with %q (more %q), want %q", got, p.feed.more, titles)
+	})
+}
+
+// A playlist edit that YouTube answers after the listener left leaves no page
+// from before it to go back to.
+func TestPlaylistEditsDropThePagesFromBefore(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", rapid.IntRange(2, 9).Draw(t, "songs")), pageSize: 9}}
+		a := changingApp(r, m)
+		tt := open(r, a, "/playlist/VLPL_rapid")
+		a.router.Push("/library")
+		tt.Frame()
+		library := a.page.Peek()
+		refreshing := rapid.Bool().Draw(t, "the library loads again meanwhile")
+		if refreshing {
+			a.router.Push("/settings")
+			tt.Frame()
+			library.loadedAt = library.loadedAt.Add(-pageCacheTTL)
+		}
+		old := library.loadedAt
+		var held []func()
+		a.run = func(work func()) { held = append(held, work) }
+		if refreshing {
+			a.router.Back()
+			tt.Frame()
+		}
+		switch rapid.SampledFrom([]string{"remove", "create", "delete"}).Draw(t, "edit") {
+		case "remove":
+			gone := m.tracks[0]
+			gone.PlaylistSetID = "set"
+			a.removeFromPlaylist("VLPL_rapid", gone)
+		case "create":
+			a.openNewPlaylist(youtube.MusicItem{})
+			a.newPlaylist.Peek().name.Set("Brand new")
+			a.createNewPlaylist()
+		case "delete":
+			a.askDeletePlaylist("PL_rapid", "Rapid playlist")
+			a.confirmDeletePlaylist()
+		}
+		if refreshing {
+			held[0]()
+			r.must(library.loadedAt.Equal(old), "an answer from before the edit reached the library")
+			held = held[1:]
+		}
+		a.router.Push("/explore")
+		tt.Frame()
+		for len(held) > 0 {
+			work := held[0]
+			held = held[1:]
+			work()
+		}
+		a.run = func(work func()) { work() }
+		m.tracks = m.tracks[1:]
+		for _, path := range []string{"/library", "/playlist/VLPL_rapid"} {
+			reads := m.reads
+			a.router.Push(path)
+			tt.Frame()
+			r.must(m.reads > reads, "%s from before the edit came back", path)
+		}
+		r.must(slices.Equal(ids(a.page.Peek().playable), ids(m.tracks)), "the playlist shows %v", ids(a.page.Peek().playable))
+	})
+}
+
+// A rating given while the library or Liked Music shows makes the next visit
+// load it again. Another playlist only takes the rating.
+func TestRatingOnAPageThatListsRatingsLoadsItAgain(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", 3), pageSize: 3}}
+		a := changingApp(r, m)
+		path := rapid.SampledFrom([]string{"/library", "/playlist/VLLM", "/playlist/VLPL_rapid"}).Draw(t, "path")
+		tt := open(r, a, path)
+		p := a.page.Peek()
+		r.must(p.loaded(), "%s did not load: %q", path, tt.Texts())
+		rated := rapid.Bool().Draw(t, "rated")
+		if rated {
+			a.toggleRating(m.tracks[0], rapid.SampledFrom([]youtube.LikeStatus{youtube.Liked, youtube.Disliked}).Draw(t, "rating"))
+		}
+		a.router.Push("/settings")
+		tt.Frame()
+		reads := m.reads
+		a.router.Back()
+		tt.Frame()
+		want := rated && path != "/playlist/VLPL_rapid"
+		r.must(a.page.Peek() == p && (m.reads > reads) == want, "back on %s after rated=%v read %d pages, want a load: %v", path, rated, m.reads-reads, want)
 	})
 }
