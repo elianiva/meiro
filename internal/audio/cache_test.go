@@ -3,13 +3,19 @@ package audio
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"pgregory.net/rapid"
@@ -104,6 +110,141 @@ func TestCacheFromDownloadToRestart(t *testing.T) {
 	}
 	cache.Add("long", media.URL+"/long")
 	waitCached("long")
+}
+
+// slowMedia serves one byte of a song a second.
+type slowMedia struct {
+	songs map[string]string
+
+	mu     sync.Mutex
+	silent string // the song whose next request gets no answer
+	sent   map[string]int
+}
+
+func (m *slowMedia) state() (silent string, sent map[string]int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.silent, maps.Clone(m.sent)
+}
+
+func (m *slowMedia) RoundTrip(r *http.Request) (*http.Response, error) {
+	id := r.URL.Query().Get("id")
+	song := m.songs[id]
+	m.mu.Lock()
+	silent := m.silent == id
+	if silent {
+		m.silent = ""
+	}
+	m.mu.Unlock()
+	if silent {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}
+	var from int
+	if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-", &from); err != nil || from >= len(song) {
+		return nil, errors.New("no such range")
+	}
+	return &http.Response{
+		StatusCode:    http.StatusPartialContent,
+		Header:        http.Header{"Content-Range": {fmt.Sprintf("bytes %d-%d/%d", from, len(song)-1, len(song))}},
+		ContentLength: int64(len(song) - from),
+		Body:          io.NopCloser(slowBody{r.Context(), m, id, strings.NewReader(song[from:])}),
+	}, nil
+}
+
+type slowBody struct {
+	ctx  context.Context
+	from *slowMedia
+	id   string
+	rest *strings.Reader
+}
+
+func (b slowBody) Read(p []byte) (int, error) {
+	if b.rest.Len() == 0 {
+		return 0, io.EOF
+	}
+	select {
+	case <-b.ctx.Done():
+		return 0, b.ctx.Err()
+	case <-time.After(time.Second):
+		b.from.mu.Lock()
+		b.from.sent[b.id]++
+		b.from.mu.Unlock()
+		return b.rest.Read(p[:1])
+	}
+}
+
+// Whatever the listener left before, the song that plays now gets the whole
+// connection until it is on disk, then the next one does, and nothing else.
+func TestTheCurrentSongDownloadsFirst(t *testing.T) {
+	defer func(old http.RoundTripper) { http.DefaultClient.Transport = old }(http.DefaultClient.Transport)
+	root := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		// rapid asks a *testing.T for its deadline, which panics in here.
+		rapid.Check(struct{ rapid.TB }{t}, func(t *rapid.T) {
+			ids := []string{"a", "b", "c", "d"}[:rapid.IntRange(2, 4).Draw(t, "songs")]
+			media := &slowMedia{songs: map[string]string{}, sent: map[string]int{}}
+			for _, id := range ids {
+				media.songs[id] = strings.Repeat(id+"123456789", 20)[:rapid.IntRange(1, 60).Draw(t, "length of "+id)]
+			}
+			media.silent = rapid.SampledFrom([]string{"", "", "", "", "a", "b"}).Draw(t, "silent")
+			hangs := media.silent != ""
+			http.DefaultClient.Transport = media
+			dir, err := os.MkdirTemp(root, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cache, err := openDir(dir, len(ids))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cached := func(id string) bool {
+				path, ok := cache.Get(id)
+				if data, _ := os.ReadFile(path); ok && string(data) != media.songs[id] {
+					t.Fatalf("%s holds %q", id, data)
+				}
+				return ok
+			}
+			for range rapid.IntRange(1, 40).Draw(t, "plays") {
+				current, next := rapid.SampledFrom(ids).Draw(t, "current"), rapid.SampledFrom(append(ids, "")).Draw(t, "next")
+				for _, id := range rapid.Permutation([]string{current, next}).Draw(t, "order") {
+					if id != "" {
+						cache.Add(id, "https://media.test/?id="+id) // the next one's URL may come first
+					}
+				}
+				cache.Want(current, next)
+				synctest.Wait()
+				silent, before := media.state()
+				one, both := len(media.songs[current]), len(media.songs[current])+len(media.songs[next])
+				heard := rapid.OneOf(rapid.IntRange(0, one), rapid.IntRange(0, one), rapid.Just(one), rapid.Just(both), rapid.IntRange(one, both+90)).Draw(t, "seconds heard")
+				time.Sleep(time.Duration(heard)*time.Second + time.Millisecond)
+				synctest.Wait()
+				_, sent := media.state()
+				for _, id := range ids {
+					if id != current && id != next && sent[id] != before[id] {
+						t.Fatalf("%s downloads while %s plays before %s", id, current, next)
+					}
+				}
+				if hangs {
+					hangs = silent != "" || heard <= int(stallTimeout.Seconds())
+					continue
+				}
+				if heard >= one && !cached(current) {
+					t.Fatalf("%s is not on disk after %d s", current, heard)
+				}
+				if next != "" && heard >= both && !cached(next) {
+					t.Fatalf("%s, next after %s, is not on disk after %d s", next, current, heard)
+				}
+				if len(ids) == 2 && sent[current] > one {
+					t.Fatalf("%s started over: %d of %d bytes", current, sent[current], one)
+				}
+			}
+			cache.Close()
+			if parts, _ := filepath.Glob(filepath.Join(dir, tempPrefix+"*")); len(parts) > 0 {
+				t.Fatalf("closing the cache left %q", parts)
+			}
+		})
+	})
 }
 
 func TestURLsShareOneResolve(t *testing.T) {

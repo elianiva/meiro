@@ -503,6 +503,7 @@ func findAudio(ctx context.Context, streams *audio.URLs, item youtube.MusicItem,
 
 func (a *app) warmNext() {
 	_, next, ok := a.following()
+	a.currentAudioCache().Want(a.current.Peek().VideoID, next.VideoID)
 	if !ok {
 		return
 	}
