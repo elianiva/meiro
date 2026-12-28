@@ -145,6 +145,9 @@ type app struct {
 	privacy        privacyState
 
 	knownPlaylists knownPlaylists
+	// rated has the ratings given since the rest of a playlist was asked for,
+	// which that answer may not know.
+	rated map[string]youtube.LikeStatus
 
 	playback
 	aiFilter   aiFilterState
