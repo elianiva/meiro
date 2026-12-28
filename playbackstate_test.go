@@ -154,6 +154,7 @@ func TestOnlyAMovedPositionLeavesTheQueueFileAloneAndARestartFindsWhatPlayed(tb 
 		checks++
 		path := filepath.Join(root, fmt.Sprint(checks), "playback.json")
 		a.playSave = playbackSave{writer: playstate.Writer{Path: path}}
+		a.episodes = nil
 		made := 0
 		song := func() youtube.MusicItem {
 			made++
