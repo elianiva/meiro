@@ -21,28 +21,34 @@ const (
 	solvedSource = "YouTube TV player request, solved by Meiro"
 )
 
-func resolveAudio(client *youtube.Client, js *playerjs.Solver, auth *audioAuth, traces *resolveTraces, bans *visionOSBans) audio.Resolver {
+func resolveAudio(client *youtube.Client, js *playerjs.Solver, auth *audioAuth, traces *resolveTraces, bans *anonymousBans) audio.Resolver {
 	return func(ctx context.Context, videoID string) (string, time.Duration, error) {
 		trace := resolveTrace{VideoID: videoID, Signed: false}
 		started := time.Now()
 		defer func() { trace.Elapsed = time.Since(started); traces.put(trace) }()
 		cookie, signed := auth.get()
+		// With "Audio from account" off, a track that YouTube does not serve
+		// anonymously plays as the signed-in account anyway.
+		account, accountClient := auth.account()
+		if cookie == "" && account != "" && bans.banned(videoID) {
+			log.Printf("playback: googlevideo refused the anonymous URL video_id=%s, resolving as the account", videoID)
+			url, total, err := resolveWith(ctx, videoID, &trace, client, js, account, accountClient, bans)
+			if err == nil || ctx.Err() != nil {
+				return url, total, err
+			}
+			account = ""
+		}
 		url, total, err := resolveWith(ctx, videoID, &trace, client, js, cookie, signed, bans)
-		if err == nil || cookie != "" || !needsAccount(err) && !needsAccount(errors.New(trace.SolvedError)) || ctx.Err() != nil {
+		if err == nil || cookie != "" || account == "" || ctx.Err() != nil ||
+			!accountMayPlay(err) && !accountMayPlay(errors.New(trace.SolvedError)) {
 			return url, total, err
 		}
-		// "Audio from account" is off, but YouTube wants a sign-in from this
-		// connection: play this track as the signed-in account anyway.
-		cookie, signed = auth.account()
-		if cookie == "" {
-			return url, total, err
-		}
-		log.Printf("playback: YouTube asked for a sign-in video_id=%s, retrying as the account", videoID)
-		return resolveWith(ctx, videoID, &trace, client, js, cookie, signed, bans)
+		log.Printf("playback: YouTube refused the anonymous request video_id=%s, retrying as the account", videoID)
+		return resolveWith(ctx, videoID, &trace, client, js, account, accountClient, bans)
 	}
 }
 
-func resolveWith(ctx context.Context, videoID string, trace *resolveTrace, client *youtube.Client, js *playerjs.Solver, cookie string, signed *youtube.Client, bans *visionOSBans) (string, time.Duration, error) {
+func resolveWith(ctx context.Context, videoID string, trace *resolveTrace, client *youtube.Client, js *playerjs.Solver, cookie string, signed *youtube.Client, bans *anonymousBans) (string, time.Duration, error) {
 	trace.Signed, trace.DirectError, trace.SolvedError = false, "", ""
 	playback := client
 	if cookie != "" {
@@ -56,7 +62,7 @@ func resolveWith(ctx context.Context, videoID string, trace *resolveTrace, clien
 		// The VisionOS client cannot ask as an account, so a signed-in
 		// track starts with the TV player as its account.
 	case bans.banned(videoID):
-		trace.DirectError = "skipped: googlevideo refused a VisionOS URL for this track"
+		trace.DirectError = "skipped: googlevideo refused an anonymous URL for this track"
 	default:
 		url, total, err := playback.AudioStream(ctx, videoID)
 		if err == nil {
@@ -108,17 +114,17 @@ func (a *app) doubtPlayer(videoID string) {
 	}
 }
 
-const visionOSBanFor = 2 * time.Minute
+const anonymousBanFor = 2 * time.Minute
 
-// visionOSBans keeps a track off the VisionOS client for a while after
-// googlevideo refused a URL from it. The client would hand out the same kind
-// of URL again, so recovery solves the TV player instead.
-type visionOSBans struct {
+// anonymousBans remembers for a while that googlevideo refused an anonymous
+// URL for a track. Another one would likely be refused too, so recovery
+// resolves as the signed-in account, or solves the TV player when signed out.
+type anonymousBans struct {
 	mu    sync.Mutex
 	until map[string]time.Time
 }
 
-func (b *visionOSBans) ban(videoID string) {
+func (b *anonymousBans) ban(videoID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := time.Now()
@@ -130,10 +136,10 @@ func (b *visionOSBans) ban(videoID string) {
 	if b.until == nil {
 		b.until = make(map[string]time.Time)
 	}
-	b.until[videoID] = now.Add(visionOSBanFor)
+	b.until[videoID] = now.Add(anonymousBanFor)
 }
 
-func (b *visionOSBans) banned(videoID string) bool {
+func (b *anonymousBans) banned(videoID string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	until, ok := b.until[videoID]
@@ -142,7 +148,7 @@ func (b *visionOSBans) banned(videoID string) bool {
 
 func refused(failure string) bool {
 	failure = strings.ToLower(failure)
-	return strings.Contains(failure, "server returned 403") || strings.Contains(failure, "403 forbidden")
+	return strings.Contains(failure, "server returned 403") || strings.Contains(failure, "403 forbidden") || strings.Contains(failure, "http 403") || strings.Contains(failure, "http error 403")
 }
 
 // audioSession is a session's saved cookie and its client.
@@ -442,9 +448,11 @@ func (a *app) recoverStream(failure string) bool {
 	}
 	a.recoveries++
 	attempt := a.recoveries
-	if trace, ok := a.traces.get(item.VideoID); ok && trace.viaVisionOS() && refused(failure) {
-		log.Printf("playback: googlevideo refused the VisionOS URL video_id=%s, solving the TV player for %s", item.VideoID, visionOSBanFor)
-		a.visionOSBans.ban(item.VideoID)
+	// Signed out, only a refused VisionOS URL has another client to turn to.
+	account, _ := a.audioAuth.account()
+	if trace, ok := a.traces.get(item.VideoID); ok && !trace.Signed && (trace.viaVisionOS() || account != "") && refused(failure) {
+		log.Printf("playback: googlevideo refused the URL from %s video_id=%s, avoiding anonymous URLs for %s", trace.Source, item.VideoID, anonymousBanFor)
+		a.anonymousBans.ban(item.VideoID)
 	}
 	a.doubtPlayer(item.VideoID)
 	at := a.player.Position()

@@ -17,6 +17,12 @@ func needsAccount(err error) bool {
 	return message == ageRestrictedMessage || message == signInMessage
 }
 
+// accountMayPlay reports whether a track that failed anonymously is worth
+// trying as the signed-in account.
+func accountMayPlay(err error) bool {
+	return needsAccount(err) || refused(err.Error())
+}
+
 var playErrorRules = []struct {
 	phrases []string
 	message string

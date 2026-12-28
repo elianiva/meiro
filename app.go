@@ -180,7 +180,7 @@ type app struct {
 	audioAuth          audioAuth
 	traces             resolveTraces
 	playerJS           *playerjs.Solver
-	visionOSBans       visionOSBans
+	anonymousBans      anonymousBans
 	nerd               *ui.Signal[bool]
 	playing            playingAudio
 	retiredAudioCaches []*audio.Cache
@@ -252,7 +252,7 @@ func newApp() *app {
 	a.notifications = mygo.NotificationsSupported
 	a.scrobble = newScrobbler()
 	a.playerJS = playerjs.New(playerjs.Origin)
-	a.playback = newPlayback(audio.NewURLs(resolveAudio(youtube.NewClient(youtube.Options{}), a.playerJS, &a.audioAuth, &a.traces, &a.visionOSBans)), a.settings.Volume)
+	a.playback = newPlayback(audio.NewURLs(resolveAudio(youtube.NewClient(youtube.Options{}), a.playerJS, &a.audioAuth, &a.traces, &a.anonymousBans)), a.settings.Volume)
 	a.aiFilter = newAIFilter()
 	a.traces = newResolveTraces()
 	a.cacheSongsText = strconv.Itoa(a.settings.CacheSongs)

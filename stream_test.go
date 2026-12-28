@@ -19,6 +19,7 @@ import (
 
 	"pgregory.net/rapid"
 
+	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/playerjs"
 	"github.com/elianiva/meiro/youtube"
 )
@@ -111,7 +112,7 @@ func TestTracksVisionOSRefusesAreSolvedFromTheTVPlayer(t *testing.T) {
 			}
 			auth.set(signedInCookie, youtube.NewClient(youtube.Options{HTTPClient: httpClient, CookieAuth: cookieAuth}))
 		}
-		var bans visionOSBans
+		var bans anonymousBans
 		if banned {
 			bans.ban("vid")
 		}
@@ -184,8 +185,7 @@ func TestAnonymousTracksYouTubeGatesAreRetriedAsTheAccount(t *testing.T) {
 			auth.setAccount(signedInCookie, youtube.NewClient(youtube.Options{HTTPClient: httpClient, CookieAuth: cookieAuth}))
 		}
 		traces := newResolveTraces()
-		var bans visionOSBans
-		bans.ban("vid")
+		var bans anonymousBans
 		resolve := resolveAudio(youtube.NewClient(youtube.Options{HTTPClient: httpClient}), js, &auth, &traces, &bans)
 		_, _, err := resolve(context.Background(), "vid")
 		if hasAccount && (err != nil || !asAccountAsked) {
@@ -195,6 +195,77 @@ func TestAnonymousTracksYouTubeGatesAreRetriedAsTheAccount(t *testing.T) {
 			t.Fatal("signed out: the gated track resolved")
 		}
 	})
+}
+
+// googlevideo may refuse an anonymous URL at once, or answer the probe for its
+// first byte and refuse the player.
+func TestATrackRefusedAnonymouslyPlaysAsTheAccount(t *testing.T) {
+	for _, signedIn := range []bool{true, false} {
+		for _, visionProbes := range []bool{true, false} {
+			for _, tvProbes := range []bool{true, false} {
+				t.Run(fmt.Sprintf("signedIn=%t/visionProbes=%t/tvProbes=%t", signedIn, visionProbes, tvProbes), func(t *testing.T) {
+					tone := playbackTone(t, 30)
+					a, _ := playbackApp(t)
+					addStandInNode(t)
+					media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						probes := r.URL.Path == "/vision" && visionProbes || r.URL.Path == "/tv" && tvProbes
+						if r.URL.Path != "/account" && (!probes || r.Header.Get("Range") != "bytes=0-0") {
+							http.Error(w, "refused", http.StatusForbidden)
+							return
+						}
+						http.ServeFile(w, r, tone)
+					}))
+					t.Cleanup(media.Close)
+					var mu sync.Mutex
+					var asAccount int
+					httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+						if !strings.HasPrefix(r.URL.Path, "/youtubei/") {
+							return http.DefaultTransport.RoundTrip(r)
+						}
+						body := `{"responseContext":{"visitorData":"V"}}`
+						if r.URL.Path == "/youtubei/v1/player" {
+							data, _ := io.ReadAll(r.Body)
+							path := "/tv"
+							switch {
+							case r.Header.Get("Cookie") == signedInCookie:
+								path = "/account"
+								mu.Lock()
+								asAccount++
+								mu.Unlock()
+							case strings.Contains(string(data), `"clientName":"VISIONOS"`):
+								path = "/vision"
+							}
+							body = `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","bitrate":1,"url":"` + media.URL + path + `"}]}}`
+						}
+						return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+					})}
+					if signedIn {
+						cookieAuth, err := youtube.NewCookieAuth(signedInCookie, youtube.CookieOptions{})
+						if err != nil {
+							t.Fatal(err)
+						}
+						a.audioAuth.setAccount(signedInCookie, youtube.NewClient(youtube.Options{HTTPClient: httpClient, CookieAuth: cookieAuth}))
+					}
+					a.playerJS = standInSite(t)
+					a.streams = audio.NewURLs(resolveAudio(youtube.NewClient(youtube.Options{HTTPClient: httpClient}), a.playerJS, &a.audioAuth, &a.traces, &a.anonymousBans))
+					q := tracks("vid")
+					a.play(q[0], q)
+					waitFor(t, func() bool {
+						a.update(a.poll)
+						return !a.stream.busy() && (a.playErr.Peek() != "" || a.player.Position() > 0)
+					})
+					mu.Lock()
+					defer mu.Unlock()
+					if signedIn && (a.playErr.Peek() != "" || asAccount != 1 || a.recoveries > 1) {
+						t.Fatalf("playErr=%q after %d requests as the account and %d recoveries; want the account to play it after one refusal", a.playErr.Peek(), asAccount, a.recoveries)
+					}
+					if !signedIn && a.playErr.Peek() == "" {
+						t.Fatal("signed out: the refused track played")
+					}
+				})
+			}
+		}
+	}
 }
 
 func TestAnOutdatedPlayerIsReplacedOnceWhenYouTubeRefusesIt(t *testing.T) {
@@ -261,7 +332,7 @@ func TestAnOutdatedPlayerIsReplacedOnceWhenYouTubeRefusesIt(t *testing.T) {
 		a := &app{playerJS: playerjs.New(site.URL), traces: newResolveTraces()}
 		a.playerJS.UseDir(dir)
 		a.audioAuth.set(signedInCookie, youtube.NewClient(youtube.Options{HTTPClient: httpClient, CookieAuth: cookieAuth}))
-		resolve := resolveAudio(youtube.NewClient(youtube.Options{HTTPClient: httpClient}), a.playerJS, &a.audioAuth, &a.traces, &a.visionOSBans)
+		resolve := resolveAudio(youtube.NewClient(youtube.Options{HTTPClient: httpClient}), a.playerJS, &a.audioAuth, &a.traces, &a.anonymousBans)
 		_, _, err = resolve(context.Background(), "vid")
 
 		wantAsked := []int{old}
