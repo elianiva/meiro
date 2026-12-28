@@ -166,7 +166,8 @@ func TestAFailedDisclosureRequestStillPlaysTheTrack(t *testing.T) {
 	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: sw}})
 	rapid.Check(t, func(t *rapid.T) {
 		resetAIFilterApp(t, a, r)
-		sw.mode = rapid.SampledFrom([]string{"server", "offline", "empty"}).Draw(t, "failure")
+		failure := rapid.SampledFrom([]string{"server", "offline", "empty"}).Draw(t, "failure")
+		sw.set(failure)
 		n := rapid.IntRange(1, 4).Draw(t, "tracks")
 		index := rapid.IntRange(0, n-1).Draw(t, "index")
 		items := tracks("f0", "f1", "f2", "f3")[:n]
@@ -174,7 +175,7 @@ func TestAFailedDisclosureRequestStillPlaysTheTrack(t *testing.T) {
 		a.playFrom(items[index], items, index, youtube.UpNextOptions{}, "")
 		status, ok := a.aiFilter.get(items[index].VideoID)
 		if a.current.Peek().VideoID != items[index].VideoID || len(r.ids) != 1 || !r.asked(items[index].VideoID) || a.starting() || a.playErr.Peek() != "" || ok || status != youtube.AIUnknown || a.aiDisclosure(a.current.Peek()) != youtube.AIUnknown {
-			t.Fatalf("%s: current %q resolved %v starting %v error %q cache %v (%v); want the track to play without a remembered label", sw.mode, a.current.Peek().VideoID, r.ids, a.starting(), a.playErr.Peek(), status, ok)
+			t.Fatalf("%s: current %q resolved %v starting %v error %q cache %v (%v); want the track to play without a remembered label", failure, a.current.Peek().VideoID, r.ids, a.starting(), a.playErr.Peek(), status, ok)
 		}
 	})
 }
