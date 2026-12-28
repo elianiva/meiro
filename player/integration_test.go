@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -64,7 +65,7 @@ func TestSeekPauseAndSpeedKeepPositionAndRestartDecode(t *testing.T) {
 				last = at
 			default:
 				next := rapid.SampledFrom([]float64{0.5, 1, 1.5, 2}).Draw(t, "speed")
-				_ = p.SetSpeed(context.Background(), next)
+				_ = p.SetSpeed(context.Background(), next, Copy{})
 				if next != speed && (p.session == session || p.session.cmd == cmd || p.session.offset < before) || p.Speed() != next || p.Paused() != wasPaused {
 					t.Fatalf("speed %v: offset %v, paused %v", next, p.session.offset, p.Paused())
 				}
@@ -75,6 +76,34 @@ func TestSeekPauseAndSpeedKeepPositionAndRestartDecode(t *testing.T) {
 				t.Fatalf("position %v after %v, failure %q", got, last, p.Failure())
 			}
 			last = got
+		}
+	})
+}
+
+func TestACopyReplacesOnlyItsOwnStream(t *testing.T) {
+	p, wav := newTestPlayerWithDuration(t, 60)
+	copied := filepath.Join(t.TempDir(), "copy.wav")
+	if err := os.Link(wav, copied); err != nil {
+		t.Skip("no hard links here:", err)
+	}
+	rapid.Check(t, func(t *rapid.T) {
+		if err := p.Play(wav); err != nil {
+			t.Fatal(err)
+		}
+		// The song may change between the lookup of the file and the seek.
+		local, want := Copy{URL: "another song", Path: copied}, ""
+		if rapid.Bool().Draw(t, "same song") {
+			local.URL, want = wav, copied
+		}
+		at := time.Duration(rapid.IntRange(1, 20).Draw(t, "second")) * time.Second
+		p.SeekContext(context.Background(), at, local)
+		if got := p.CopyInUse(); got != want {
+			t.Fatalf("after the seek the player reads the copy %q, want %q", got, want)
+		}
+		waitFor(t, "sound", func() bool { return p.Position() > at })
+		p.Seek(at)
+		if got := p.CopyInUse(); got != "" || p.Failure() != "" {
+			t.Fatalf("without a copy the player reads %q, failure %q", got, p.Failure())
 		}
 	})
 }
