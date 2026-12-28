@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
-- **Playing a long queue writes far less to disk.** Meiro used to write the whole queue again about every 10 seconds, only to note how far the song had played. With 10,000 songs that came to about 2 GB an hour. It now writes the queue when the queue changes, and keeps your place in a small file of its own. If you go back to an older version, it opens your queue at the song that played when the queue last changed.
+- **Playing a long queue writes far less to disk.** Meiro used to write the whole queue again about every 10 seconds, only to note how far the song had played. With 10,000 songs that came to about 2 GB an hour. It now writes the queue when the song or the queue changes, and keeps the position in a small file of its own.
 
 ## [0.9.8] - 2026-12-25
 

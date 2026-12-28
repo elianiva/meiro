@@ -894,9 +894,11 @@ func TestAPodcastEpisodeComesBackWhereItStopped(t *testing.T) {
 	waitFor(t, playing("ep-1"))
 	a.player.Seek(70 * time.Second)
 	waitFor(t, func() bool { return a.player.Position() >= 70*time.Second })
+	a.persistPlayback()
+	a.playSave.writer.Wait()
 	click(t, tt, "Episode Two")
 	waitFor(t, playing("ep-2"))
-	a.savePlayback(0)
+	a.persistPlayback()
 	a.playSave.writer.Wait()
 	episodes := playstate.Load(saved).Episodes
 	must(t, len(episodes) == 1 && episodes[0].VideoID == "ep-1" && episodes[0].Position >= 70*time.Second, "saved episodes = %v", episodes)

@@ -27,6 +27,8 @@ type queue struct {
 	// listed is the rows of the queue by key, made when asked for and dropped
 	// by the next edit.
 	listed *queueRows
+	// edits counts the calls of edit, which every change goes through.
+	edits int
 }
 
 func newQueue() queue {
@@ -40,6 +42,7 @@ func (q *queue) edit(fn func(d *queueData)) {
 	q.st.Update(func(d *queueData) {
 		fn(d)
 		q.listed = nil
+		q.edits++
 	})
 }
 
@@ -64,7 +67,6 @@ func (q *queue) rows() int                      { d := q.data(); return d.rows()
 func (q *queue) isDivider(row int) bool         { d := q.data(); return d.isDivider(row) }
 func (q *queue) trackAt(row int) (int, bool)    { d := q.data(); return d.trackAt(row) }
 func (q *queue) rowOf(index int) int            { d := q.data(); return d.rowOf(index) }
-func (q *queue) mark() queueMark                { d := q.data(); return d.mark() }
 func (q *queue) state(position time.Duration) playstate.State {
 	d := q.data()
 	return d.state(position)

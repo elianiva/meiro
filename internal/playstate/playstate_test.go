@@ -62,54 +62,69 @@ func TestAPositionAppliesOnlyToTheQueueItWasSavedFor(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "playback.json")
 	beside := filepath.Join(filepath.Dir(path), "playback-position.json")
 	type version struct {
-		queue, place         []byte
-		queueSave, placeSave int
-		own, moved           State // where the queue file and the position file say playback is
+		queue, position      []byte
+		index                int
+		own, moved           time.Duration // the position in the queue's file and in the other
+		queueSave, movedSave int           // the save of the queue that each file belongs to
 	}
 	rapid.Check(t, func(t *rapid.T) {
 		_ = os.Remove(path)
-		_ = os.Remove(beside)
+		_ = os.RemoveAll(beside)
 		w := Writer{Path: path}
 		var now version
 		var versions []version
-		where := func(n int) State {
-			return State{Index: rapid.IntRange(0, n-1).Draw(t, "index"), Position: time.Duration(rapid.Int64Range(1, int64(time.Hour)).Draw(t, "position")), Episodes: []Episode{{VideoID: "e", Position: time.Duration(rapid.IntRange(1, 9).Draw(t, "episode"))}}}
-		}
 		for i := range rapid.IntRange(2, 8).Draw(t, "saves") {
-			s := where(3)
+			position := time.Duration(rapid.Int64Range(1, int64(time.Hour)).Draw(t, "position"))
 			if i == 0 || rapid.Bool().Draw(t, "queue changed") {
 				// Queues of the same songs, so only the stamp tells them apart.
-				s.Items, s.RecStart = []youtube.MusicItem{{VideoID: "a"}, {VideoID: "a"}, {VideoID: "b"}}, -1
-				w.Save(s)
-				now.queueSave, now.own = i, s
+				now.index, now.own, now.queueSave = rapid.IntRange(0, 2).Draw(t, "index"), position, i
+				w.Save(State{Items: []youtube.MusicItem{{VideoID: "a"}, {VideoID: "a"}, {VideoID: "b"}}, RecStart: -1, Index: now.index, Position: position})
 			} else {
-				w.SavePlace(Place{Index: s.Index, VideoID: now.own.Items[s.Index].VideoID, Position: s.Position, Episodes: s.Episodes})
-				now.placeSave, now.moved = now.queueSave, s
+				w.SavePosition(position)
+				now.moved, now.movedSave = position, now.queueSave
+			}
+			if rapid.Bool().Draw(t, "saved again before the write") {
+				continue
 			}
 			w.Wait()
 			now.queue, _ = os.ReadFile(path)
-			now.place, _ = os.ReadFile(beside)
+			now.position, _ = os.ReadFile(beside)
 			versions = append(versions, now)
 		}
-		queue := rapid.SampledFrom(versions).Draw(t, "queue file")
-		place := rapid.SampledFrom(versions).Draw(t, "position file")
-		data := place.place
-		whole := len(data) > 0
-		if whole && rapid.Bool().Draw(t, "truncated") {
-			data, whole = data[:rapid.IntRange(0, len(data)-1).Draw(t, "length")], false
-		}
-		expect(t, os.WriteFile(path, queue.queue, 0o600) == nil, "writing the queue")
-		if data == nil {
-			_ = os.Remove(beside)
-		} else {
-			expect(t, os.WriteFile(beside, data, 0o600) == nil, "writing the position")
-		}
-		want := queue.own
-		if whole && place.placeSave == queue.queueSave {
-			want = place.moved
+		w.Wait()
+		now.queue, _ = os.ReadFile(path)
+		now.position, _ = os.ReadFile(beside)
+		// Without a crash the last save counts.
+		want := now.own
+		if now.position != nil && now.movedSave == now.queueSave {
+			want = now.moved
 		}
 		got := Load(path)
-		expect(t, len(got.Items) == 3 && got.Index == want.Index && got.Position == want.Position && slices.Equal(got.Episodes, want.Episodes), "loaded %d at %v with %v, want %d at %v with %v", got.Index, got.Position, got.Episodes, want.Index, want.Position, want.Episodes)
+		expect(t, len(got.Items) == 3 && got.Index == now.index && got.Position == want, "loaded %d at %v, want %d at %v", got.Index, got.Position, now.index, want)
+
+		versions = append(versions, now)
+		queue := rapid.SampledFrom(versions).Draw(t, "queue file")
+		other := rapid.SampledFrom(versions).Draw(t, "position file")
+		data, want := other.position, queue.own
+		damage := rapid.SampledFrom([]string{"none", "truncated", "missing", "a folder"}).Draw(t, "damage")
+		if data == nil {
+			damage = "missing"
+		}
+		expect(t, os.WriteFile(path, queue.queue, 0o600) == nil && os.RemoveAll(beside) == nil, "preparing the files")
+		switch damage {
+		case "none":
+			if other.movedSave == queue.queueSave {
+				want = other.moved
+			}
+			expect(t, os.WriteFile(beside, data, 0o400) == nil, "writing the position")
+		case "truncated":
+			data = data[:rapid.IntRange(0, len(data)-1).Draw(t, "length")]
+			expect(t, os.WriteFile(beside, data, 0o600) == nil, "writing the position")
+		case "a folder":
+			expect(t, os.Mkdir(beside, 0o700) == nil, "making the folder")
+		}
+		got = Load(path)
+		expect(t, len(got.Items) == 3 && got.Index == queue.index && got.Position == want, "%s: loaded %d at %v, want %d at %v", damage, got.Index, got.Position, queue.index, want)
 	})
 }
 
@@ -125,12 +140,12 @@ func TestAQueueThatCouldNotBeWrittenIsWrittenWithTheNextPosition(t *testing.T) {
 		w.Wait()
 		// A file where the folder should be refuses every write.
 		expect(t, os.Rename(folder, folder+".away") == nil && os.WriteFile(folder, nil, 0o600) == nil, "blocking the folder")
-		w.Save(State{Items: []youtube.MusicItem{{VideoID: "a"}, {VideoID: "b"}}, RecStart: -1})
+		w.Save(State{Items: []youtube.MusicItem{{VideoID: "a"}, {VideoID: "b"}}, RecStart: -1, Index: 1})
 		w.Wait()
 		position := time.Duration(0)
 		move := func() {
 			position += time.Second
-			w.SavePlace(Place{Index: 1, VideoID: "b", Position: position})
+			w.SavePosition(position)
 			w.Wait()
 		}
 		for range rapid.IntRange(0, 3).Draw(t, "refused positions") {

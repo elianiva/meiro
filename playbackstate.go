@@ -1,7 +1,6 @@
 package main
 
 import (
-	"hash/maphash"
 	"slices"
 	"time"
 
@@ -17,39 +16,11 @@ const restoreEndGuard = 2 * time.Second
 
 type playbackSave struct {
 	writer playstate.Writer
-	last   queueMark
+	edits  int // the queue's count when it was last saved
 	lastAt time.Duration
-	saved  bool
-	// written is set once this run has saved the queue, from the song at start
-	// on. Until the queue changes, only the place in it is saved.
+	// written is set once this run has written the queue, so its file is the
+	// one that a position belongs to.
 	written bool
-	start   int
-}
-
-type queueMark struct {
-	tracks       uint64
-	index        int
-	recStart     int
-	playNext     string
-	source       string
-	playlistMore string
-}
-
-var markSeed = maphash.MakeSeed()
-
-// mark tells whether what state saves has changed.
-func (q *queueData) mark() queueMark {
-	var h maphash.Hash
-	h.SetSeed(markSeed)
-	for _, item := range q.items {
-		// These are not saved, except that a song is disliked.
-		item.Description, item.ProgressPercent, item.Library = "", 0, nil
-		if item.Like != youtube.Disliked {
-			item.Like = youtube.LikeUnknown
-		}
-		maphash.WriteComparable(&h, item)
-	}
-	return queueMark{h.Sum64(), q.index, q.recStart, q.playNext, q.source, q.playlistMore}
 }
 
 func (q *queueData) dislikes() []string {
@@ -91,7 +62,7 @@ func (q *queueData) restore(s playstate.State) {
 }
 
 func (a *app) restorePlayback(path string) {
-	a.playSave.writer.Path, a.playSave.written = path, false
+	a.playSave.writer.Path = path
 	s := playstate.Load(path)
 	a.episodes = s.Episodes
 	if s.Empty() {
@@ -110,7 +81,7 @@ func (a *app) restorePlayback(path string) {
 	}
 	a.scrub, a.resumeID = position.Seconds(), item.VideoID
 	a.resetUpNext(youtube.UpNextOptions{VideoID: item.VideoID})
-	a.playSave.last, a.playSave.lastAt, a.playSave.saved = a.queue.mark(), position, true
+	a.playSave.edits, a.playSave.lastAt = a.queue.edits, position
 }
 
 func (a *app) playbackPosition() time.Duration {
@@ -125,26 +96,24 @@ func (a *app) playbackPosition() time.Duration {
 
 func (a *app) persistPlayback() { a.savePlayback(positionStep) }
 
+// savePlayback writes the queue if it was edited, which a change of song is
+// too, and only the position if that moved by step. A step of 0, at quit,
+// writes everything, so the queue's file alone tells where playback was.
 func (a *app) savePlayback(step time.Duration) {
 	if a.current.Peek().VideoID == "" || a.queue.len() == 0 {
 		return
 	}
-	s := &a.playSave
-	mark, position := a.queue.mark(), a.playbackPosition()
-	moved := position - s.lastAt
-	if s.saved && mark == s.last && moved > -step && moved < step {
+	s, position := &a.playSave, a.playbackPosition()
+	edited, moved := a.queue.edits != s.edits, position-s.lastAt
+	if !edited && moved > -step && moved < step {
 		return
 	}
-	was := s.last
-	was.index = mark.index
-	start := max(mark.index-playstate.MaxHistoryItems, 0)
-	moveOnly := s.written && was == mark && start >= s.start
-	s.last, s.lastAt, s.saved = mark, position, true
-	if moveOnly {
-		s.writer.SavePlace(playstate.Place{Index: mark.index - s.start, VideoID: a.queue.current().VideoID, Position: position, Episodes: a.episodes})
+	s.edits, s.lastAt = a.queue.edits, position
+	if !edited && s.written && step > 0 {
+		s.writer.SavePosition(position)
 		return
 	}
-	s.written, s.start = true, start
+	s.written = true
 	state := a.queue.state(position)
 	state.Episodes = a.episodes
 	s.writer.Save(state)

@@ -29,21 +29,19 @@ type State struct {
 	Position     time.Duration       `json:"position,omitempty"`
 	Dislikes     []string            `json:"dislikes,omitempty"`
 	Episodes     []Episode           `json:"episodes,omitempty"`
-	// Stamp names this version of the queue, for the Place saved beside it.
+	// Stamp names this write of the queue, for the position saved beside it.
 	Stamp uint64 `json:"stamp,omitempty"`
 }
 
-// Place is where playback is in the queue saved last. It has a file of its
-// own, so a moved position does not write the whole queue again.
-type Place struct {
+// moved is how far the current song of the queue with the same stamp has
+// played since that queue was written. It has a small file of its own, so a
+// moved position does not write the whole queue again.
+type moved struct {
 	Stamp    uint64        `json:"stamp"`
-	Index    int           `json:"index"`
-	VideoID  string        `json:"videoId"`
 	Position time.Duration `json:"position"`
-	Episodes []Episode     `json:"episodes,omitempty"`
 }
 
-func placePath(path string) string { return strings.TrimSuffix(path, ".json") + "-position.json" }
+func movedPath(path string) string { return strings.TrimSuffix(path, ".json") + "-position.json" }
 
 type Episode struct {
 	VideoID  string        `json:"videoId"`
@@ -123,36 +121,16 @@ func Load(path string) State {
 		log.Printf("playback state in %s is not readable, starting empty: %v", path, err)
 		return State{}
 	}
-	return s.at(loadPlace(placePath(path))).sanitize()
+	// Without a position saved for this very queue, its own is used.
+	var m moved
+	if data, err := os.ReadFile(movedPath(path)); err == nil && json.Unmarshal(data, &m) == nil && m.Stamp != 0 && m.Stamp == s.Stamp {
+		s.Position = m.Position
+	}
+	return s.sanitize()
 }
 
-func loadPlace(path string) Place {
-	var p Place
-	data, err := os.ReadFile(path)
-	if err == nil {
-		err = json.Unmarshal(data, &p)
-	}
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			log.Printf("reading the playback position: %v", err)
-		}
-		return Place{}
-	}
-	return p
-}
-
-// at is s moved to p. A place saved for another queue leaves s where it was
-// when its own file was written.
-func (s State) at(p Place) State {
-	if p.Stamp == 0 || p.Stamp != s.Stamp || p.Index < 0 || p.Index >= len(s.Items) || s.Items[p.Index].VideoID != p.VideoID {
-		return s
-	}
-	s.Index, s.Position, s.Episodes = p.Index, p.Position, p.Episodes
-	return s
-}
-
-func save(path string, v any) error {
-	data, err := json.Marshal(v)
+func (s State) save(path string) error {
+	data, err := json.Marshal(s.Window())
 	if err != nil {
 		return err
 	}
@@ -167,8 +145,8 @@ type Writer struct {
 
 	mu    sync.Mutex
 	stamp uint64 // of the queue saved last
-	queue *State // waits to be written, before place
-	place *Place
+	queue *State // until it is on disk
+	moved *moved // in that queue, written after it
 }
 
 // Save writes the whole queue.
@@ -179,21 +157,19 @@ func (w *Writer) Save(s State) {
 	s.Items, s.Episodes = slices.Clone(s.Items), slices.Clone(s.Episodes)
 	s.Stamp = rand.Uint64()
 	w.mu.Lock()
-	w.stamp, w.queue, w.place = s.Stamp, &s, nil
+	w.stamp, w.queue, w.moved = s.Stamp, &s, nil
 	w.mu.Unlock()
 	w.schedule()
 }
 
-// SavePlace writes only the place in the queue that Save got last. The index
-// counts from the first song of that queue.
-func (w *Writer) SavePlace(p Place) {
+// SavePosition writes only the position in the current song of the queue that
+// Save got last.
+func (w *Writer) SavePosition(position time.Duration) {
 	if w.Path == "" {
 		return
 	}
-	p.Episodes = slices.Clone(p.Episodes)
 	w.mu.Lock()
-	p.Stamp = w.stamp
-	w.place = &p
+	w.moved = &moved{w.stamp, position}
 	w.mu.Unlock()
 	w.schedule()
 }
@@ -205,23 +181,26 @@ func (w *Writer) schedule() {
 
 func (w *Writer) write(path string) error {
 	w.mu.Lock()
-	queue, place := w.queue, w.place
-	w.queue, w.place = nil, nil
+	queue, moved := w.queue, w.moved
 	w.mu.Unlock()
 	if queue != nil {
-		if err := save(path, queue); err != nil {
-			// The places to come belong to this queue, so the next write
-			// tries it again.
-			w.mu.Lock()
-			if w.queue == nil {
-				w.queue = queue
-			}
-			w.mu.Unlock()
+		// A queue that could not be written stays, for the next write to
+		// try again before any position in it.
+		if err := queue.save(path); err != nil {
 			return err
 		}
+		w.mu.Lock()
+		if w.queue == queue {
+			w.queue = nil
+		}
+		w.mu.Unlock()
 	}
-	if place == nil {
+	if moved == nil {
 		return nil
 	}
-	return save(placePath(path), place)
+	data, err := json.Marshal(moved)
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(movedPath(path), data, 0o600)
 }
