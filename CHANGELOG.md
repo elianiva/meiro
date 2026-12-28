@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-12-28
+
 ### Fixed
 
 - **Songs no longer skip when YouTube refuses anonymous audio.** With **Play audio as my account** off, YouTube could refuse the audio of several songs in a row, and Meiro skipped each one after three failed retries. If you signed in, Meiro now plays a refused song as your account after the first refusal, and keeps asking anonymously for the others.
