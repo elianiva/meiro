@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -41,6 +42,7 @@ type Client struct {
 	visitorDataMu sync.RWMutex
 	visitorData   string
 	cookieAuth    *CookieAuth
+	answered      atomic.Uint64
 }
 
 var defaultHTTPClient = func() *http.Client {
@@ -238,6 +240,7 @@ func (c *Client) executeAs(ctx context.Context, client innerTubeClient, audioOnl
 	if err != nil {
 		return nil, err
 	}
+	c.answered.Add(1)
 	var responseMetadata struct {
 		ResponseContext struct {
 			VisitorData string `json:"visitorData"`
@@ -263,6 +266,10 @@ func readEndpoint(endpoint string) bool {
 }
 
 func (c *Client) CookieAuth() *CookieAuth { return c.cookieAuth }
+
+// Answered counts the requests YouTube Music answered with a success, so a
+// caller can tell that the network is back without a request of its own.
+func (c *Client) Answered() uint64 { return c.answered.Load() }
 
 func (c *Client) absorbCookies(resp *http.Response) {
 	if c.cookieAuth != nil {

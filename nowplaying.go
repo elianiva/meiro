@@ -113,6 +113,7 @@ func (a *app) loadPanel() {
 	case tabRelated:
 		a.loadRelated()
 	case tabQueue:
+		a.upNext.hold.until = time.Time{}
 	}
 }
 

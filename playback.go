@@ -48,7 +48,7 @@ type playback struct {
 	notificationArtwork task
 	notices             trackNotices
 	loudnessLoad        task
-	preloadLoudnessLoad task
+	loudnessLookups     map[string]*loudnessLookup // requests that are out
 	streams             *audio.URLs
 	seeking             task
 	speeding            task
@@ -76,7 +76,7 @@ func newPlayback(streams *audio.URLs, volume float64) playback {
 	return playback{
 		current: ui.NewSignal(youtube.MusicItem{}), total: ui.NewSignal(time.Duration(0)), muted: ui.NewSignal(0.0), loudnessOK: ui.NewSignal(false),
 		shuffle: ui.NewSignal(false), repeat: ui.NewSignal(repeatMode(0)), playErr: ui.NewSignal(""),
-		queue: newQueue(), upNext: upNextState{err: ui.NewSignal("")}, streams: streams, volume: volume, loudnessMap: lru.New[string, youtube.Loudness](256),
+		queue: newQueue(), upNext: upNextState{err: ui.NewSignal("")}, streams: streams, volume: volume, loudnessMap: lru.New[string, youtube.Loudness](256), loudnessLookups: make(map[string]*loudnessLookup),
 	}
 }
 
@@ -163,6 +163,7 @@ func (a *app) startTrackNow(item youtube.MusicItem, startAt time.Duration, chang
 
 func (a *app) enterTrack(item youtube.MusicItem, automatic bool) (time.Duration, bool) {
 	a.recoveries = 0
+	a.upNext.hold = upNextHold{}
 	changed := a.current.Peek().VideoID != item.VideoID
 	if changed {
 		a.finishEpisodeProgress(false)
@@ -433,7 +434,9 @@ func (a *app) poll() {
 		}
 		a.observeListen()
 		a.syncPreload()
-		a.ensureUpNext()
+		if a.upNext.hold.over(a.client()) {
+			a.ensureUpNext()
+		}
 		if !a.scrubbing {
 			a.scrub = a.player.Position().Seconds()
 		}

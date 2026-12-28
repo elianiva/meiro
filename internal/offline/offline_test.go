@@ -21,11 +21,21 @@ func TestRemoveCollectionKeepsWantedSongs(t *testing.T) {
 		for _, id := range slices.Backward(ids) {
 			lib.Add(Song{Item: youtube.MusicItem{VideoID: id, Title: id}, File: id, Single: slices.Contains(single, id)})
 		}
-		lib.Collections = []Collection{{Item: youtube.MusicItem{BrowseID: "VLPLkeep"}, Tracks: keep}, {Item: youtube.MusicItem{BrowseID: "VLPLdrop"}, Tracks: ids}}
+		repeats := rapid.SliceOf(rapid.SampledFrom(ids)).Draw(t, "repeats")
+		lib.Collections = []Collection{{Item: youtube.MusicItem{BrowseID: "VLPLkeep"}, Tracks: keep}, {Item: youtube.MusicItem{BrowseID: "VLPLdrop"}, Tracks: slices.Concat(ids, repeats)}}
+		saving := lib // a Writer may still be encoding it
 		stays := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !slices.Contains(keep, id) && !slices.Contains(single, id) })
 		removed := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(stays, id) })
 		if files := lib.RemoveCollection("VLPLdrop"); !slices.Equal(files, removed) || !slices.EqualFunc(lib.Songs, stays, func(s Song, id string) bool { return s.Item.VideoID == id }) || len(lib.Collections) != 1 {
 			t.Fatalf("files = %q, want %q; songs = %+v, want %q", files, removed, lib.Songs, stays)
+		}
+		for _, id := range ids {
+			if song, ok := lib.Song(id); ok != slices.Contains(stays, id) || ok && song.File != id {
+				t.Fatalf("Song(%q) = %+v, %v with %q left", id, song, ok, stays)
+			}
+		}
+		if !slices.EqualFunc(saving.Songs, ids, func(s Song, id string) bool { return s.Item.VideoID == id }) {
+			t.Fatalf("the save in progress now holds %+v, want %q", saving.Songs, ids)
 		}
 	})
 }
