@@ -195,8 +195,16 @@ func TestSavedHomeShowsOnlyToWhomItWasSent(tb *testing.T) {
 		two := startHome(r, dir, m, second, rapid.Bool().Draw(t, "view first again"))
 		old, seen := homeCard(first, "old", 0, 0), false
 		look := func() { two.tt.Frame(); seen = seen || two.tt.HasText(old) }
-		m.onAccount = look // the session is not back yet
+		meanwhile := rapid.Bool().Draw(t, "Home answers first")
+		m.onAccount = func() { // the session is not back yet
+			look()
+			if meanwhile {
+				two.settle()
+				r.must(first != second || two.tt.HasText(old), "%+v lost the saved Home before the session came: %q", second, two.tt.Texts())
+			}
+		}
 		two.restore()
+		m.onAccount = nil
 		look()
 		r.must(seen == (first == second), "%+v saw %q: %v, sent to %+v", second, old, seen, first)
 		two.settle()
