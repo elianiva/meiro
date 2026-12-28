@@ -53,18 +53,27 @@ type Cache struct {
 	dir     string
 	limit   int
 	files   map[string]cachedFile
+	wanted  []string // see Want
 	queue   []pendingDownload
 	pending map[string]struct{}
+	left    pendingDownload // the last one stopped before its end
 	running bool
 	closed  bool
-	cancel  context.CancelFunc
+	active  string
+	cancel  func() // stops the active download
 	worker  sync.WaitGroup
 }
 
 type pendingDownload struct {
 	videoID   string
 	streamURL string
+	dir       string // the part downloaded so far, or "" for none
 }
+
+// stallTimeout is how long a download may go without a byte before it fails.
+const stallTimeout = time.Minute
+
+var errStalled = errors.New("the download stalled")
 
 func openDir(dir string, limit int) (*Cache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -106,8 +115,8 @@ func (c *Cache) SetLimit(limit int) {
 		return
 	}
 	c.limit = ValidLimit(limit)
-	if c.limit == 0 && c.cancel != nil {
-		c.cancel()
+	if c.limit == 0 {
+		c.stopLocked()
 	}
 	evicted := c.trimLocked("")
 	c.mu.Unlock()
@@ -182,7 +191,11 @@ func (c *Cache) Add(videoID, streamURL string) {
 		return
 	}
 	c.pending[videoID] = struct{}{}
+	if c.left.videoID == videoID && c.left.streamURL == streamURL { // another URL may give other audio
+		next, c.left = c.left, pendingDownload{}
+	}
 	c.queue = append(c.queue, next)
+	c.arrangeLocked()
 	if c.running {
 		return
 	}
@@ -194,17 +207,74 @@ func (c *Cache) Add(videoID, streamURL string) {
 	}()
 }
 
+// Want names the songs worth downloading, the most urgent first. It drops the
+// downloads of all others, and one that is under way makes room for a more
+// urgent one. A stopped download goes on from where it was if its song is
+// still wanted, or is added again before another one is left.
+func (c *Cache) Want(videoIDs ...string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.wanted = videoIDs
+	c.queue = slices.DeleteFunc(c.queue, func(d pendingDownload) bool {
+		if slices.Contains(videoIDs, d.videoID) {
+			return false
+		}
+		delete(c.pending, d.videoID)
+		if d.dir != "" {
+			c.leaveLocked(d)
+		}
+		return true
+	})
+	c.arrangeLocked()
+	if c.cancel != nil && !slices.Contains(videoIDs, c.active) {
+		c.cancel()
+	}
+}
+
+// arrangeLocked puts the most urgent download first, ahead of the active one.
+func (c *Cache) arrangeLocked() {
+	rank := func(videoID string) int {
+		if i := slices.Index(c.wanted, videoID); i >= 0 {
+			return i
+		}
+		return len(c.wanted)
+	}
+	slices.SortStableFunc(c.queue, func(a, b pendingDownload) int { return rank(a.videoID) - rank(b.videoID) })
+	if c.cancel != nil && len(c.queue) > 0 && rank(c.queue[0].videoID) < rank(c.active) {
+		c.cancel()
+	}
+}
+
+// leaveLocked keeps the part of a stopped download in place of the last one.
+func (c *Cache) leaveLocked(download pendingDownload) {
+	if c.left.dir != "" {
+		_ = os.RemoveAll(c.left.dir)
+	}
+	c.left = download
+}
+
+func (c *Cache) stopLocked() {
+	for _, download := range c.queue {
+		delete(c.pending, download.videoID)
+		c.leaveLocked(download)
+	}
+	c.leaveLocked(pendingDownload{})
+	c.queue = nil
+	if c.cancel != nil {
+		c.cancel()
+	}
+}
+
 func (c *Cache) Close() {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
 	c.closed = true
-	c.queue = nil
-	c.pending = make(map[string]struct{})
-	if c.cancel != nil {
-		c.cancel()
-	}
+	c.stopLocked()
 	c.mu.Unlock()
 	c.worker.Wait()
 }
@@ -218,44 +288,58 @@ func (c *Cache) drain() {
 			return
 		}
 		download := c.queue[0]
-		c.queue[0] = pendingDownload{}
-		c.queue = c.queue[1:]
-		limit := c.limit
-		var ctx context.Context
-		var cancel context.CancelFunc
-		if limit > 0 {
-			ctx, cancel = context.WithTimeout(context.Background(), 30*time.Minute)
-			c.cancel = cancel
-		}
+		c.queue = slices.Delete(c.queue, 0, 1)
+		ctx, stop := context.WithCancelCause(context.Background())
+		c.active, c.cancel = download.videoID, func() { stop(nil) }
 		c.mu.Unlock()
 
-		if limit > 0 {
-			temp, err := Fetch(ctx, download.streamURL, c.dir)
-			cancelled := ctx.Err() != nil
-			cancel()
-			c.mu.Lock()
-			c.cancel = nil
-			var evicted []string
-			if err == nil && c.limit > 0 {
-				var installErr error
-				evicted, installErr = c.installLocked(download.videoID, temp)
-				if installErr != nil {
-					log.Printf("caching audio video_id=%s: %v", download.videoID, installErr)
-				}
-			} else if err != nil && !cancelled {
-				log.Printf("caching audio video_id=%s: %v", download.videoID, err)
-			}
-			c.mu.Unlock()
-			c.removeFiles(evicted)
-			if temp != "" {
-				_ = os.RemoveAll(filepath.Dir(temp))
-			}
+		stall := time.AfterFunc(stallTimeout, func() { stop(errStalled) })
+		path, err := download.fetch(ctx, c.dir, func() { stall.Reset(stallTimeout) })
+		stall.Stop()
+		stopped := err != nil && errors.Is(context.Cause(ctx), context.Canceled)
+		if errors.Is(context.Cause(ctx), errStalled) {
+			err = errStalled
 		}
+		stop(nil)
 
 		c.mu.Lock()
+		c.active, c.cancel = "", nil
+		var evicted []string
+		switch {
+		case c.closed || c.limit == 0:
+		case stopped && slices.Contains(c.wanted, download.videoID):
+			c.queue = append(c.queue, download)
+			c.arrangeLocked()
+			c.mu.Unlock()
+			continue
+		case stopped:
+			c.leaveLocked(download)
+			download.dir = ""
+		default:
+			if err == nil {
+				evicted, err = c.installLocked(download.videoID, path)
+			}
+			if err != nil {
+				log.Printf("caching audio video_id=%s: %v", download.videoID, err)
+			}
+		}
 		delete(c.pending, download.videoID)
 		c.mu.Unlock()
+		c.removeFiles(evicted)
+		if download.dir != "" {
+			_ = os.RemoveAll(download.dir)
+		}
 	}
+}
+
+// fetch downloads what is missing of the song.
+func (d *pendingDownload) fetch(ctx context.Context, cacheDir string, progress func()) (path string, err error) {
+	if d.dir == "" {
+		if d.dir, err = os.MkdirTemp(cacheDir, tempPrefix+"*"); err != nil {
+			return "", fmt.Errorf("prepare audio cache: %w", err)
+		}
+	}
+	return downloadRanges(ctx, d.streamURL, filepath.Join(d.dir, "audio"), progress)
 }
 
 func (c *Cache) installLocked(videoID, temp string) ([]string, error) {
@@ -397,7 +481,7 @@ func Fetch(ctx context.Context, streamURL, dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("prepare audio cache: %w", err)
 	}
-	path, err := downloadRanges(ctx, streamURL, filepath.Join(tempDir, "audio"))
+	path, err := downloadRanges(ctx, streamURL, filepath.Join(tempDir, "audio"), func() {})
 	if err != nil {
 		_ = os.RemoveAll(tempDir)
 		return "", err
@@ -409,24 +493,28 @@ const downloadRange = 10 << 20
 
 const defaultAudioExtension = ".webm"
 
-func downloadRanges(ctx context.Context, streamURL, base string) (string, error) {
-	file, err := os.OpenFile(base, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+// downloadRanges appends to base what it does not have of the stream yet, and
+// calls progress as data comes in.
+func downloadRanges(ctx context.Context, streamURL, base string, progress func()) (string, error) {
+	file, err := os.OpenFile(base, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("prepare audio cache: %w", err)
 	}
-	var written int64
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return "", fmt.Errorf("prepare audio cache: %w", err)
+	}
+	written := info.Size()
 	total := int64(-1)
 	var contentType string
 	for total < 0 || written < total {
-		n, size, kind, err := appendRange(ctx, streamURL, written, file)
+		n, size, kind, err := appendRange(ctx, streamURL, written, file, progress)
 		if err != nil {
 			_ = file.Close()
 			return "", err
 		}
-		if written == 0 {
-			contentType = kind
-		}
-		written, total = written+n, size
+		written, total, contentType = written+n, size, kind
 	}
 	if err := file.Close(); err != nil {
 		return "", fmt.Errorf("download audio: %w", err)
@@ -438,7 +526,7 @@ func downloadRanges(ctx context.Context, streamURL, base string) (string, error)
 	return path, nil
 }
 
-func appendRange(ctx context.Context, streamURL string, offset int64, file io.Writer) (written, total int64, contentType string, err error) {
+func appendRange(ctx context.Context, streamURL string, offset int64, file io.Writer, progress func()) (written, total int64, contentType string, err error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
 	if err != nil {
 		return 0, 0, "", fmt.Errorf("prepare audio download: %w", err)
@@ -461,8 +549,8 @@ func appendRange(ctx context.Context, streamURL string, offset int64, file io.Wr
 	default:
 		return 0, 0, "", fmt.Errorf("download audio: unexpected status %s", response.Status)
 	}
-	written, err = io.Copy(file, response.Body)
-	if err != nil {
+	written, err = io.Copy(file, progressReader{response.Body, progress})
+	if err != nil && written != response.ContentLength { // a whole range counts, even if stopped at its end
 		return 0, 0, "", fmt.Errorf("download audio: %w", err)
 	}
 	if response.ContentLength >= 0 && written != response.ContentLength {
@@ -475,6 +563,19 @@ func appendRange(ctx context.Context, streamURL string, offset int64, file io.Wr
 		total = written
 	}
 	return written, total, response.Header.Get("Content-Type"), nil
+}
+
+type progressReader struct {
+	io.Reader
+	progress func()
+}
+
+func (r progressReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.progress()
+	}
+	return n, err
 }
 
 func audioURLExtension(contentType string) string {
