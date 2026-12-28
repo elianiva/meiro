@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 
 	"pgregory.net/rapid"
 
+	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
 )
 
@@ -190,6 +193,337 @@ func TestTheLibraryKeepsThePagesThatLoaded(tb *testing.T) {
 		if a.page.Peek().fresh(time.Now()) || a.knownPlaylists.client == client {
 			t.Fatal("a short library was kept as the whole one")
 		}
+	})
+}
+
+// partedLibrary is a library of shelves that each come in pages of a few cards.
+// It calls before ahead of every page after the first, one at a time.
+type partedLibrary struct {
+	name    string
+	shelves [][]int // the cards of each page of each shelf
+	timed   []int   // the page of each shelf whose cards are timed songs, or -1
+	blocked bool    // whether the first card is a song of UCblocked
+	first   int     // the shelves on the first page: each of the others is a page
+	fails   map[string]int
+	mu      *sync.Mutex
+	before  func()
+}
+
+func (m partedLibrary) title(shelf, page, i int) string {
+	return fmt.Sprintf("%s %d-%d-%d", m.name, shelf, page, i)
+}
+
+// cards calls fn with every card that shows, in order.
+func (m partedLibrary) cards(fn func(shelf, page, i int)) {
+	for shelf, pages := range m.shelves {
+		for page, n := range pages {
+			for i := range n {
+				if !m.blocked || shelf+page+i > 0 {
+					fn(shelf, page, i)
+				}
+			}
+		}
+	}
+}
+
+func (m partedLibrary) RoundTrip(request *http.Request) (*http.Response, error) {
+	body, _ := io.ReadAll(request.Body)
+	asked := string(body)
+	answer := func(reply string) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(reply)), Request: request}, nil
+	}
+	next := func(token string) string {
+		return fmt.Sprintf(`,"continuations":[{"nextContinuationData":{"continuation":%q}}]`, token)
+	}
+	page := func(shelf, page int) string {
+		var items []string
+		for i := range m.shelves[shelf][page] {
+			title := m.title(shelf, page, i)
+			switch {
+			case m.blocked && shelf+page+i == 0:
+				items = append(items, fmt.Sprintf(`{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":%q}]},"subtitle":{"runs":[{"text":"Blocked","navigationEndpoint":{"browseEndpoint":{"browseId":"UCblocked"}}}]},"navigationEndpoint":{"watchEndpoint":{"videoId":"blocked"}}}}`, title))
+			case m.timed[shelf] == page:
+				items = append(items, fmt.Sprintf(`{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":%q},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Someone"},{"text":" • "},{"text":"3:00"}]}}}]}}`, title, title))
+			default:
+				items = append(items, fmt.Sprintf(`{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":%q}]},"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}}`, title, "VLPL"+strings.ReplaceAll(title, " ", "")))
+			}
+		}
+		more := ""
+		if page+1 < len(m.shelves[shelf]) {
+			more = next(fmt.Sprintf("parted-%d-%d", shelf, page+1))
+		}
+		return `{"items":[` + strings.Join(items, ",") + `]` + more + `}`
+	}
+	list := func(from, to int) string {
+		var shelves []string
+		for i := from; i < to; i++ {
+			shelves = append(shelves, `{"gridRenderer":`+page(i, 0)+`}`)
+		}
+		more := ""
+		if to < len(m.shelves) {
+			more = next(fmt.Sprintf("parted-%d-0", to))
+		}
+		return `{"contents":[` + strings.Join(shelves, ",") + `]` + more + `}`
+	}
+	if strings.Contains(asked, "FEmusic_library_landing") {
+		return answer(`{"contents":{"sectionListRenderer":` + list(0, m.first) + `}}`)
+	}
+	_, rest, ok := strings.Cut(asked, `"continuation":"`)
+	token, _, _ := strings.Cut(rest, `"`)
+	var shelf, number int
+	if _, err := fmt.Sscanf(token, "parted-%d-%d", &shelf, &number); !ok || err != nil {
+		request.Body = io.NopCloser(strings.NewReader(asked))
+		return fakeMusic{}.RoundTrip(request)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.before()
+	if m.fails[token] > 0 {
+		m.fails[token]--
+		return nil, errors.New("connection reset by peer")
+	}
+	if number == 0 {
+		return answer(`{"continuationContents":{"sectionListContinuation":` + list(shelf, shelf+1) + `}}`)
+	}
+	return answer(`{"continuationContents":{"gridContinuation":` + page(shelf, number) + `}}`)
+}
+
+// later is the tokens of the pages after the first.
+func (m partedLibrary) later() []string {
+	var out []string
+	for shelf, pages := range m.shelves {
+		for page := range pages {
+			if page > 0 || shelf >= m.first {
+				out = append(out, fmt.Sprintf("parted-%d-%d", shelf, page))
+			}
+		}
+	}
+	return out
+}
+
+func drawPartedLibrary(t *rapid.T, name string) partedLibrary {
+	m := partedLibrary{name: name, mu: new(sync.Mutex), before: func() {}, fails: map[string]int{}}
+	m.shelves = rapid.SliceOfN(rapid.SliceOfN(rapid.IntRange(1, 9), 1, 5), 1, 3).Draw(t, name+" shelves")
+	m.first = rapid.IntRange(1, len(m.shelves)).Draw(t, name+" shelves on the first page")
+	for shelf, pages := range m.shelves {
+		timed := rapid.IntRange(-1, len(pages)-1).Draw(t, name+" page of timed songs")
+		if shelf > 0 && rapid.Bool().Draw(t, name+" shelf starts with them") {
+			timed = 0 // songs in columns, which can land under cards that show
+		}
+		m.timed = append(m.timed, timed)
+	}
+	return m
+}
+
+// libraryCards is every item of the library page, in order, with how it shows.
+func libraryCards(a *app) []string {
+	var out []string
+	for _, r := range a.page.Peek().rows {
+		for _, item := range r.items {
+			out = append(out, fmt.Sprintf("%d %s", r.kind, item.Title))
+		}
+	}
+	return out
+}
+
+// The library grows only at its end as its pages arrive, whatever its shelves
+// and their pages are, so what shows stays where it is. A card that shows is not
+// made anew, which would load its artwork again: it keeps the focus. A page that
+// fails is asked for again.
+func TestTheLibraryGrowsAtItsEnd(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m := drawPartedLibrary(t, "Card")
+		// With nothing but the blocked song, the first page shows no card to keep in place.
+		m.blocked = m.shelves[0][0] > 1 && rapid.Bool().Draw(t, "blocked first")
+		short := false
+		if later := m.later(); len(later) > 0 {
+			fails := rapid.IntRange(0, restTries).Draw(t, "failures")
+			m.fails[rapid.SampledFrom(later).Draw(t, "the page that fails")] = fails
+			short = fails == restTries
+		}
+		pick := rapid.IntRange(0, 99).Draw(t, "focused")
+		var a *app
+		var tt *ui.Tester
+		var seen []string
+		focused := ""
+		var at ui.Rect
+		// A page is asked for on a goroutine that must not end the check.
+		var wrong []string
+		check := func(ok bool, format string, args ...any) {
+			if !ok {
+				wrong = append(wrong, fmt.Sprintf(format, args...))
+			}
+		}
+		look := func() {
+			tt.Frame()
+			now := libraryCards(a)
+			check(len(now) >= len(seen) && slices.Equal(now[:len(seen)], seen), "the library went from %q to %q", seen, now)
+			seen = now
+			if focused != "" {
+				place, _ := tt.Find(focused)
+				check(tt.Focused(focused) && place == at, "%s was made anew or moved from %v to %v", focused, at, place)
+			} else if len(now) > 1 {
+				_, focused, _ = strings.Cut(now[1+pick%(len(now)-1)], " ")
+				if tt.Focus(focused) != nil {
+					focused = "" // out of view
+				} else {
+					tt.Frame()
+					at, _ = tt.Find(focused)
+				}
+			}
+		}
+		m.before = func() {
+			look()
+			check(len(seen) > 1 || m.timed[0] == 0, "nothing shows while the library loads: %q", tt.Texts())
+		}
+		a = changingApp(r, &m)
+		a.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCblocked", Name: "Blocked"}}
+		var load func()
+		a.run = func(work func()) { load = work }
+		tt = open(r, a, "/library")
+		load()
+		look()
+		r.must(len(wrong) == 0, "%s", strings.Join(wrong, "\n"))
+
+		r.must(tt.HasText(shortLibraryNotice) == short && a.page.Peek().loaded() != short, "short is %v: %q", short, tt.Texts())
+		if short {
+			return
+		}
+		want, playlists := []string{newPlaylistItem.Title}, 0
+		m.cards(func(shelf, page, i int) {
+			want = append(want, m.title(shelf, page, i))
+			if m.timed[shelf] != page {
+				playlists++
+			}
+		})
+		var got []string
+		for _, card := range seen {
+			_, title, _ := strings.Cut(card, " ")
+			got = append(got, title)
+		}
+		// New playlist leads the first shelf of cards.
+		slices.Sort(want)
+		slices.Sort(got)
+		r.must(slices.Equal(got, want), "the library has %q, want %q", got, want)
+		r.must(len(a.knownPlaylists.items) == playlists, "%d playlists known, want %d of %q", len(a.knownPlaylists.items), playlists, got)
+	})
+}
+
+// What the listener does to a library that still loads stays done, and no card
+// of an account shows once another took its place.
+func TestTheLibraryChangesWhileItLoads(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m, other := drawPartedLibrary(t, "Card"), drawPartedLibrary(t, "Other")
+		m.shelves[0], m.timed[0] = append(m.shelves[0], 3), -1
+		other.timed[0] = -1
+		what := rapid.SampledFrom([]string{"delete", "create", "sign out", "switch account", "load again"}).Draw(t, "what")
+		when := rapid.IntRange(1, len(m.shelves[0])-1).Draw(t, "pages before it")
+		var a *app
+		var tt *ui.Tester
+		var held []func()
+		asked := 0
+		m.before = func() {
+			if asked++; asked != when {
+				return
+			}
+			tt.Frame()
+			switch what {
+			case "delete":
+				a.forgetPlaylist("VLPLCard0-0-0")
+			case "create":
+				a.showPlaylist("PLnew", "Made meanwhile")
+			case "sign out":
+				a.endSession("")
+			case "switch account":
+				a.account.session.Set(&session{client: youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: &other}})})
+				a.accountChanged(true)
+			case "load again":
+				a.reloadPage()
+			}
+			tt.Frame()
+		}
+		a = changingApp(r, &m)
+		a.run = func(work func()) { held = append(held, work) }
+		tt = open(r, a, "/library")
+		for len(held) > 0 {
+			work := held[0]
+			held = held[1:]
+			work()
+			tt.Frame()
+		}
+
+		want, shown := map[string]int{newPlaylistItem.Title: 1}, m
+		switch what {
+		case "sign out":
+			r.must(a.page.Peek().size() == 0 && tt.HasText("Your library lives here"), "signed out, the library shows %q", tt.Texts())
+			return
+		case "switch account":
+			shown = other
+		case "create":
+			want["Made meanwhile"] = 1
+		}
+		shown.cards(func(shelf, page, i int) { want[shown.title(shelf, page, i)] = 1 })
+		if what == "delete" {
+			delete(want, m.title(0, 0, 0))
+		}
+		got := map[string]int{}
+		for _, card := range libraryCards(a) {
+			_, title, _ := strings.Cut(card, " ")
+			got[title]++
+		}
+		r.must(maps.Equal(got, want), "after %s the library has %v, want %v", what, got, want)
+	})
+}
+
+// Going back to a library left while it loaded shows the part it had, and the
+// whole of it once that is there.
+func TestALibraryLeftWhileItLoads(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		m := drawPartedLibrary(t, "Card")
+		m.shelves[0], m.timed[0] = append(m.shelves[0], 3), -1
+		var a *app
+		var tt *ui.Tester
+		var held []func()
+		leave := rapid.IntRange(1, len(m.shelves[0])-1).Draw(t, "pages before leaving")
+		asked := 0
+		m.before = func() {
+			if asked++; asked == leave {
+				tt.Frame()
+				a.router.Push("/explore")
+				tt.Frame()
+			}
+		}
+		a = changingApp(r, &m)
+		a.run = func(work func()) { held = append(held, work) }
+		step := func() {
+			work := held[0]
+			held = held[1:]
+			work()
+			tt.Frame()
+		}
+		tt = open(r, a, "/library")
+		left := a.page.Peek()
+		step()
+		part := left.size()
+		r.must(a.page.Peek() != left && part > 0 && left.feed.partial, "the page left has %d items", part)
+		for len(held) > 0 {
+			step()
+		}
+		r.must(left.size() == part, "a page left went on from %d to %d items", part, left.size())
+		a.router.Back()
+		tt.Frame()
+		r.must(a.page.Peek() == left && len(libraryCards(a)) == part+1, "going back shows %q", tt.Texts())
+		fails := rapid.IntRange(0, restTries).Draw(t, "failures")
+		m.fails["parted-0-1"] = fails
+		broken := fails == restTries
+		step()
+		total := 0
+		m.cards(func(int, int, int) { total++ })
+		if broken {
+			total = part
+		}
+		r.must(left.size() == total && left.loaded() == !broken && tt.HasText(shortLibraryNotice) == broken, "the library has %d items, want %d: %q", left.size(), total, tt.Texts())
+		r.must(!slices.ContainsFunc(left.rows, func(r row) bool { return r.kind == rowStreaming }), "the loading row stays")
 	})
 }
 
