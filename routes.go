@@ -97,7 +97,7 @@ func appRoutes() []route {
 		{
 			id: routeLibrary, empty: emptyMessage{"Your library is empty", "Songs, albums and playlists you save will show up here."}, pattern: "/library", rail: &railEntry{label: "Library", action: keymap.Library, icon: m3.IconLibrary, filled: m3.IconLibraryFilled}, heading: heading("Library"), nav: routeLibrary, source: "Your library", grid: true,
 			load: func(ctx context.Context, c *youtube.Client, _ string) (*youtube.BrowseResult, error) {
-				return c.StreamLibrary(ctx)
+				return c.StreamLibrary(ctx, c.ContinueBrowse, nil)
 			},
 			needsAccount: &signInPrompt{m3.IconLibraryFilled, "Your library lives here", "Sign in to see your songs, albums and playlists.", "your songs, albums and playlists"},
 		},
