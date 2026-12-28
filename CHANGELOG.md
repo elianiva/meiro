@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Pull to refresh takes a firmer pull.** Pulling up from the top of Home and other pages now requires more scrolling before reloading, so a stray wheel notch no longer refreshes the page, and shows a refresh icon inside the progress indicator as it fills.
+- **Line-timed lyrics show up to two seconds sooner.** Meiro shows them as soon as it finds them, and replaces them once if a slower source times every word. The line being sung stays in the middle.
 - **Lyrics no longer wait for a source that hangs.** When one lyrics source stopped answering, Meiro threw away what the others had found, took over four seconds and often said that a song had no lyrics. It now shows their lyrics after half a second.
 - **The next song's lyrics open at once more often.** Meiro looks them up while the song before plays, but asked for them again when the player and the list disagreed on the length by a second.
 - **Fewer requests while recommendations fail.** On the last song of the queue with Auto-play on, Meiro asked YouTube Music for recommendations four times a second while offline or after a reply without songs. It now waits longer between tries, up to 15 seconds after a failed one, up to two minutes after a reply without songs, and as long as YouTube Music asks when it limits requests. Opening Up next, pressing Next, changing the queue, or reaching the end of the song still asks right away.
@@ -19,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Lyrics found on the second try show up.** For a song listed without a length, the Lyrics tab could keep saying "No lyrics for this song" after Meiro learned the length and found them.
 - **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
 - **Waiting plays outlast a broken scrobble server.** When ListenBrainz or Last.fm rejected everything Meiro sent, Meiro dropped every play that waited. It now keeps them, and drops a rejected play only after the service accepts a later one.
 - **A damaged downloads list no longer costs you the songs.** When Meiro could not read `downloads.json`, a later launch deleted every downloaded song. Meiro now keeps the audio files and saves the damaged list beside them.
