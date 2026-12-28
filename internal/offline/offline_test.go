@@ -1,6 +1,8 @@
 package offline
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,6 +56,67 @@ func TestReadKeepsListedSongsAndSweepsUnlistedAudio(t *testing.T) {
 		has := func(n string) bool { _, err := os.Stat(filepath.Join(dir, n)); return err == nil }
 		if !ok || s.File != listed || s.Item.Title != vid || !has(listed) || has(unlisted) || !has("notes.txt") {
 			rt.Fatalf("song = %+v, %v; listed %v, unlisted %v, notes %v", s, ok, has(listed), has(unlisted), has("notes.txt"))
+		}
+	})
+}
+
+func TestADamagedIndexNeverCostsTheAudio(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		dir, err := os.MkdirTemp(t.TempDir(), "")
+		if err != nil {
+			rt.Fatal(err)
+		}
+		keys := rapid.SliceOfNDistinct(rapid.StringMatching(`[0-9a-f]{64}`), 2, 5, rapid.ID).Draw(rt, "keys")
+		var lib Library
+		for _, key := range keys[1:] {
+			lib.Add(Song{Item: youtube.MusicItem{VideoID: key[:11], Title: key}, File: key + ".webm"})
+		}
+		if err := Write(dir, lib); err != nil {
+			rt.Fatal(err)
+		}
+		index := filepath.Join(dir, indexName)
+		damaged, err := os.ReadFile(index)
+		if err != nil {
+			rt.Fatal(err)
+		}
+		cut := rapid.IntRange(0, len(damaged)-1).Draw(rt, "cut")
+		unreadable := rapid.Bool().Draw(rt, "unreadable")
+		if damaged = damaged[:cut]; rapid.Bool().Draw(rt, "zeros") {
+			damaged = make([]byte, cut)
+		}
+		if err := os.WriteFile(index, damaged, 0o600); err != nil {
+			rt.Fatal(err)
+		}
+		if unreadable { // a folder in its place fails to read for every user
+			if err := errors.Join(os.Remove(index), os.Mkdir(index, 0o700)); err != nil {
+				rt.Fatal(err)
+			}
+		}
+		for _, key := range keys {
+			if err := os.WriteFile(filepath.Join(dir, key+".webm"), []byte("x"), 0o600); err != nil {
+				rt.Fatal(err)
+			}
+		}
+		for range rapid.IntRange(2, 4).Draw(rt, "launches") {
+			read := Read(dir)
+			if rapid.Bool().Draw(rt, "save") {
+				read.Add(Song{Item: youtube.MusicItem{VideoID: "new"}, File: keys[0] + ".webm"})
+				if err := Write(dir, read); err != nil {
+					rt.Fatal(err)
+				}
+			}
+		}
+		for _, key := range keys {
+			if _, err := os.Stat(filepath.Join(dir, key+".webm")); err != nil {
+				rt.Fatalf("the audio is gone: %v", err)
+			}
+		}
+		aside, err := filepath.Glob(index + ".damaged-*")
+		if err != nil || len(aside) != 1 {
+			rt.Fatalf("indexes set aside: %q, %v; want one", aside, err)
+		}
+		if kept, err := os.ReadFile(aside[0]); !unreadable && (err != nil || !bytes.Equal(kept, damaged)) {
+			rt.Fatalf("set aside %q, %v; want %q", kept, err, damaged)
 		}
 	})
 }
