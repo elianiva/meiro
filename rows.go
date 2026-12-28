@@ -140,7 +140,8 @@ func (a *app) syncRows() {
 	}
 	if r.id == routePlaylist {
 		key.filter, key.sort = a.detailFilter, a.detailSort
-		key.restBusy = a.pageSimilar.busy()
+		p := a.page.Peek()
+		key.restBusy = a.loadingRest(p) || p.playlistMore != "" && p.refresh != nil
 	}
 	if a.page.Peek().rows == nil || a.page.Peek().rowsDirty || key != a.page.Peek().rowsKey {
 		a.page.Peek().rowsKey, a.page.Peek().rowsDirty = key, false
@@ -251,7 +252,7 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 			continue
 		}
 		topShelf := firstShelf
-		shelf := key.path + "#" + strconv.Itoa(index)
+		shelf := shelfKey(key.path, index)
 		shown := section.Items
 		var places []int
 		if searching {
@@ -404,6 +405,9 @@ func buildRows(rows []row, playable []youtube.MusicItem, r *route, s *pageState,
 	}
 	return rows, playable
 }
+
+// shelfKey names a shelf of the page at path, for its row and its carousel.
+func shelfKey(path string, index int) string { return path + "#" + strconv.Itoa(index) }
 
 func matchesSearch(item youtube.MusicItem, needle string) bool {
 	if needle == "" {
