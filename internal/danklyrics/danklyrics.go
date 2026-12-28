@@ -55,7 +55,8 @@ func Source(cacheDir string) lyrics.Source {
 // comes first so a repeat listen never touches the network. The engine keys
 // some providers by length and some by artist and title, so a miss without the
 // length can still be a hit with it. KuGou is tried last because its requests
-// take about a second.
+// take about a second. Line-synced lyrics go to lyrics.Early while the lookup goes
+// on for word-synced ones.
 func Lookup(ctx context.Context, fetch Fetcher, q lyrics.Query) (lyrics.Result, error) {
 	return lookup(ctx, fetch, q, defaultPolicy)
 }
@@ -81,7 +82,15 @@ func lookup(ctx context.Context, fetch Fetcher, q lyrics.Query, p policy) (lyric
 	var best lyrics.Result
 	bestRank := rankNone
 	var lastErr error
+	early := false
 	for _, a := range attempts {
+		// Only words replace lines, so the lyrics on screen change at most once.
+		// Plain text waits for the end: timed lines in its place would move all
+		// of it under the reader.
+		if !early && !a.cacheOnly && bestRank == rankLine {
+			early = true
+			lyrics.Early(ctx, best)
+		}
 		got, err := ask(ctx, fetch, dux.Request{Title: q.Title, Artist: q.Artist, Album: q.Album, Duration: a.duration, Providers: a.providers, CacheOnly: a.cacheOnly}, a.timeout, func(got *dux.Result) bool {
 			return !timedForAnotherRecording(got, q.Duration) && rank(convert(got)) == rankWord
 		})

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log"
+	"reflect"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ type lyricsState struct {
 	total   time.Duration
 	text    string
 	synced  []lyrics.Line
+	version int // counts the changes of synced
 	footer  string
 	err     string
 	explain *ui.Signal[bool]
@@ -71,10 +73,19 @@ func (a *app) loadLyrics() {
 	l.videoID, l.total = id, total
 	a.touch(a.t.lyrics)
 	startTask(a, &l.load, panelTimeout, func(ctx context.Context) (loadedLyrics, error) {
+		ctx = lyrics.WithEarly(ctx, func(r lyrics.Result) {
+			a.update(func() {
+				// Text without timing gains nothing from an upgrade that moves it.
+				if ctx.Err() == nil && !a.settings.StaticLyrics {
+					a.showLyrics(loadedLyrics{text: cmp.Or(strings.TrimSpace(r.Plain), lyrics.Text(r.Synced)), footer: "Source: " + cmp.Or(r.Source, "Better Lyrics"), synced: r.Synced})
+					a.touch(a.t.lyrics)
+				}
+			})
+		})
 		return findLyrics(ctx, a.lyricsSource, client, item, total)
 	}, func(found loadedLyrics, err error) {
 		defer a.touch(a.t.lyrics)
-		l.text, l.footer, l.synced = found.text, found.footer, found.synced
+		a.showLyrics(found)
 		switch {
 		case l.text != "" || len(l.synced) > 0:
 		case err != nil:
@@ -83,6 +94,16 @@ func (a *app) loadLyrics() {
 			l.err = "No lyrics for this song."
 		}
 	})
+}
+
+func (a *app) showLyrics(found loadedLyrics) {
+	l := &a.nowPlaying.lyrics
+	if !reflect.DeepEqual(l.synced, found.synced) {
+		l.version++
+		a.nowPlaying.lyricsFollow.refollow()
+		a.nowPlaying.miniLyricsFollow.refollow()
+	}
+	l.text, l.footer, l.synced, l.err = found.text, found.footer, found.synced, ""
 }
 
 func (a *app) refreshLyrics() {
@@ -192,6 +213,7 @@ type lyricsKey struct {
 	timed, synced bool
 	footer        string
 	textLen       int
+	version       int
 }
 
 func (a *app) lyricsView(follow *lyricFollow) {
@@ -200,13 +222,13 @@ func (a *app) lyricsView(follow *lyricFollow) {
 		a.t.lyrics.Get()
 		a.t.settings.Get()
 		switch {
-		case l.load.busy():
+		case l.load.busy() && len(l.synced) == 0:
 			return lyricsKey{}
 		case l.err != "":
 			return lyricsKey{state: 1, err: l.err}
 		}
 		timed := len(l.synced) > 0
-		return lyricsKey{state: 2, videoID: l.videoID, timed: timed, synced: timed && !a.settings.StaticLyrics, footer: l.footer, textLen: len(l.text)}
+		return lyricsKey{state: 2, videoID: l.videoID, timed: timed, synced: timed && !a.settings.StaticLyrics, footer: l.footer, textLen: len(l.text), version: l.version}
 	}, func(k lyricsKey) {
 		sc := m3.Live()
 		switch k.state {

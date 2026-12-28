@@ -52,7 +52,9 @@ func TestLookupConvertsAndPicksTheBestResult(t *testing.T) {
 			}
 			return res, nil
 		}
-		got, err := Lookup(context.Background(), fetch, lyrics.Query{Title: "T", Artist: "A", Duration: duration})
+		var early []lyrics.Result
+		ctx := lyrics.WithEarly(context.Background(), func(r lyrics.Result) { early = append(early, r) })
+		got, err := Lookup(ctx, fetch, lyrics.Query{Title: "T", Artist: "A", Duration: duration})
 		best, bestRank, lastErr, firstWord := -1, 0, -1, -1
 		for i, kind := range kinds {
 			rank := []int{0, 1, 2, 3, 3, 0}[kind]
@@ -72,6 +74,12 @@ func TestLookupConvertsAndPicksTheBestResult(t *testing.T) {
 		}
 		if calls != wantCalls {
 			t.Fatalf("calls = %d, want %d", calls, wantCalls)
+		}
+		// Lines show early when the network is still to be asked for words.
+		firstLine := slices.Index(kinds, 2)
+		wantEarly := firstLine >= 0 && max(firstLine+1, n/2) < wantCalls
+		if len(early) > 1 || (len(early) == 1) != wantEarly || wantEarly && (len(early[0].Synced) != 1 || early[0].Synced[0].Text != texts[firstLine] || early[0].Source != fmt.Sprintf("p%d", firstLine)) {
+			t.Fatalf("%v showed %#v early, want lines of attempt %d: %v", kinds, early, firstLine, wantEarly)
 		}
 		if best < 0 {
 			if lastErr >= 0 && (err == nil || err.Error() != fmt.Sprintf("attempt %d", lastErr)) || lastErr < 0 && err != nil || got.Source != "" || got.Plain != "" || len(got.Synced) != 0 {
