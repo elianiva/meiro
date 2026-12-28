@@ -1,6 +1,7 @@
 package youtube
 
 import (
+	"cmp"
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
@@ -59,6 +60,13 @@ func (auth *CookieAuth) Cookie() string {
 	auth.state.mu.RLock()
 	defer auth.state.mu.RUnlock()
 	return auth.state.cookie
+}
+
+// SessionSecret is the cookie that stays the same as long as a sign-in to
+// Google lasts, while others change by the hour. Hash it before keeping it.
+func (auth *CookieAuth) SessionSecret() string {
+	cookie := auth.Cookie()
+	return cmp.Or(cookieValue(cookie, "SAPISID"), cookieValue(cookie, "__Secure-1PAPISID"), cookieValue(cookie, "__Secure-3PAPISID"))
 }
 
 func (auth *CookieAuth) SetOnCookies(fn func(string)) {

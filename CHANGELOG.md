@@ -16,9 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Seeking in a new song no longer waits for the network.** Once Meiro has the whole song in its audio cache, a seek or a speed change plays from that file at once, also without a connection. Before, this worked only from the second time you played the song.
 - **Memory no longer grows with every song.** Meiro now frees the sound of a song when it ends. Before, it kept 0.1 to 0.3 MB of each song until you quit, and up to 2.7 MB with a long crossfade.
 - **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
+- **Home shows at once when you start Meiro.** Meiro keeps the last Home on your computer, shows it right away, even without a connection, and then loads the new one in the background. The new Home waits while you scroll, browse a shelf or use a menu. If Meiro cannot refresh Home, it tells you. Only the account and channel that loaded a Home see it again, and signing out or switching accounts deletes the saved copy.
 
 ### Fixed
 
+- **Cards keep the colors of your theme.** After another part of the window closed or changed, cards that appeared as you scrolled could take the default purple colors instead of yours.
 - **Playlist suggestions can be retried.** If loading more similar songs fails, the retry button requests the same page again.
 - **Waiting plays outlast a broken scrobble server.** When ListenBrainz or Last.fm rejected everything Meiro sent, Meiro dropped every play that waited. It now keeps them, and drops a rejected play only after the service accepts a later one.
 - **A damaged downloads list no longer costs you the songs.** When Meiro could not read `downloads.json`, a later launch deleted every downloaded song. Meiro now keeps the audio files and saves the damaged list beside them.
