@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **The next song starts at once with loudness normalization on.** Skipping to a cached or downloaded song used to wait for its loudness, up to two seconds on a slow connection. Meiro now asks for it while the song before plays.
 - **Large playlist downloads no longer freeze the window.** With thousands of songs, removing a download, starting or cancelling one, and every song that finished could make Meiro hang, for over ten seconds at 10,000 songs. All of these now stay quick.
 - **Seeking in a new song no longer waits for the network.** Once Meiro has the whole song in its audio cache, a seek or a speed change plays from that file at once, also without a connection. Before, this worked only from the second time you played the song.
+- **Memory no longer grows with every song.** Meiro now frees the sound of a song when it ends. Before, it kept 0.1 to 0.3 MB of each song until you quit, and up to 2.7 MB with a long crossfade.
 - **Going back shows the page at once.** Meiro no longer loads a playlist again when you go back to it after liking a song, after more than five minutes, or after opening another playlist of thousands of songs. You return to the same songs at the same place. Meiro updates a page older than five minutes in the background, and keeps what it shows if you lose your connection.
 - **Home shows at once when you start Meiro.** Meiro keeps the last Home on your computer, shows it right away, even without a connection, and then loads the new one in the background. The new Home waits while you scroll, browse a shelf or use a menu. If Meiro cannot refresh Home, it tells you. Only the account and channel that loaded a Home see it again, and signing out or switching accounts deletes the saved copy.
 
@@ -23,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Waiting plays outlast a broken scrobble server.** When ListenBrainz or Last.fm rejected everything Meiro sent, Meiro dropped every play that waited. It now keeps them, and drops a rejected play only after the service accepts a later one.
 - **A damaged downloads list no longer costs you the songs.** When Meiro could not read `downloads.json`, a later launch deleted every downloaded song. Meiro now keeps the audio files and saves the damaged list beside them.
 - **Downloads survive a power cut.** If the power went out within seconds of a download, Meiro could keep an empty song that never played. Meiro now makes sure the disk has the whole song before it lists the download.
+- **Going back after a playlist edit shows the edit.** If you left the page before YouTube Music confirmed that you removed a song or created a playlist, going back showed the old songs, or a library without the new playlist. Going back to Home could also offer a playlist that you had deleted.
+- **Rating a song updates the Library and Liked Music.** If you rated a song while one of them showed, left, and came back within five minutes, Meiro kept showing the old list. It now loads the list again in the background.
 
 ## [0.9.8] - 2026-12-25
 
