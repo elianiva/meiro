@@ -289,6 +289,7 @@ func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
 			a.scrobble.outbox.Wait()
 			b, f2, _ := scrobbleApp(t)
 			b.openScrobbler(lastFMSession(dir), filepath.Join(dir, "pending.json"))
+			rt.Cleanup(b.scrobble.outbox.Wait)
 			b.flushScrobbles()
 			calls, wantChosen := f2.called("track.scrobble"), "1"
 			if automatic {
