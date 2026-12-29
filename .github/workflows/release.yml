@@ -68,7 +68,7 @@ jobs:
               echo "Manual run on ${{ github.ref_name }}: building without publishing."
               {
                 echo "tag="
-                echo "version=0.0.0"
+                echo "version="
                 echo "sha=${{ github.sha }}"
               } >> "$GITHUB_OUTPUT"
               exit 0
@@ -242,10 +242,12 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # The tag is the version: desktop-v1.2.3 builds as 1.2.3.
+      # The tag is the version: desktop-v1.2.3 builds as 1.2.3. A manual branch
+      # build keeps mygo.json's, as MyGo wants changelog notes for the version.
       - name: Set the version
         run: |
           version="${{ needs.gate.outputs.version }}"
+          version="${version:-$(jq -r .version mygo.json)}"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           jq --arg v "$version" '.version = $v' mygo.json > mygo.json.new
           mv mygo.json.new mygo.json
