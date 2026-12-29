@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-29
+
 ### Added
 
 - **Skip a song from its notification.** On Linux, track notifications now have a **Next** button, if your desktop shows notification buttons.
