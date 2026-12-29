@@ -114,7 +114,7 @@ if [[ "$variant" == full ]]; then
     exit 2
   fi
   app_id=com.elianiva.meiro
-  runtime_version=48
+  runtime_version=51
   build="$tmp/flatpak-build"
   repo="$tmp/flatpak-repo"
   flatpak build-init --arch="$appimage_arch" "$build" "$app_id" \

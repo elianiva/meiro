@@ -514,12 +514,12 @@
         {
           "importpath": "github.com/dop251/goja",
           "sha256": "eaeb1cec3b41e983fb874ef0730a898a708df31b4c31c3292fd5eeafba12a83d",
-          "version": "v0.0.0-20261220122146-9812e7653544"
+          "version": "v0.0.0-20261228214257-91b1f9633366"
         },
         {
           "importpath": "github.com/duxlabs-dev/dux-go",
           "sha256": "017395da21ac19a2e228e41f90f1a22552dccb3b5c367f8df95225b0da020cbc",
-          "version": "v1.6.3-0.20261120085103-baef60180756"
+          "version": "v1.6.3-0.20261228052315-a319ed754767"
         },
         {
           "importpath": "github.com/ebitengine/oto/v3",
@@ -533,8 +533,8 @@
         },
         {
           "importpath": "github.com/egoist/mygo",
-          "sha256": "cfc505739c6538d940370ecf375d1f4e6e97eafb7488f3dbb6c546cac41e740f",
-          "version": "v1.0.0-beta.14"
+          "sha256": "24834cce6e3e657f9a36bef56e75117ec400d754030891c87f036ec1577dd340",
+          "version": "v1.0.0-beta.18"
         },
         {
           "importpath": "github.com/fsnotify/fsnotify",
@@ -584,7 +584,7 @@
         {
           "importpath": "github.com/dlclark/regexp2/v2",
           "sha256": "369b6fa60dfc57254cc1baee2becffe594ec1b4ec4f63f46a3c714fb1e2eb107",
-          "version": "v2.15.1"
+          "version": "v2.19.0"
         },
         {
           "importpath": "github.com/go-sourcemap/sourcemap",
@@ -604,7 +604,7 @@
         {
           "importpath": "github.com/google/pprof",
           "sha256": "fd2f90bd81ea77110fb737e57bf73a6bb0d1a6d53bcdd90fdea9d26272c46ac3",
-          "version": "v0.0.0-20261213200306-ca7c90aa472b"
+          "version": "v0.0.0-20261228195408-5a52a5d4ca5e"
         },
         {
           "importpath": "github.com/jfreymuth/pulse",
@@ -635,11 +635,6 @@
           "importpath": "golang.org/x/crypto",
           "sha256": "2b4aa4fccd7882b4fb3e7793a599fef246915111f390a6daf4f439ce30b62d4a",
           "version": "v0.62.0"
-        },
-        {
-          "importpath": "golang.org/x/net",
-          "sha256": "37a1bbb96716ed4d2710d97e0b0009c1811a5fd00ac732bf3adb737840383e74",
-          "version": "v0.65.0"
         },
         {
           "importpath": "golang.org/x/sync",
@@ -1555,6 +1550,11 @@
           "importpath": "go.uber.org/goleak",
           "sha256": "3f15dc6354aae8fe42d3cbd130230731d5c6aae6aa651ca6a73f4c646cda8fec",
           "version": "v1.3.0"
+        },
+        {
+          "importpath": "golang.org/x/net",
+          "sha256": "37a1bbb96716ed4d2710d97e0b0009c1811a5fd00ac732bf3adb737840383e74",
+          "version": "v0.65.0"
         },
         {
           "importpath": "golang.org/x/xerrors",

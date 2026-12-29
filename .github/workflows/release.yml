@@ -343,9 +343,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends flatpak imagemagick
           sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           for arch in x86_64 aarch64; do
-            sudo flatpak install --noninteractive --arch="$arch" flathub org.gnome.Platform//48 org.gnome.Sdk//48
+            sudo flatpak install --noninteractive --arch="$arch" flathub org.gnome.Platform//51 org.gnome.Sdk//51
           done
-          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
           curl --fail --location --silent --show-error \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage \

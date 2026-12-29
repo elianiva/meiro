@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Newer bundled tools.** Downloads include QuickJS 0.19.0, and the Flatpak runs on GNOME 51, because GNOME no longer updates version 48.
+
+### Fixed
+
+- **Lyrics no longer race ahead of the singer.** Some LRCLIB lyrics squeeze the words of a line into a fraction of the time it takes to sing them. Meiro now lights those songs line by line.
+
 ## [0.9.10] - 2026-12-28
 
 ### Fixed
