@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - **Lyrics no longer race ahead of the singer.** Some LRCLIB lyrics squeeze the words of a line into a fraction of the time it takes to sing them. Meiro now lights those songs line by line.
+- **Opening the queue again and again no longer uses more memory each time.** Meiro held on to each queue list after you left it.
 
 ## [0.9.10] - 2026-12-28
 

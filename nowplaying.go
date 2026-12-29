@@ -539,20 +539,6 @@ type queueCountKey struct{ videoID, id string }
 type queueRows struct {
 	keys []string
 	row  map[string]int
-	refs []queueRef
-}
-
-// items are the items of a queue list. The lists share them until the queue
-// changes: MyGo 1.0.0-beta.14 holds on to a list whose rows can be dragged
-// after it is gone (egoist/mygo#4133), and so to its items.
-func (r *queueRows) items(drops int) []queueRef {
-	if len(r.refs) != len(r.keys) || len(r.refs) > 0 && r.refs[0].drops != drops {
-		r.refs = make([]queueRef, len(r.keys))
-		for i, key := range r.keys {
-			r.refs[i] = queueRef{key, drops}
-		}
-	}
-	return r.refs
 }
 
 // rowKeys are the rows of the queue as it stands. A song queued twice is told
@@ -675,7 +661,12 @@ func (a *app) queueList(compact bool) {
 	// which they follow as they glide, not by being made again.
 	refs := ui.NewMemoFunc(func() []queueRef {
 		q.st.Get()
-		return q.rowKeys().items(np.queueDrops.Get())
+		keys, drops := q.rowKeys().keys, np.queueDrops.Get()
+		refs := make([]queueRef, len(keys))
+		for i, key := range keys {
+			refs[i] = queueRef{key, drops}
+		}
+		return refs
 	}, func(x, y []queueRef) bool { return slices.Equal(x, y) })
 	cursor := ui.NewSignal("")
 	listBottomPadding := float32(16)
