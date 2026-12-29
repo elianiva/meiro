@@ -497,12 +497,13 @@ type shownNotices struct {
 	shown     []string
 	covers    int
 	dismissed int
+	next      func()
 }
 
 func (n *shownNotices) appActive() bool { return n.front }
 
-func (n *shownNotices) notify(item youtube.MusicItem, icon []byte) {
-	n.shown = append(n.shown, item.VideoID)
+func (n *shownNotices) notify(item youtube.MusicItem, icon []byte, next func()) {
+	n.shown, n.next = append(n.shown, item.VideoID), next
 	if len(icon) > 0 {
 		n.covers++
 	}
@@ -518,7 +519,7 @@ func TestTrackNotificationsSkipTracksStartedWhileMeiroIsInFront(t *testing.T) {
 	a.settings.NotifyTrack = true
 	notices := &shownNotices{}
 	a.notices = notices
-	q := tracks("a", "b", "c")
+	q := tracks("a", "b", "c", "d")
 	a.play(q[0], q)
 	must(t, slices.Equal(notices.shown, []string{"a"}) && notices.dismissed == 0, "in background: shown %v dismissed %d", notices.shown, notices.dismissed)
 	notices.front = true
@@ -527,6 +528,8 @@ func TestTrackNotificationsSkipTracksStartedWhileMeiroIsInFront(t *testing.T) {
 	notices.front = false
 	a.trackEnded()
 	must(t, a.current.Peek().VideoID == "c" && slices.Equal(notices.shown, []string{"a", "c"}) && notices.dismissed == 1, "background: playing %q shown %v dismissed %d", a.current.Peek().VideoID, notices.shown, notices.dismissed)
+	notices.next()
+	must(t, a.current.Peek().VideoID == "d" && slices.Equal(notices.shown, []string{"a", "c", "d"}), "Next on the notification: playing %q shown %v", a.current.Peek().VideoID, notices.shown)
 }
 
 func TestTrackNotificationLooksAtTheFrontWindowOnceItsCoverArrives(t *testing.T) {

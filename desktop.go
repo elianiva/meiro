@@ -82,7 +82,7 @@ func (d *desktop) keepAwake(on bool) {
 
 type trackNotices interface {
 	appActive() bool
-	notify(item youtube.MusicItem, icon []byte)
+	notify(item youtube.MusicItem, icon []byte, next func())
 	dismissNotification()
 }
 
@@ -98,7 +98,7 @@ func (d *desktop) dismissNotification() {
 	}
 }
 
-func (d *desktop) notify(item youtube.MusicItem, icon []byte) {
+func (d *desktop) notify(item youtube.MusicItem, icon []byte, next func()) {
 	if d == nil || runtime.GOOS == "darwin" || !mygo.NotificationsSupported() {
 		return
 	}
@@ -109,6 +109,14 @@ func (d *desktop) notify(item youtube.MusicItem, icon []byte) {
 		Body:  shownSubtitle(item),
 		Group: "now-playing",
 		Image: icon,
+		// Windows balloons have no buttons and leave it out.
+		Actions: []mygo.NotificationAction{{ID: "next", Title: "Next"}},
+	})
+	n.OnAction(func(string) {
+		if d.notification == n {
+			d.notification = nil
+		}
+		next()
 	})
 	n.OnClick(func() {
 		d.update(func() {

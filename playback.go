@@ -222,7 +222,7 @@ func (a *app) notifyTrack(item youtube.MusicItem) {
 			notices.dismissNotification()
 			return
 		}
-		notices.notify(item, icon)
+		notices.notify(item, icon, func() { a.update(a.advance) })
 	}
 	if !a.notificationArtworkNeeded() {
 		a.notificationArtwork.stop()

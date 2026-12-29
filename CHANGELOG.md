@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Skip a song from its notification.** On Linux, track notifications now have a **Next** button, if your desktop shows notification buttons.
 - **Lyrics credit the person who submitted them.** For lyrics from Unison, **Where these lyrics come from** now names the submitter.
 
 ### Changed
