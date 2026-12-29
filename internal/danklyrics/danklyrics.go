@@ -2,6 +2,7 @@
 package danklyrics
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -215,9 +216,12 @@ func convert(got *dux.Result) lyrics.Result {
 	return result
 }
 
+// sourceName names the provider, and who submitted the lyrics to it when the
+// provider credits them.
 func sourceName(got *dux.Result) string {
-	if got.Attribution.Name != "" {
-		return got.Attribution.Name
+	name := cmp.Or(got.Attribution.Name, string(got.Source))
+	if got.Attribution.Contributor != "" {
+		name += ", submitted by " + got.Attribution.Contributor
 	}
-	return string(got.Source)
+	return name
 }

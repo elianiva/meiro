@@ -25,6 +25,12 @@ func TestLookupConvertsAndPicksTheBestResult(t *testing.T) {
 		kinds := rapid.SliceOfN(rapid.IntRange(0, 5), n, n).Draw(t, "kinds")
 		texts := rapid.SliceOfN(rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019")), 1, 16, -1), n, n).Draw(t, "texts")
 		halves := rapid.SliceOfN(rapid.IntRange(0, 1200), n, n).Draw(t, "halves")
+		// Who submitted the lyrics, which few sources say.
+		contributor := rapid.SampledFrom([]string{"", "omnyx"}).Draw(t, "contributor")
+		credit := ""
+		if contributor != "" {
+			credit = ", submitted by omnyx"
+		}
 		calls := 0
 		fetch := func(context.Context, dux.Request) (*dux.Result, error) {
 			i := calls
@@ -40,7 +46,7 @@ func TestLookupConvertsAndPicksTheBestResult(t *testing.T) {
 			if kinds[i] == 4 {
 				name = ""
 			}
-			res := &dux.Result{Found: true, Source: dux.LRCLIB, Attribution: dux.Attribution{Name: name}}
+			res := &dux.Result{Found: true, Source: dux.LRCLIB, Attribution: dux.Attribution{Name: name, Contributor: contributor}}
 			if kinds[i] == 1 {
 				res.Plain = "  " + texts[i] + " \n"
 			} else {
@@ -78,7 +84,7 @@ func TestLookupConvertsAndPicksTheBestResult(t *testing.T) {
 		// Lines show early when the network is still to be asked for words.
 		firstLine := slices.Index(kinds, 2)
 		wantEarly := firstLine >= 0 && max(firstLine+1, n/2) < wantCalls
-		if len(early) > 1 || (len(early) == 1) != wantEarly || wantEarly && (len(early[0].Synced) != 1 || early[0].Synced[0].Text != texts[firstLine] || early[0].Source != fmt.Sprintf("p%d", firstLine)) {
+		if len(early) > 1 || (len(early) == 1) != wantEarly || wantEarly && (len(early[0].Synced) != 1 || early[0].Synced[0].Text != texts[firstLine] || early[0].Source != fmt.Sprintf("p%d", firstLine)+credit) {
 			t.Fatalf("%v showed %#v early, want lines of attempt %d: %v", kinds, early, firstLine, wantEarly)
 		}
 		if best < 0 {
@@ -91,6 +97,7 @@ func TestLookupConvertsAndPicksTheBestResult(t *testing.T) {
 		if kinds[best] == 4 {
 			wantSource = string(dux.LRCLIB)
 		}
+		wantSource += credit
 		if err != nil || got.Source != wantSource {
 			t.Fatalf("lookup = %#v, %v; want source %q", got, err, wantSource)
 		}
