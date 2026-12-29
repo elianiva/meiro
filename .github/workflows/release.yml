@@ -347,11 +347,6 @@ jobs:
           done
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          curl --fail --location --silent --show-error \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage \
-            --output "$RUNNER_TEMP/appimagetool"
-          chmod +x "$RUNNER_TEMP/appimagetool"
-          echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
 
       - name: Collect the downloads
         run: |
@@ -403,7 +398,7 @@ jobs:
           if [ "${{ matrix.variant }}" = minimal ]; then updates=minimal-updates; fi
           mkdir -p "$updates"
           find "dist/${{ matrix.platform }}" -maxdepth 1 -type f \
-            \( -name 'update-*.json' -o -name '*.delta' -o -name '*.tar.gz' \) -exec cp {} "$updates/" \;
+            \( -name 'update-*.json' -o -name '*.delta' -o -name '*.tar.gz' -o -name '*.AppImage' \) -exec cp {} "$updates/" \;
           ls -la artifacts "$updates"
 
       - uses: actions/upload-artifact@v7

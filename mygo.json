@@ -17,6 +17,7 @@
     "command": [
       "meiro"
     ],
-    "webview": false
+    "webview": false,
+    "formats": ["deb", "appimage"]
   }
 }

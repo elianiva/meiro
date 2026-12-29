@@ -183,7 +183,8 @@ installer: make the file executable, then open it.
 `amd64`. Choose `arm64` only for an ARM computer. To check, open a terminal
 and run `uname -m`.
 
-- It prints `x86_64`: choose the file with `amd64` in its name.
+- It prints `x86_64`: choose the file with `amd64` in its name, or `x86_64` for
+  the `.AppImage`.
 - It prints `aarch64`: choose the file with `arm64` in its name.
 
 Macs and Windows need no chip choice. One `.dmg` works on Apple Silicon and on

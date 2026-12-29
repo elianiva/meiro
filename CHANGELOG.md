@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Skip a song from its notification.** On Linux, track notifications now have a **Next** button, if your desktop shows notification buttons.
+- **The AppImage updates itself.** Meiro now offers new versions inside the AppImage and replaces the file for you. Download the AppImage by hand one last time to get this. Its file name now ends in `linux-x86_64.AppImage` on Intel and AMD computers.
 - **Lyrics credit the person who submitted them.** For lyrics from Unison, **Where these lyrics come from** now names the submitter.
 
 ### Changed

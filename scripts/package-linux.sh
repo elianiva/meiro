@@ -19,15 +19,11 @@ if [[ "$variant" != full && "$variant" != minimal ]]; then
 fi
 
 case "$platform" in
-  linux-amd64) appimage_arch=x86_64 ;;
-  linux-arm64) appimage_arch=aarch64 ;;
+  linux-amd64) flatpak_arch=x86_64 ;;
+  linux-arm64) flatpak_arch=aarch64 ;;
   *) echo "unsupported Linux platform: $platform" >&2; exit 2 ;;
 esac
 
-if [[ -z "${APPIMAGETOOL:-}" || ! -x "$APPIMAGETOOL" ]]; then
-  echo "APPIMAGETOOL must point to an executable appimagetool" >&2
-  exit 2
-fi
 if ! command -v nfpm >/dev/null || ! command -v dpkg-deb >/dev/null; then
   echo "nfpm and dpkg-deb are required" >&2
   exit 2
@@ -36,8 +32,9 @@ fi
 mkdir -p "$artifacts"
 deb=$(find "$dist" -maxdepth 1 -type f -name '*.deb' -print -quit)
 archive=$(find "$dist" -maxdepth 1 -type f -name '*.tar.gz' -print -quit)
-if [[ -z "$deb" || -z "$archive" || ! -f "$dist/meiro.desktop" || ! -f "$dist/meiro.png" ]]; then
-  echo "MyGo Linux build is missing its .deb, archive, desktop entry, or icon: $dist" >&2
+appimage=$(find "$dist" -maxdepth 1 -type f -name '*.AppImage' -print -quit)
+if [[ -z "$deb" || -z "$archive" || -z "$appimage" || ! -f "$dist/meiro.desktop" || ! -f "$dist/meiro.png" ]]; then
+  echo "MyGo Linux build is missing its .deb, archive, AppImage, desktop entry, or icon: $dist" >&2
   exit 1
 fi
 
@@ -54,7 +51,8 @@ dpkg-deb --raw-extract "$deb" "$deb_root"
 control="$deb_root/DEBIAN/control"
 grep -qi '^Recommends:' "$control" || printf 'Recommends: fonts-noto-cjk\n' >>"$control"
 dpkg-deb --root-owner-group -Zxz -Sextreme --build "$deb_root" "$artifacts/$(basename "$deb")"
-cp "$archive" "$artifacts/"
+# The update manifest names both files, and their signatures cover the names.
+cp "$archive" "$appimage" "$artifacts/"
 
 # Build an RPM with the same installed file layout as MyGo's Debian package.
 rpm_root="$tmp/rpm-root"
@@ -85,28 +83,9 @@ ARCH="$arch" VERSION="$version" RPM_ROOT="$rpm_root" \
   nfpm package --config "$tmp/nfpm.yaml" --packager rpm \
     --target "$artifacts/Meiro-$version-linux-$arch.rpm"
 
-# Keep the executable and its resources together under usr/bin so MyGo can
-# resolve bundled resources beside its executable inside the AppImage.
-appdir="$tmp/Meiro.AppDir"
-mkdir -p "$appdir/usr/bin"
-tar -xzf "$archive" -C "$appdir/usr/bin"
-cp "$dist/meiro.desktop" "$appdir/meiro.desktop"
-cp "$dist/meiro.png" "$appdir/meiro.png"
-sed -i 's/^Exec=.*/Exec=AppRun/' "$appdir/meiro.desktop"
-cat > "$appdir/AppRun" <<'EOF'
-#!/bin/sh
-HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/usr/bin/meiro" "$@"
-EOF
-chmod +x "$appdir/AppRun"
-
-APPIMAGETOOL_APP_NAME=Meiro VERSION="$version" ARCH="$appimage_arch" \
-  "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream \
-    "$appdir" "$artifacts/Meiro-$version-linux-$arch.AppImage"
-
 # The Flatpak runs in a sandbox with its own runtime, so it cannot find ffmpeg
 # or yt-dlp on the host. Only the full build, which bundles them, gets one.
-# It repackages the same files as the AppImage with `flatpak build-*`, which
+# It repackages the same files as the archive with `flatpak build-*`, which
 # runs nothing from the target architecture, so arm64 needs no emulation.
 if [[ "$variant" == full ]]; then
   if ! command -v flatpak >/dev/null; then
@@ -117,7 +96,7 @@ if [[ "$variant" == full ]]; then
   runtime_version=51
   build="$tmp/flatpak-build"
   repo="$tmp/flatpak-repo"
-  flatpak build-init --arch="$appimage_arch" "$build" "$app_id" \
+  flatpak build-init --arch="$flatpak_arch" "$build" "$app_id" \
     org.gnome.Sdk org.gnome.Platform "$runtime_version"
   mkdir -p "$build/files/bin" "$build/files/share/applications" \
     "$build/files/share/icons/hicolor/512x512/apps"
@@ -153,8 +132,8 @@ if [[ "$variant" == full ]]; then
     --talk-name=org.freedesktop.Notifications \
     --own-name='org.mpris.MediaPlayer2.meiro.*' \
     "${browser_access[@]}"
-  flatpak build-export --arch="$appimage_arch" "$repo" "$build"
-  flatpak build-bundle --arch="$appimage_arch" \
+  flatpak build-export --arch="$flatpak_arch" "$repo" "$build"
+  flatpak build-bundle --arch="$flatpak_arch" \
     --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
     "$repo" "$artifacts/Meiro-$version-linux-$arch.flatpak" "$app_id"
 fi
