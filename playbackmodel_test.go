@@ -206,9 +206,8 @@ func TestPlaybackModelKeepsTheChosenSong(t *testing.T) {
 // Playback goes on while the queue has a song to play.
 func TestPlaybackModelDoesNotStopEarly(t *testing.T) {
 	checkPlayback(t, func(m *playbackModel) func() {
-		waited, failed, played := false, false, false
+		played := false
 		m.before = func(action string) {
-			waited, failed = m.upNext.waiting, strings.HasSuffix(action, "offline")
 			// A reply has no reason to stop what plays.
 			played = m.player.Active() && strings.Contains(action, "reply")
 		}
@@ -217,7 +216,9 @@ func TestPlaybackModelDoesNotStopEarly(t *testing.T) {
 			if !more || !m.quiet || m.player.Active() {
 				return
 			}
-			m.t.KnownBug(waited && failed, "failed-up-next-strands-added-song", "playback stopped: %s", m)
+			if !slices.ContainsFunc(m.queue.items(), func(song youtube.MusicItem) bool { return !m.artistBlocks(song) }) {
+				return // on repeat, the next song can be a blocked one that played before
+			}
 			m.t.KnownBug(played, "canceled-start-stops-new-song", "playback stopped: %s", m)
 			m.t.Fatalf("playback stopped with songs left to play: %s", m)
 		}

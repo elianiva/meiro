@@ -114,10 +114,7 @@ func (a *app) ensureUpNext() {
 			}
 			if _, seen := u.seen[continuation]; seen {
 				u.token = ""
-				if u.waiting {
-					u.waiting = false
-					a.stopAtQueueEnd()
-				}
+				a.stopWaiting()
 				return
 			}
 			u.seen[continuation] = struct{}{}
@@ -136,10 +133,7 @@ func (a *app) ensureUpNext() {
 			u.hold.failed(client, err)
 			u.err.Set(err.Error())
 			u.token = ""
-			if u.waiting {
-				u.waiting = false
-				a.stopAtQueueEnd()
-			}
+			a.stopWaiting()
 			return
 		}
 		u.err.Set("")
@@ -185,6 +179,20 @@ func (a *app) ensureUpNext() {
 			a.stopAtQueueEnd()
 		}
 	})
+}
+
+// stopWaiting ends the wait for a song from Up next, which brought none. A song
+// that the user queued meanwhile plays.
+func (a *app) stopWaiting() {
+	if !a.upNext.waiting {
+		return
+	}
+	a.upNext.waiting = false
+	if _, ok := a.queue.nextEligible(a.settings.AutoPlay, a.repeat.Peek(), a.settings.AutoSkipDisliked); ok {
+		a.advance()
+		return
+	}
+	a.stopAtQueueEnd()
 }
 
 func (a *app) setAutoPlay(enabled bool) {

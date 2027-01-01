@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Next no longer skips songs after you reorder the queue.** If you chose **Play next** for a song and then moved it down, Meiro jumped straight to it and passed over the songs in between.
 - **Double-clicking a song keeps shuffle.** With shuffle on, the second click put the queue back in list order.
 - **A song that you pick while Meiro loads recommendations keeps playing.** Meiro skipped it as soon as the recommendations came. **Previous** also works during that wait.
+- **A song that you add at the end of the queue plays when recommendations fail to load.** Meiro stopped instead, for example when you were offline.
 
 ## [0.9.11] - 2026-12-29
 
