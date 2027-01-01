@@ -219,6 +219,27 @@ func TestPlaybackModelDoesNotStopEarly(t *testing.T) {
 	})
 }
 
+// After Next on the last song, nothing plays until Up next brings a song, also
+// when the last song was still loading.
+func TestNextLeavesASongThatIsLoading(t *testing.T) {
+	tear.Check(t, func(t *tear.T) {
+		h := newHeldApp(t)
+		t.Cleanup(func() { h.jobs = nil; h.player.Stop() })
+		song := tracks("a")[0]
+		h.on(func() { h.playFrom(song, nil, 0, youtube.UpNextOptions{}, "") })()
+		if tear.Bool().Draw(t, "the song started") {
+			h.finish(0)
+		}
+		h.on(h.advance)()
+		for h.upNext.waiting && len(h.jobs) > 0 {
+			h.finish(tear.IntRange(0, len(h.jobs)-1).Draw(t, "reply"))
+			must(t, !h.upNext.waiting || !h.player.Active(), "%s plays after Next", h.playing.videoID)
+		}
+		h.finishAll(t)
+		must(t, h.player.Active() && h.current.Peek().VideoID != song.VideoID, "Up next did not play: current %s", h.current.Peek().VideoID)
+	})
+}
+
 // What plays is what Meiro shows.
 func TestPlaybackModelShowsWhatPlays(t *testing.T) {
 	checkPlayback(t, func(m *playbackModel) func() {

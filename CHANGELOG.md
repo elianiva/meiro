@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **History and statistics show the right dates around a clock change at midnight.** In countries such as Chile, Egypt, and Lebanon, a day could appear under the date before, or as a second **Yesterday**.
 - **The log file leaves out secrets in quotes.** Meiro removed `token=...` from its log, but not `"token": "..."`.
 - **The log file leaves out session cookies written with a colon.** Meiro removed `SAPISID=...` from its log, but not `SAPISID: ...`.
+- **Next leaves the last song of the queue, even while it loads.** The song started anyway and played until the recommendations came.
 
 ## [0.9.11] - 2026-12-29
 

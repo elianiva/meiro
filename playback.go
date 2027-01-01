@@ -469,15 +469,11 @@ func (a *app) advance() {
 		a.stopAtQueueEnd()
 		return
 	}
+	a.stopAtQueueEnd()
 	if a.settings.AutoPlay {
 		a.upNext.waiting = true
-		a.finishEpisodeProgress(false)
-		a.player.Stop()
-		a.syncSystemMedia()
 		a.ensureUpNext()
-		return
 	}
-	a.stopAtQueueEnd()
 }
 
 func (a *app) stopAtQueueEnd() {
