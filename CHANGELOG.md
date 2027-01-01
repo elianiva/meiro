@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.13] - 2027-01-01
+
 ### Changed
 
 - **Up next, Lyrics, and Related slide when you switch between them.** The highlight glides to the tab you choose, and the panel moves the same way. Switches also fade between their on and off colors.
