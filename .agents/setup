@@ -17,19 +17,14 @@ log() {
 
 apt_install() {
 	if [[ "$(id -u)" -eq 0 ]]; then
-		apt-get update && apt-get install -y "$@"
+		apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
 	elif command -v sudo >/dev/null 2>&1; then
-		sudo -n apt-get update && sudo -n apt-get install -y "$@"
+		sudo -n apt-get update && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
 	else
 		printf 'Missing packages (%s) and neither root nor sudo is available.\n' "$*" >&2
 		exit 1
 	fi
 }
-
-log "Checking GTK 4 runtime"
-if ! dpkg-query -W -f='${Status}' libgtk-4-1 2>/dev/null | grep -q 'install ok installed'; then
-	apt_install libgtk-4-1
-fi
 
 case "$(uname -m)" in
 	x86_64)
@@ -167,3 +162,26 @@ if [[ ! -x "$HOME/.local/bin/wlrctl" ]] || [[ ! -f "$HOME/.local/share/wlrctl-$W
 	rm -rf "$wlrctl_src"
 fi
 log "Desktop tools ready: grim, wtype, wlrctl, yt-dlp ${YTDLP_VERSION}"
+
+# MyGo needs GTK 4.14 and Debian 12 has 4.8, so GTK comes from Debian 13. This
+# step is last because it also upgrades shared libraries such as libwayland, and
+# the Debian 12 -dev packages above do not install next to the newer ones.
+GTK_MIN_VERSION="4.14"
+log "Checking GTK ${GTK_MIN_VERSION} or later"
+gtk_version="$(dpkg-query -W -f='${Version}' libgtk-4-1 2>/dev/null || true)"
+if [[ -z "$gtk_version" ]] || dpkg --compare-versions "$gtk_version" lt "$GTK_MIN_VERSION"; then
+	log "Installing GTK from Debian 13"
+	as_root=()
+	[[ "$(id -u)" -eq 0 ]] || as_root=(sudo -n)
+	echo 'deb http://deb.debian.org/debian trixie main' |
+		"${as_root[@]}" tee /etc/apt/sources.list.d/trixie.list >/dev/null
+	# Below the default 500, so that every other package still comes from Debian 12.
+	printf 'Package: *\nPin: release n=trixie\nPin-Priority: 100\n' |
+		"${as_root[@]}" tee /etc/apt/preferences.d/trixie >/dev/null
+	# The orb runs under systemd, so keep its version.
+	systemd_packages=(systemd systemd-sysv systemd-timesyncd libsystemd0 libpam-systemd udev)
+	"${as_root[@]}" apt-mark hold "${systemd_packages[@]}" >/dev/null
+	apt_install -t trixie -o Dpkg::Options::=--force-confold libgtk-4-1 mesa-vulkan-drivers
+	"${as_root[@]}" apt-mark unhold "${systemd_packages[@]}" >/dev/null
+fi
+log "GTK ready: $(dpkg-query -W -f='${Version}' libgtk-4-1)"
