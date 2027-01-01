@@ -43,6 +43,15 @@ tests and CI changes need no entry.
   `accountview_test.go`, or the many trials keep a window each. The root
   package is slow at the default 100 trials; pass `-tear.runs=15` while
   iterating.
+- `simulation_test.go` runs the whole app on a fake clock. Tear picks which
+  goroutine goes on, which reply comes, and when the network drops, a stream
+  breaks or the system kills Meiro. Use it for a bug that needs time, a fault or
+  a restart, and add what the user can do to `actions`. To search for longer:
+  `go test . -run TestSimulationRecovers -tear.runs=1000000 -tear.time=5m -timeout 10m`.
+- A simulation repeats only if it controls every source of chance. Background
+  work goes through `a.run`, waits through `a.sleep`, shuffles through `dice`.
+  When `TestSimulationRepeats` fails, find the goroutine, map order or random
+  number that the simulation does not control.
 - `go test` needs the Tear CLI: `scripts/install-tear.sh` installs the version
   that Bazel uses. A failure prints the command that replays it.
 - `t.KnownBug` masks a bug that is known and not fixed, so that the other

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -21,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -102,7 +104,7 @@ func run(tb *testing.T, id string, n int) {
 		}
 		args = append(args, "--runs", strconv.Itoa(*flagRuns), "--seed", strconv.FormatUint(seed, 10))
 		if *flagTime > 0 {
-			args = append(args, "--time", flagTime.String())
+			args = append(args, "--time", fmt.Sprintf("%.0fs", math.Ceil(flagTime.Seconds()))) // Tear refuses 5m0s
 		}
 	}
 	args = append(args, strings.Fields(*flagArgs)...)
@@ -275,6 +277,27 @@ func (t *T) Skipped() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.skipped
+}
+
+// Bubble runs f in a synctest bubble of its own, so that every trial starts at
+// the same time on the clock. What f leaves to Cleanup ends in the bubble too,
+// and a goroutine that stays blocked after it fails the trial.
+func (t *T) Bubble(f func()) {
+	tb, ok := t.TB.(*testing.T)
+	if !ok {
+		t.Fatal("Bubble needs a *testing.T")
+	}
+	t.ctx.Done() // makes its channel outside the bubble, where the trial ends
+	before, finished := t.cleanups, false
+	t.cleanups = nil
+	synctest.Test(tb, func(*testing.T) {
+		t.guard(func() { f(); finished = true })
+		t.cleanup()
+	})
+	t.cleanups = before
+	if !finished {
+		panic(stop{})
+	}
 }
 
 // Label counts the trials that reach a point: the report of a verbose run

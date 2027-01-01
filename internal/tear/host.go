@@ -138,13 +138,17 @@ func start(tb testing.TB, body func(*T)) *T {
 		defer close(t.offers)
 		t.guard(func() { body(t) })
 		t.cancel()
-		for len(t.cleanups) > 0 {
-			f := t.cleanups[len(t.cleanups)-1]
-			t.cleanups = t.cleanups[:len(t.cleanups)-1]
-			t.guard(f)
-		}
+		t.cleanup()
 	}()
 	return t
+}
+
+func (t *T) cleanup() {
+	for len(t.cleanups) > 0 {
+		f := t.cleanups[len(t.cleanups)-1]
+		t.cleanups = t.cleanups[:len(t.cleanups)-1]
+		t.guard(f)
+	}
 }
 
 // guard turns a panic in the code under test into a failure of the trial.
