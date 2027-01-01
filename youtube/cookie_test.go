@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestAuthorizationHashesTheOriginTheRequestGoesTo(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		host := rapid.StringMatching(`[a-z][a-z0-9]{0,8}\.youtube\.com`).Draw(t, "host")
-		base := rapid.SampledFrom([]string{"https://" + host, "https://" + host + "/prefix"}).Draw(t, "base")
-		endpoint := rapid.SampledFrom([]string{"browse", "next", "search", "account/accounts_list", "like/like"}).Draw(t, "endpoint")
+	tear.Check(t, func(t *tear.T) {
+		host := tear.StringMatching(`[a-z][a-z0-9]{0,8}\.youtube\.com`).Draw(t, "host")
+		base := tear.SampledFrom([]string{"https://" + host, "https://" + host + "/prefix"}).Draw(t, "base")
+		endpoint := tear.SampledFrom([]string{"browse", "next", "search", "account/accounts_list", "like/like"}).Draw(t, "endpoint")
 		auth, _ := NewCookieAuth("SAPISID=secret", CookieOptions{})
 		var sent, sentOrigin, sentXOrigin string
 		client := NewClient(Options{BaseURL: base, CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -40,16 +40,16 @@ func TestAuthorizationHashesTheOriginTheRequestGoesTo(t *testing.T) {
 }
 
 func TestAuthorizationIncludesAllPresentSAPISIDHashesAndXOrigin(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		hasBase := rapid.Bool().Draw(t, "hasBase")
-		has1P := rapid.Bool().Draw(t, "has1P")
-		has3P := rapid.Bool().Draw(t, "has3P")
+	tear.Check(t, func(t *tear.T) {
+		hasBase := tear.Bool().Draw(t, "hasBase")
+		has1P := tear.Bool().Draw(t, "has1P")
+		has3P := tear.Bool().Draw(t, "has3P")
 		if !hasBase && !has1P && !has3P {
 			hasBase = true
 		}
-		baseVal := rapid.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "baseVal")
-		val1P := rapid.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "val1P")
-		val3P := rapid.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "val3P")
+		baseVal := tear.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "baseVal")
+		val1P := tear.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "val1P")
+		val3P := tear.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "val3P")
 		var cookieParts []string
 		type wantEntry struct{ scheme, val string }
 		var wantEntries []wantEntry
@@ -106,17 +106,17 @@ func TestAuthorizationIncludesAllPresentSAPISIDHashesAndXOrigin(t *testing.T) {
 }
 
 func TestSetCookieRotationUpdatesRequestsAndFiresCallback(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		status := rapid.SampledFrom([]int{http.StatusOK, http.StatusNoContent, http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError}).Draw(t, "status")
-		rotatedVal := rapid.StringMatching(`[A-Za-z0-9]{6,14}`).Draw(t, "rotatedVal")
-		hostOnlyVal := rapid.StringMatching(`[A-Za-z0-9]{6,14}`).Draw(t, "hostOnlyVal")
-		newSAPISID := rapid.StringMatching(`[A-Za-z0-9]{6,14}`).Draw(t, "newSAPISID")
-		domainCase := rapid.SampledFrom([]string{".youtube.com", "youtube.com", "music.youtube.com", "accounts.youtube.com", "www.youtube.com", "example.com"}).Draw(t, "domain")
-		pathCase := rapid.SampledFrom([]string{"/", "", "/rotate"}).Draw(t, "path")
-		reqHost := rapid.SampledFrom([]string{"music.youtube.com", "www.youtube.com"}).Draw(t, "reqHost")
-		expired := rapid.Bool().Draw(t, "expired")
-		deleted := rapid.Bool().Draw(t, "deleted")
-		emptyVal := rapid.Bool().Draw(t, "emptyVal")
+	tear.Check(t, func(t *tear.T) {
+		status := tear.SampledFrom([]int{http.StatusOK, http.StatusNoContent, http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError}).Draw(t, "status")
+		rotatedVal := tear.StringMatching(`[A-Za-z0-9]{6,14}`).Draw(t, "rotatedVal")
+		hostOnlyVal := tear.StringMatching(`[A-Za-z0-9]{6,14}`).Draw(t, "hostOnlyVal")
+		newSAPISID := tear.StringMatching(`[A-Za-z0-9]{6,14}`).Draw(t, "newSAPISID")
+		domainCase := tear.SampledFrom([]string{".youtube.com", "youtube.com", "music.youtube.com", "accounts.youtube.com", "www.youtube.com", "example.com"}).Draw(t, "domain")
+		pathCase := tear.SampledFrom([]string{"/", "", "/rotate"}).Draw(t, "path")
+		reqHost := tear.SampledFrom([]string{"music.youtube.com", "www.youtube.com"}).Draw(t, "reqHost")
+		expired := tear.Bool().Draw(t, "expired")
+		deleted := tear.Bool().Draw(t, "deleted")
+		emptyVal := tear.Bool().Draw(t, "emptyVal")
 
 		var mu sync.Mutex
 		var callbacks []string

@@ -7,53 +7,57 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestHeaderTakesTheCookieFromWhatWasPasted(t *testing.T) {
-	for _, pasted := range []string{
-		"SAPISID=a; SID=b",
-		"Cookie: SAPISID=a; SID=b",
-		`curl 'https://music.youtube.com/' -H 'cookie: SAPISID=a; SID=b' -H 'x: y'`,
-	} {
-		if got := Header(pasted); got != "SAPISID=a; SID=b" {
-			t.Errorf("Header(%q) = %q", pasted, got)
+	tear.Check(t, func(t *tear.T) {
+		for _, pasted := range []string{
+			"SAPISID=a; SID=b",
+			"Cookie: SAPISID=a; SID=b",
+			`curl 'https://music.youtube.com/' -H 'cookie: SAPISID=a; SID=b' -H 'x: y'`,
+		} {
+			if got := Header(pasted); got != "SAPISID=a; SID=b" {
+				t.Errorf("Header(%q) = %q", pasted, got)
+			}
 		}
-	}
+	})
 }
 
 func TestZenProfileRootsPointAtTheFlatpakDataDirectory(t *testing.T) {
-	home := t.TempDir()
-	roots := zenProfileRoots(home, "", "linux")
-	want := filepath.Join(home, ".var", "app", zenFlatpak, ".zen")
-	if !slices.Contains(roots, want) {
-		t.Fatalf("zenProfileRoots = %v, want %s", roots, want)
-	}
-	wrong := filepath.Join(home, ".var", "app", zenFlatpak, "zen")
-	if slices.Contains(roots, wrong) {
-		t.Errorf("zenProfileRoots still holds %s", wrong)
-	}
-	profile := filepath.Join(want, "abc123.default-release")
-	if err := os.MkdirAll(profile, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(profile, "cookies.sqlite"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if profiles := firefoxProfiles(roots); !slices.Contains(profiles, profile) {
-		t.Errorf("firefoxProfiles = %v, want %s", profiles, profile)
-	}
+	tear.Check(t, func(t *tear.T) {
+		home := t.TempDir()
+		roots := zenProfileRoots(home, "", "linux")
+		want := filepath.Join(home, ".var", "app", zenFlatpak, ".zen")
+		if !slices.Contains(roots, want) {
+			t.Fatalf("zenProfileRoots = %v, want %s", roots, want)
+		}
+		wrong := filepath.Join(home, ".var", "app", zenFlatpak, "zen")
+		if slices.Contains(roots, wrong) {
+			t.Errorf("zenProfileRoots still holds %s", wrong)
+		}
+		profile := filepath.Join(want, "abc123.default-release")
+		if err := os.MkdirAll(profile, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(profile, "cookies.sqlite"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if profiles := firefoxProfiles(roots); !slices.Contains(profiles, profile) {
+			t.Errorf("firefoxProfiles = %v, want %s", profiles, profile)
+		}
+	})
 }
 
 func TestBrowserCookiesScopeToMusicYouTubeRootAndPreferSpecificity(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		now := time.Unix(1_000_000, 0)
-		baseVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "baseVal")
-		musicVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "musicVal")
-		otherVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "otherVal")
-		musicFirst := rapid.Bool().Draw(t, "musicFirst")
-		otherDomain := rapid.SampledFrom([]string{"accounts.youtube.com", "www.youtube.com", "studio.youtube.com", "notyoutube.com"}).Draw(t, "otherDomain")
-		subPath := rapid.SampledFrom([]string{"/signin", "/youtubei", "/account"}).Draw(t, "subPath")
+		baseVal := tear.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "baseVal")
+		musicVal := tear.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "musicVal")
+		otherVal := tear.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "otherVal")
+		musicFirst := tear.Bool().Draw(t, "musicFirst")
+		otherDomain := tear.SampledFrom([]string{"accounts.youtube.com", "www.youtube.com", "studio.youtube.com", "notyoutube.com"}).Draw(t, "otherDomain")
+		subPath := tear.SampledFrom([]string{"/signin", "/youtubei", "/account"}).Draw(t, "subPath")
 
 		devCookies := []devtoolsCookie{
 			{Name: "S", Value: otherVal, Domain: otherDomain, Path: "/", Expires: 2_000_000},

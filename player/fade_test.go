@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func drain(r io.Reader, chunk int) []byte {
@@ -22,19 +22,19 @@ func drain(r io.Reader, chunk int) []byte {
 }
 
 func TestFadeOutputKeepsInputLengthAndReadsWithinTracks(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		f := newFadeReader(nil, nil)
-		f.setHold(time.Duration(rapid.IntRange(0, 20).Draw(t, "fadeMs")) * time.Millisecond)
+		f.setHold(time.Duration(tear.IntRange(0, 20).Draw(t, "fadeMs")) * time.Millisecond)
 		hold := int(f.hold.Load())
-		oldFrames := hold/bytesPerFrame + rapid.IntRange(0, 200).Draw(t, "oldExtra")
-		nextFrames := rapid.IntRange(0, 400).Draw(t, "nextFrames")
-		fill := rapid.Byte().Draw(t, "fill")
+		oldFrames := hold/bytesPerFrame + tear.IntRange(0, 200).Draw(t, "oldExtra")
+		nextFrames := tear.IntRange(0, 400).Draw(t, "nextFrames")
+		fill := tear.Byte().Draw(t, "fill")
 		oldPCM := bytes.Repeat([]byte{fill, fill + 1}, oldFrames*channelCount)
 		nextPCM := bytes.Repeat([]byte{fill + 2, fill + 3}, nextFrames*channelCount)
 		next := &session{source: newCountingReader(bytes.NewReader(nextPCM), nil)}
 		old := newCountingReader(bytes.NewReader(oldPCM), nil)
 		f.src, f.upcoming = old, func() *session { return next }
-		out := drain(f, rapid.IntRange(1, 64).Draw(t, "chunk")*bytesPerFrame)
+		out := drain(f, tear.IntRange(1, 64).Draw(t, "chunk")*bytesPerFrame)
 		if len(out) != len(oldPCM) || old.read.Load() != int64(len(oldPCM)) {
 			t.Fatalf("fade output %d bytes, old read %d, want input %d", len(out), old.read.Load(), len(oldPCM))
 		}
@@ -49,22 +49,22 @@ func TestFadeOutputKeepsInputLengthAndReadsWithinTracks(t *testing.T) {
 }
 
 func TestFadeStartsAtOldGainAndEndsAtNextGain(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		f := newFadeReader(nil, nil)
-		f.setHold(time.Duration(rapid.IntRange(4, 20).Draw(t, "fadeMs")) * time.Millisecond)
+		f.setHold(time.Duration(tear.IntRange(4, 20).Draw(t, "fadeMs")) * time.Millisecond)
 		hold := int(f.hold.Load())
-		a := int16(rapid.IntRange(-8000, 8000).Draw(t, "oldSample"))
-		b := int16(rapid.IntRange(-8000, 8000).Draw(t, "nextSample"))
+		a := int16(tear.IntRange(-8000, 8000).Draw(t, "oldSample"))
+		b := int16(tear.IntRange(-8000, 8000).Draw(t, "nextSample"))
 		pcm := func(sample int16, frames int) []byte {
 			v := uint16(sample)
 			return bytes.Repeat([]byte{byte(v), byte(v >> 8)}, frames*channelCount)
 		}
-		oldPCM := pcm(a, 2*(hold/bytesPerFrame)+rapid.IntRange(0, 100).Draw(t, "oldExtra"))
-		nextPCM := pcm(b, hold/bytesPerFrame+rapid.IntRange(0, 100).Draw(t, "nextExtra"))
+		oldPCM := pcm(a, 2*(hold/bytesPerFrame)+tear.IntRange(0, 100).Draw(t, "oldExtra"))
+		nextPCM := pcm(b, hold/bytesPerFrame+tear.IntRange(0, 100).Draw(t, "nextExtra"))
 		next := &session{source: newCountingReader(bytes.NewReader(nextPCM), nil)}
 		f.src = newCountingReader(bytes.NewReader(oldPCM), nil)
 		f.upcoming = func() *session { return next }
-		out := drain(f, rapid.IntRange(1, 64).Draw(t, "chunk")*bytesPerFrame)
+		out := drain(f, tear.IntRange(1, 64).Draw(t, "chunk")*bytesPerFrame)
 		prefix := len(out) - hold
 		if !bytes.Equal(out[:prefix], oldPCM[:prefix]) {
 			t.Fatal("the output changed before the fade")

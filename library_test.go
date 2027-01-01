@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/youtube"
 )
@@ -21,8 +21,8 @@ func TestSavingAndRemovingAnAlbumOrPlaylistRoundTrips(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := likeApp(t, true)
 	tt := newTester(t, a.view, 1000, 700)
-	rapid.Check(t, func(rt *rapid.T) {
-		kind, saved := rapid.SampledFrom([]string{"album", "playlist"}).Draw(rt, "kind"), rapid.Bool().Draw(rt, "saved")
+	tear.Check(t, func(rt *tear.T) {
+		kind, saved := tear.SampledFrom([]string{"album", "playlist"}).Draw(rt, "kind"), tear.Bool().Draw(rt, "saved")
 		path, id, title := libraryKinds[kind][0], libraryKinds[kind][1], libraryKinds[kind][2]
 		resetFakes()
 		fakeLibrary.Store(id, saved)
@@ -67,8 +67,8 @@ func TestARejectedLibraryChangeIsTakenBack(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := likeApp(t, true)
 	tt := newTester(t, a.view, 1000, 700)
-	rapid.Check(t, func(rt *rapid.T) {
-		kind, saved := rapid.SampledFrom([]string{"album", "playlist"}).Draw(rt, "kind"), rapid.Bool().Draw(rt, "saved")
+	tear.Check(t, func(rt *tear.T) {
+		kind, saved := tear.SampledFrom([]string{"album", "playlist"}).Draw(rt, "kind"), tear.Bool().Draw(rt, "saved")
 		path, id, title := libraryKinds[kind][0], libraryKinds[kind][1], libraryKinds[kind][2]
 		resetFakes()
 		refuseWrites.Store(true)
@@ -105,8 +105,8 @@ func TestASignedOutUserHasNoLibraryButtons(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := likeApp(t, false)
 	tt := newTester(t, a.view, 1000, 700)
-	rapid.Check(t, func(rt *rapid.T) {
-		target := libraryKinds[rapid.SampledFrom([]string{"album", "playlist"}).Draw(rt, "kind")]
+	tear.Check(t, func(rt *tear.T) {
+		target := libraryKinds[tear.SampledFrom([]string{"album", "playlist"}).Draw(rt, "kind")]
 		resetFakes()
 		a.router.Push(target[0])
 		a.pages.Clear()
@@ -123,9 +123,9 @@ func TestRemovingACardFromTheLibraryUpdatesTheLibrary(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := likeApp(t, true)
 	tt := newTester(t, a.view, 1180, 850)
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		cards := [][2]string{{"Deep Focus", fakeAlbumPlaylist}, {"Hype", "PLhype"}}
-		target := rapid.SampledFrom(cards).Draw(rt, "card")
+		target := tear.SampledFrom(cards).Draw(rt, "card")
 		other := cards[0]
 		if other == target {
 			other = cards[1]
@@ -137,7 +137,7 @@ func TestRemovingACardFromTheLibraryUpdatesTheLibrary(t *testing.T) {
 		a.pages.Clear()
 		a.reloadPage()
 		tt.Advance(5 * time.Second)
-		openTrackMenu(likeRapidTB{t, rt}, tt, target[0])
+		openTrackMenu(rt, tt, target[0])
 		must(rt, tt.HasText("Remove from library"), "a saved card's menu should offer to remove it: %q", tt.Texts())
 		must(rt, tt.Click("Remove from library") == nil, "no remove entry: %q", tt.Texts())
 		tt.Frame()
@@ -145,7 +145,7 @@ func TestRemovingACardFromTheLibraryUpdatesTheLibrary(t *testing.T) {
 		must(rt, strings.HasSuffix(write.endpoint, "/like/removelike") && writtenPlaylist() == target[1], "removing wrote %q for %q", write.endpoint, writtenPlaylist())
 		tt.Frame()
 		must(rt, !slices.Contains(tt.Texts(), target[0]) && slices.Contains(tt.Texts(), other[0]) && tt.HasText("Removed “"+target[0]+"” from your library"), "the library page still shows the card taken out or lost another: %q", tt.Texts())
-		openTrackMenu(likeRapidTB{t, rt}, tt, "car radio")
+		openTrackMenu(rt, tt, "car radio")
 		must(rt, !tt.HasText("Remove from library") && !tt.HasText("Save to library"), "a card without a toggle offers the library: %q", tt.Texts())
 	})
 }
@@ -155,8 +155,8 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a := likeApp(t, true)
 	tt := newTester(t, a.view, 1000, 850)
-	rapid.Check(t, func(rt *rapid.T) {
-		cached, outcome := rapid.Bool().Draw(rt, "cached"), rapid.SampledFrom([]string{"added", "refused", "duplicate"}).Draw(rt, "outcome")
+	tear.Check(t, func(rt *tear.T) {
+		cached, outcome := tear.Bool().Draw(rt, "cached"), tear.SampledFrom([]string{"added", "refused", "duplicate"}).Draw(rt, "outcome")
 		resetFakes()
 		refuseWrites.Store(outcome == "refused")
 		duplicateWrites.Store(outcome == "duplicate")
@@ -171,7 +171,7 @@ func TestAddingASongRefreshesThePlaylist(t *testing.T) {
 			a.router.Push("/playlist/VLPL_songs")
 			tt.Frame()
 		}
-		openTrackMenu(likeRapidTB{t, rt}, tt, "Suggestion One")
+		openTrackMenu(rt, tt, "Suggestion One")
 		for _, label := range []string{"Add to playlist", "Add to Hype"} {
 			must(rt, tt.Click(label) == nil, "no %q in %q", label, tt.Texts())
 			tt.Frame()

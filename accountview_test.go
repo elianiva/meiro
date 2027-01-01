@@ -12,7 +12,7 @@ import (
 	_ "unsafe"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/cookies"
 	"github.com/elianiva/meiro/internal/settings"
@@ -33,51 +33,30 @@ var testM3Springs struct {
 	m map[any]any
 }
 
-// rootUIRapidTB is a testing.TB for one check of a property: it runs its
-// cleanups as the check ends, and hands a failure to rapid, which then shrinks
-// the input. testing.T's own Fatalf would end the test before that.
-type rootUIRapidTB struct {
-	*testing.T
-	rt       *rapid.T
-	cleanups []func()
-}
-
-func (r *rootUIRapidTB) Cleanup(f func())                  { r.cleanups = append(r.cleanups, f) }
-func (r *rootUIRapidTB) Fatalf(format string, args ...any) { r.rt.Fatalf(format, args...) }
-func (r *rootUIRapidTB) Fatal(args ...any)                 { r.rt.Fatal(args...) }
-func (r *rootUIRapidTB) Errorf(format string, args ...any) { r.rt.Errorf(format, args...) }
-func (r *rootUIRapidTB) Error(args ...any)                 { r.rt.Error(args...) }
-
-func (r *rootUIRapidTB) done() {
-	for i := len(r.cleanups) - 1; i >= 0; i-- {
-		r.cleanups[i]()
-	}
-	r.cleanups = nil
-	clearM3()
-}
+// rootUITrialTB is a trial that builds windows.
+type rootUITrialTB struct{ *tear.T }
 
 func clearM3() {
 	clear(testM3Active)
 	testM3Springs.m = nil
 }
 
-func (r *rootUIRapidTB) must(ok bool, format string, args ...any) {
+func (r *rootUITrialTB) must(ok bool, format string, args ...any) {
 	r.Helper()
 	must(r, ok, format, args...)
 }
 
-func rootUICheck(tb *testing.T, prop func(*rapid.T, *rootUIRapidTB)) {
-	rapid.Check(tb, func(t *rapid.T) {
-		r := &rootUIRapidTB{T: tb, rt: t}
-		defer r.done()
-		prop(t, r)
+func rootUICheck(tb *testing.T, prop func(*tear.T, *rootUITrialTB)) {
+	tear.Check(tb, func(t *tear.T) {
+		t.Cleanup(clearM3) // last, after the windows close
+		prop(t, &rootUITrialTB{t})
 	})
 }
 
 func TestAccountChannelSelection(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		ch := youtube.AccountChannel{Name: "Channel", ChannelID: rapid.SampledFrom([]string{"", "UC-a", "UC-b"}).Draw(t, "id"), Selected: rapid.Bool().Draw(t, "selected")}
-		has, current := rapid.Bool().Draw(t, "hasSelected"), rapid.SampledFrom([]string{"", "UC-a", "UC-b", "UC-other"}).Draw(t, "current")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		ch := youtube.AccountChannel{Name: "Channel", ChannelID: tear.SampledFrom([]string{"", "UC-a", "UC-b"}).Draw(t, "id"), Selected: tear.Bool().Draw(t, "selected")}
+		has, current := tear.Bool().Draw(t, "hasSelected"), tear.SampledFrom([]string{"", "UC-a", "UC-b", "UC-other"}).Draw(t, "current")
 		want := has && ch.Selected || !has && current != "" && ch.ChannelID == current
 		r.must(accountChannelSelected(ch, has, current) == want, "%+v has=%v current=%q: selected=%v, want %v", ch, has, current, !want, want)
 	})
@@ -85,15 +64,15 @@ func TestAccountChannelSelection(tb *testing.T) {
 
 func TestSelectingAChannelSwitchesToIt(tb *testing.T) {
 	names := []string{"Main channel", "Brand channel", "Music channel", "Studio channel"}
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
 		fakePageID.Store("")
-		n := rapid.IntRange(2, len(names)).Draw(t, "channels")
+		n := tear.IntRange(2, len(names)).Draw(t, "channels")
 		channels := make([]youtube.AccountChannel, n)
 		for i := range channels {
-			channels[i] = youtube.AccountChannel{Name: names[i], ChannelID: fmt.Sprintf("UC-brand-%d-%d", i, rapid.IntRange(1, 99).Draw(t, "brand")), Selected: i == 0, AccountIndex: rapid.IntRange(0, 1).Draw(t, "index")}
+			channels[i] = youtube.AccountChannel{Name: names[i], ChannelID: fmt.Sprintf("UC-brand-%d-%d", i, tear.IntRange(1, 99).Draw(t, "brand")), Selected: i == 0, AccountIndex: tear.IntRange(0, 1).Draw(t, "index")}
 		}
-		target := channels[rapid.IntRange(1, n-1).Draw(t, "target")]
+		target := channels[tear.IntRange(1, n-1).Draw(t, "target")]
 		a := signedInApp(r)
 		a.account.session.Peek().channels = channels
 		tt := newTester(r, a.view, 1000, 700)
@@ -111,10 +90,10 @@ func TestSelectingAChannelSwitchesToIt(tb *testing.T) {
 func TestImportedAccountChoiceSurvivesRestartAndRefresh(tb *testing.T) {
 	choices := []struct{ name, channel, email string }{{"Music account", "", "music@example.test"}, {"Music brand", "UC-music-brand", "music@example.test"}}
 	dir, seq := tb.TempDir(), 0
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		seq++
 		resetFakes()
-		ch := rapid.SampledFrom(choices).Draw(t, "choice")
+		ch := tear.SampledFrom(choices).Draw(t, "choice")
 		transport, store := &multiAccountMusic{fresh: "SAPISID=imported"}, &memoryStore{}
 		path := filepath.Join(dir, fmt.Sprintf("account-%d.json", seq))
 		makeApp := func() *app {
@@ -157,9 +136,9 @@ func TestImportedAccountChoiceSurvivesRestartAndRefresh(tb *testing.T) {
 }
 
 func TestUnnamedChannelSaysWhyItCannotSwitch(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
-		name := rapid.SampledFrom([]string{"Brand channel", "Music channel", "Studio channel"}).Draw(t, "name")
+		name := tear.SampledFrom([]string{"Brand channel", "Music channel", "Studio channel"}).Draw(t, "name")
 		a := signedInApp(r)
 		a.account.session.Peek().channels = []youtube.AccountChannel{{Name: "Main channel", Selected: true}, {Name: name}}
 		tt := newTester(r, a.view, 1000, 700)
@@ -169,9 +148,9 @@ func TestUnnamedChannelSaysWhyItCannotSwitch(tb *testing.T) {
 }
 
 func TestRotatedCookiesPersistAndPeriodicCheckConfirmsExpiry(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		rotated := "rot-" + rapid.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "rotated")
-		switcherStatus := rapid.SampledFrom([]int{http.StatusUnauthorized, http.StatusForbidden}).Draw(t, "switcherStatus")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		rotated := "rot-" + tear.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "rotated")
+		switcherStatus := tear.SampledFrom([]int{http.StatusUnauthorized, http.StatusForbidden}).Draw(t, "switcherStatus")
 		store := &memoryStore{cookie: "SAPISID=initial; SIDCC=old"}
 		menuStatus := http.StatusOK
 		menuBody := `{"activeAccountHeaderRenderer":{"accountName":{"simpleText":"Me"},"email":{"simpleText":"me@example.test"}}}`
@@ -203,7 +182,7 @@ func TestRotatedCookiesPersistAndPeriodicCheckConfirmsExpiry(tb *testing.T) {
 		r.must(strings.Contains(store.cookie, "SIDCC="+rotated), "store did not persist rotated cookie during restore: %q", store.cookie)
 
 		// Next periodic check rotates again via live CookieAuth without replacing the session.
-		rotated2 := "rot2-" + rapid.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "rotated2")
+		rotated2 := "rot2-" + tear.StringMatching(`[a-z0-9]{4,10}`).Draw(t, "rotated2")
 		rotated = rotated2
 		sendRotation = true
 		a.checkSessionPeriodic()

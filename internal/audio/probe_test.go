@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestProbeDuration(t *testing.T) {
@@ -21,31 +23,35 @@ func TestProbeDuration(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "audio")
-			if err := os.WriteFile(path, tt.data, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			got := Probe(context.Background(), path)
-			if delta := got - tt.want; delta < -25*time.Millisecond || delta > 25*time.Millisecond {
-				t.Errorf("Probe() = %v, want %v (±25ms)", got, tt.want)
-			}
+			tear.Check(t, func(t *tear.T) {
+				path := filepath.Join(t.TempDir(), "audio")
+				if err := os.WriteFile(path, tt.data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				got := Probe(context.Background(), path)
+				if delta := got - tt.want; delta < -25*time.Millisecond || delta > 25*time.Millisecond {
+					t.Errorf("Probe() = %v, want %v (±25ms)", got, tt.want)
+				}
+			})
 		})
 	}
 }
 
 func TestProbeDurationRejectsUnsupportedAndCanceled(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "audio")
-	if err := os.WriteFile(path, []byte("not an audio file"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := Probe(context.Background(), path); got != 0 {
-		t.Errorf("unsupported file duration = %v, want 0", got)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if got := Probe(ctx, path); got != 0 {
-		t.Errorf("canceled probe duration = %v, want 0", got)
-	}
+	tear.Check(t, func(t *tear.T) {
+		path := filepath.Join(t.TempDir(), "audio")
+		if err := os.WriteFile(path, []byte("not an audio file"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := Probe(context.Background(), path); got != 0 {
+			t.Errorf("unsupported file duration = %v, want 0", got)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if got := Probe(ctx, path); got != 0 {
+			t.Errorf("canceled probe duration = %v, want 0", got)
+		}
+	})
 }
 
 func mp4Fixture() []byte {

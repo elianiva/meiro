@@ -18,98 +18,100 @@ import (
 	"testing/synctest"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestCacheFromDownloadToRestart(t *testing.T) {
-	long := make([]byte, 2*downloadRange+3)
-	for i := range long {
-		long[i] = byte(i % 251)
-	}
-	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/gone":
-			http.Error(w, "expired", http.StatusForbidden)
-		case "/long":
-			if ranged := r.Header.Get("Range"); ranged == "" || strings.HasSuffix(ranged, "-") {
-				http.Error(w, "ask for a range", http.StatusTooManyRequests)
-				return
-			}
-			http.ServeContent(w, r, "long.webm", time.Time{}, bytes.NewReader(long))
-		default:
-			w.Header().Set("Content-Type", "audio/mp4")
-			_, _ = w.Write([]byte("audio for " + r.URL.Path))
+	tear.Check(t, func(t *tear.T) {
+		long := make([]byte, 2*downloadRange+3)
+		for i := range long {
+			long[i] = byte(i % 251)
 		}
-	}))
-	defer media.Close()
-
-	root := t.TempDir()
-	cache, _, err := Open(root, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cached := func(id string) bool { _, ok := cache.Get(id); return ok }
-	waitCached := func(id string) {
-		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		for !cached(id) {
-			if time.Now().After(deadline) {
-				t.Fatalf("%s was never cached", id)
+		media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/gone":
+				http.Error(w, "expired", http.StatusForbidden)
+			case "/long":
+				if ranged := r.Header.Get("Range"); ranged == "" || strings.HasSuffix(ranged, "-") {
+					http.Error(w, "ask for a range", http.StatusTooManyRequests)
+					return
+				}
+				http.ServeContent(w, r, "long.webm", time.Time{}, bytes.NewReader(long))
+			default:
+				w.Header().Set("Content-Type", "audio/mp4")
+				_, _ = w.Write([]byte("audio for " + r.URL.Path))
 			}
-			time.Sleep(5 * time.Millisecond)
+		}))
+		defer media.Close()
+
+		root := t.TempDir()
+		cache, _, err := Open(root, 2)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
+		cached := func(id string) bool { _, ok := cache.Get(id); return ok }
+		waitCached := func(id string) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Second)
+			for !cached(id) {
+				if time.Now().After(deadline) {
+					t.Fatalf("%s was never cached", id)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
 
-	cache.Add("one", media.URL+"/one")
-	waitCached("one")
-	cache.Add("two", media.URL+"/two")
-	waitCached("two")
-	path, _ := cache.Get("two")
-	if !strings.HasSuffix(path, ".m4a") {
-		t.Errorf("a track served as audio/mp4 was kept as %q", path)
-	}
-	if data, _ := os.ReadFile(path); string(data) != "audio for /two" {
-		t.Errorf("cached bytes = %q", data)
-	}
+		cache.Add("one", media.URL+"/one")
+		waitCached("one")
+		cache.Add("two", media.URL+"/two")
+		waitCached("two")
+		path, _ := cache.Get("two")
+		if !strings.HasSuffix(path, ".m4a") {
+			t.Errorf("a track served as audio/mp4 was kept as %q", path)
+		}
+		if data, _ := os.ReadFile(path); string(data) != "audio for /two" {
+			t.Errorf("cached bytes = %q", data)
+		}
 
-	cache.Get("two")
-	cache.Add("three", media.URL+"/three")
-	waitCached("three")
-	if cached("one") || !cached("two") {
-		t.Errorf("eviction kept one=%v two=%v", cached("one"), cached("two"))
-	}
+		cache.Get("two")
+		cache.Add("three", media.URL+"/three")
+		waitCached("three")
+		if cached("one") || !cached("two") {
+			t.Errorf("eviction kept one=%v two=%v", cached("one"), cached("two"))
+		}
 
-	cache.Add("gone", media.URL+"/gone")
-	cache.Close()
-	if cached("gone") {
-		t.Error("a refused download was cached")
-	}
+		cache.Add("gone", media.URL+"/gone")
+		cache.Close()
+		if cached("gone") {
+			t.Error("a refused download was cached")
+		}
 
-	again, _, err := Open(root, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer again.Close()
-	if _, ok := again.Get("three"); !ok {
-		t.Error("the cache lost its files across a restart")
-	}
+		again, _, err := Open(root, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer again.Close()
+		if _, ok := again.Get("three"); !ok {
+			t.Error("the cache lost its files across a restart")
+		}
 
-	cache = again
-	cache.Add("long", media.URL+"/long")
-	waitCached("long")
-	path, _ = cache.Get("long")
-	if data, _ := os.ReadFile(path); !bytes.Equal(data, long) {
-		t.Error("a track downloaded by ranges was not cached byte for byte")
-	}
+		cache = again
+		cache.Add("long", media.URL+"/long")
+		waitCached("long")
+		path, _ = cache.Get("long")
+		if data, _ := os.ReadFile(path); !bytes.Equal(data, long) {
+			t.Error("a track downloaded by ranges was not cached byte for byte")
+		}
 
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if cached("long") {
-		t.Error("a file deleted from the folder still counts as cached")
-	}
-	cache.Add("long", media.URL+"/long")
-	waitCached("long")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if cached("long") {
+			t.Error("a file deleted from the folder still counts as cached")
+		}
+		cache.Add("long", media.URL+"/long")
+		waitCached("long")
+	})
 }
 
 // slowMedia serves one byte of a song a second.
@@ -180,14 +182,13 @@ func TestTheCurrentSongDownloadsFirst(t *testing.T) {
 	defer func(old http.RoundTripper) { http.DefaultClient.Transport = old }(http.DefaultClient.Transport)
 	root := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
-		// rapid asks a *testing.T for its deadline, which panics in here.
-		rapid.Check(struct{ rapid.TB }{t}, func(t *rapid.T) {
-			ids := []string{"a", "b", "c", "d"}[:rapid.IntRange(2, 4).Draw(t, "songs")]
+		tear.Check(t, func(t *tear.T) {
+			ids := []string{"a", "b", "c", "d"}[:tear.IntRange(2, 4).Draw(t, "songs")]
 			media := &slowMedia{songs: map[string]string{}, sent: map[string]int{}}
 			for _, id := range ids {
-				media.songs[id] = strings.Repeat(id+"123456789", 20)[:rapid.IntRange(1, 60).Draw(t, "length of "+id)]
+				media.songs[id] = strings.Repeat(id+"123456789", 20)[:tear.IntRange(1, 60).Draw(t, "length of "+id)]
 			}
-			media.silent = rapid.SampledFrom([]string{"", "", "", "", "a", "b"}).Draw(t, "silent")
+			media.silent = tear.SampledFrom([]string{"", "", "", "", "a", "b"}).Draw(t, "silent")
 			hangs := media.silent != ""
 			http.DefaultClient.Transport = media
 			dir, err := os.MkdirTemp(root, "")
@@ -205,9 +206,9 @@ func TestTheCurrentSongDownloadsFirst(t *testing.T) {
 				}
 				return ok
 			}
-			for range rapid.IntRange(1, 40).Draw(t, "plays") {
-				current, next := rapid.SampledFrom(ids).Draw(t, "current"), rapid.SampledFrom(append(ids, "")).Draw(t, "next")
-				for _, id := range rapid.Permutation([]string{current, next}).Draw(t, "order") {
+			for range tear.IntRange(1, 40).Draw(t, "plays") {
+				current, next := tear.SampledFrom(ids).Draw(t, "current"), tear.SampledFrom(append(ids, "")).Draw(t, "next")
+				for _, id := range tear.Permutation([]string{current, next}).Draw(t, "order") {
 					if id != "" {
 						cache.Add(id, "https://media.test/?id="+id) // the next one's URL may come first
 					}
@@ -216,7 +217,7 @@ func TestTheCurrentSongDownloadsFirst(t *testing.T) {
 				synctest.Wait()
 				silent, before := media.state()
 				one, both := len(media.songs[current]), len(media.songs[current])+len(media.songs[next])
-				heard := rapid.OneOf(rapid.IntRange(0, one), rapid.IntRange(0, one), rapid.Just(one), rapid.Just(both), rapid.IntRange(one, both+90)).Draw(t, "seconds heard")
+				heard := tear.OneOf(tear.IntRange(0, one), tear.IntRange(0, one), tear.Just(one), tear.Just(both), tear.IntRange(one, both+90)).Draw(t, "seconds heard")
 				time.Sleep(time.Duration(heard)*time.Second + time.Millisecond)
 				synctest.Wait()
 				_, sent := media.state()
@@ -248,71 +249,75 @@ func TestTheCurrentSongDownloadsFirst(t *testing.T) {
 }
 
 func TestURLsShareOneResolve(t *testing.T) {
-	var calls atomic.Int32
-	release := make(chan struct{})
-	urls := NewURLs(func(_ context.Context, videoID string) (string, time.Duration, error) {
-		calls.Add(1)
-		<-release
-		if videoID == "bad" {
-			return "", 0, context.DeadlineExceeded
+	tear.Check(t, func(t *tear.T) {
+		var calls atomic.Int32
+		release := make(chan struct{})
+		urls := NewURLs(func(_ context.Context, videoID string) (string, time.Duration, error) {
+			calls.Add(1)
+			<-release
+			if videoID == "bad" {
+				return "", 0, context.DeadlineExceeded
+			}
+			return "https://media.test/" + videoID, time.Minute, nil
+		})
+		done := make(chan string, 2)
+		for range 2 {
+			go func() {
+				url, _, _ := urls.Get(context.Background(), "a")
+				done <- url
+			}()
 		}
-		return "https://media.test/" + videoID, time.Minute, nil
+		time.Sleep(20 * time.Millisecond)
+		close(release)
+		if first, second := <-done, <-done; first != "https://media.test/a" || first != second {
+			t.Fatalf("got %q and %q", first, second)
+		}
+		if calls.Load() != 1 {
+			t.Errorf("two requests resolved %d times", calls.Load())
+		}
+		_, _, _ = urls.Get(context.Background(), "bad")
+		_, _, _ = urls.Get(context.Background(), "bad")
+		if calls.Load() != 3 {
+			t.Errorf("a failed resolve was remembered: %d resolves", calls.Load())
+		}
 	})
-	done := make(chan string, 2)
-	for range 2 {
-		go func() {
-			url, _, _ := urls.Get(context.Background(), "a")
-			done <- url
-		}()
-	}
-	time.Sleep(20 * time.Millisecond)
-	close(release)
-	if first, second := <-done, <-done; first != "https://media.test/a" || first != second {
-		t.Fatalf("got %q and %q", first, second)
-	}
-	if calls.Load() != 1 {
-		t.Errorf("two requests resolved %d times", calls.Load())
-	}
-	_, _, _ = urls.Get(context.Background(), "bad")
-	_, _, _ = urls.Get(context.Background(), "bad")
-	if calls.Load() != 3 {
-		t.Errorf("a failed resolve was remembered: %d resolves", calls.Load())
-	}
 }
 
 func TestURLsCancelAbandonedResolve(t *testing.T) {
-	stopped := make(chan string, 2)
-	urls := NewURLs(func(ctx context.Context, videoID string) (string, time.Duration, error) {
-		<-ctx.Done()
-		stopped <- videoID
-		return "", 0, ctx.Err()
+	tear.Check(t, func(t *tear.T) {
+		stopped := make(chan string, 2)
+		urls := NewURLs(func(ctx context.Context, videoID string) (string, time.Duration, error) {
+			<-ctx.Done()
+			stopped <- videoID
+			return "", 0, ctx.Err()
+		})
+		first, cancelFirst := context.WithCancel(context.Background())
+		second, cancelSecond := context.WithCancel(context.Background())
+		for _, ctx := range []context.Context{first, second} {
+			go func() { _, _, _ = urls.Get(ctx, "a") }()
+		}
+		time.Sleep(20 * time.Millisecond)
+		cancelFirst()
+		select {
+		case <-stopped:
+			t.Fatal("a resolve with a request still waiting was stopped")
+		case <-time.After(50 * time.Millisecond):
+		}
+		cancelSecond()
+		select {
+		case <-stopped:
+		case <-time.After(time.Second):
+			t.Fatal("an abandoned resolve was not stopped")
+		}
 	})
-	first, cancelFirst := context.WithCancel(context.Background())
-	second, cancelSecond := context.WithCancel(context.Background())
-	for _, ctx := range []context.Context{first, second} {
-		go func() { _, _, _ = urls.Get(ctx, "a") }()
-	}
-	time.Sleep(20 * time.Millisecond)
-	cancelFirst()
-	select {
-	case <-stopped:
-		t.Fatal("a resolve with a request still waiting was stopped")
-	case <-time.After(50 * time.Millisecond):
-	}
-	cancelSecond()
-	select {
-	case <-stopped:
-	case <-time.After(time.Second):
-		t.Fatal("an abandoned resolve was not stopped")
-	}
 }
 
 func TestURLsResolveAgainBeforeTheURLExpires(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		// Whole minutes keep each case clear of the boundaries.
-		hasExpire := rapid.Bool().Draw(t, "hasExpire")
-		expiresIn := time.Duration(rapid.IntRange(-60, 600).Filter(func(m int) bool { return m != 10 }).Draw(t, "expiresInMinutes")) * time.Minute
-		age := time.Duration(rapid.IntRange(0, 600).Filter(func(m int) bool { return m != 30 }).Draw(t, "ageMinutes")) * time.Minute
+		hasExpire := tear.Bool().Draw(t, "hasExpire")
+		expiresIn := time.Duration(tear.IntRange(-60, 600).Filter(func(m int) bool { return m != 10 }).Draw(t, "expiresInMinutes")) * time.Minute
+		age := time.Duration(tear.IntRange(0, 600).Filter(func(m int) bool { return m != 30 }).Draw(t, "ageMinutes")) * time.Minute
 		stream := "https://media.test/a?id=1"
 		if hasExpire {
 			stream += fmt.Sprintf("&expire=%d", time.Now().Add(expiresIn).Unix())

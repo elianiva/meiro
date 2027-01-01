@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/cookies"
 	"github.com/elianiva/meiro/internal/settings"
@@ -95,15 +95,15 @@ func (m *homeMusic) RoundTrip(request *http.Request) (*http.Response, error) {
 // homeStart is one start of Meiro on the files in dir. What it does in the
 // background waits for step.
 type homeStart struct {
-	*rootUIRapidTB
+	*rootUITrialTB
 	*app
 	tt   *ui.Tester
 	held []func()
 }
 
-func startHome(r *rootUIRapidTB, dir string, m *homeMusic, who person, viewFirst bool) *homeStart {
+func startHome(r *rootUITrialTB, dir string, m *homeMusic, who person, viewFirst bool) *homeStart {
 	a := newTestApp(r)
-	h := &homeStart{rootUIRapidTB: r, app: a}
+	h := &homeStart{rootUITrialTB: r, app: a}
 	a.run = func(work func()) { h.held = append(h.held, work) }
 	a.home.path = filepath.Join(dir, "home.json")
 	r.Cleanup(a.home.writer.Wait)
@@ -167,18 +167,18 @@ func (h *homeStart) file() string {
 
 var people = []person{{}, {"alice", ""}, {"alice", "UC-brand"}, {"again", ""}, {"bob", ""}}
 
-func drawHomeMusic(t *rapid.T) *homeMusic {
+func drawHomeMusic(t *tear.T) *homeMusic {
 	resetFakes()
-	return &homeMusic{rev: "old", shelves: rapid.IntRange(4, 12).Draw(t, "shelves")}
+	return &homeMusic{rev: "old", shelves: tear.IntRange(4, 12).Draw(t, "shelves")}
 }
 
 // The Home of the last run shows before YouTube answers, to whom it was sent
 // and to nobody else.
 func TestSavedHomeShowsOnlyToWhomItWasSent(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		dir, m := r.TempDir(), drawHomeMusic(t)
-		first, second := rapid.SampledFrom(people).Draw(t, "first"), rapid.SampledFrom(people).Draw(t, "second")
-		one := startHome(r, dir, m, first, rapid.Bool().Draw(t, "view first"))
+		first, second := tear.SampledFrom(people).Draw(t, "first"), tear.SampledFrom(people).Draw(t, "second")
+		one := startHome(r, dir, m, first, tear.Bool().Draw(t, "view first"))
 		one.settle()
 		file := one.file()
 		info, err := os.Stat(one.home.path)
@@ -186,16 +186,16 @@ func TestSavedHomeShowsOnlyToWhomItWasSent(tb *testing.T) {
 		r.must(strings.Contains(file, homeCard(first, "old", 0, 0)) && (first.cookie == "" || !strings.Contains(file, "SAPISID") && !strings.Contains(file, first.email())), "the file has %s", file)
 
 		m.rev = "new"
-		switch rapid.SampledFrom([]string{"none", "all", "account"}).Draw(t, "fails") {
+		switch tear.SampledFrom([]string{"none", "all", "account"}).Draw(t, "fails") {
 		case "all":
 			m.down = errors.New("no such host")
 		case "account":
 			m.noMenu = second.cookie != ""
 		}
-		two := startHome(r, dir, m, second, rapid.Bool().Draw(t, "view first again"))
+		two := startHome(r, dir, m, second, tear.Bool().Draw(t, "view first again"))
 		old, seen := homeCard(first, "old", 0, 0), false
 		look := func() { two.tt.Frame(); seen = seen || two.tt.HasText(old) }
-		meanwhile := rapid.Bool().Draw(t, "Home answers first")
+		meanwhile := tear.Bool().Draw(t, "Home answers first")
 		m.onAccount = func() { // the session is not back yet
 			look()
 			if meanwhile {
@@ -208,7 +208,7 @@ func TestSavedHomeShowsOnlyToWhomItWasSent(tb *testing.T) {
 		look()
 		r.must(seen == (first == second), "%+v saw %q: %v, sent to %+v", second, old, seen, first)
 		two.settle()
-		if (m.down != nil || m.noMenu) && rapid.Bool().Draw(t, "signs in later") {
+		if (m.down != nil || m.noMenu) && tear.Bool().Draw(t, "signs in later") {
 			m.down, m.noMenu = nil, false
 			from := sessionSource{channel: second.channel, email: second.email()}
 			s, err := two.account.openSession(context.Background(), "SAPISID="+cmp.Or(second.cookie, "bob"), from)
@@ -238,7 +238,7 @@ func TestSavedHomeShowsOnlyToWhomItWasSent(tb *testing.T) {
 
 // The next start does not offer a playlist deleted in this one.
 func TestTheSavedHomeForgetsADeletedPlaylist(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		m := &editedPlaylist{changingPlaylist: changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", 3), pageSize: 9}}}
 		a := changingApp(r, m)
 		a.home.path = filepath.Join(r.TempDir(), "home.json")
@@ -250,9 +250,9 @@ func TestTheSavedHomeForgetsADeletedPlaylist(tb *testing.T) {
 			return strings.Contains(string(data), title)
 		}
 		r.must(saved("Rapid playlist"), "Home was not saved")
-		a.router.Push(rapid.SampledFrom([]string{"/home", "/library", "/playlist/VLPL_rapid"}).Draw(t, "deleted from"))
+		a.router.Push(tear.SampledFrom([]string{"/home", "/library", "/playlist/VLPL_rapid"}).Draw(t, "deleted from"))
 		tt.Frame()
-		refused := rapid.Bool().Draw(t, "refused")
+		refused := tear.Bool().Draw(t, "refused")
 		refuseWrites.Store(refused)
 		a.askDeletePlaylist("PL_rapid", "Rapid playlist")
 		a.confirmDeletePlaylist()
@@ -264,23 +264,23 @@ func TestTheSavedHomeForgetsADeletedPlaylist(tb *testing.T) {
 // However a session ends, its Home leaves the screen and the disk, also while
 // it still waits to be refreshed.
 func TestTheSavedHomeGoesWithTheSession(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		dir, m := r.TempDir(), drawHomeMusic(t)
 		alice := person{"alice", ""}
 		startHome(r, dir, m, alice, true).settle()
 		m.rev = "new"
 		cut := filepath.Join(dir, "home.json.1.tmp") // a crash during a write
 		r.must(os.WriteFile(cut, nil, 0o600) == nil, "could not write %s", cut)
-		end := rapid.SampledFrom([]string{"refused", "other account", "sign out", "expired", "switched"}).Draw(t, "end")
+		end := tear.SampledFrom([]string{"refused", "other account", "sign out", "expired", "switched"}).Draw(t, "end")
 		m.refused, m.other = end == "refused", end == "other account"
-		h := startHome(r, dir, m, alice, rapid.Bool().Draw(t, "view first"))
-		elsewhere := rapid.Bool().Draw(t, "on another page")
+		h := startHome(r, dir, m, alice, tear.Bool().Draw(t, "view first"))
+		elsewhere := tear.Bool().Draw(t, "on another page")
 		if elsewhere {
 			h.router.Push("/explore")
 			h.tt.Frame()
 		}
 		h.step()
-		if rapid.Bool().Draw(t, "refreshed") {
+		if tear.Bool().Draw(t, "refreshed") {
 			h.settle()
 		}
 		m.down = nil
@@ -317,19 +317,19 @@ func TestTheSavedHomeGoesWithTheSession(tb *testing.T) {
 
 // A file that cannot be read leaves the start as it is without one.
 func TestAnUnreadableSavedHomeIsIgnored(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		dir, m := r.TempDir(), drawHomeMusic(t)
-		who := rapid.SampledFrom(people).Draw(t, "who")
+		who := tear.SampledFrom(people).Draw(t, "who")
 		one := startHome(r, dir, m, who, true)
 		one.settle()
 		file := one.file()
-		switch rapid.SampledFrom([]string{"missing", "cut", "noise", "old", "empty", "huge"}).Draw(t, "broken") {
+		switch tear.SampledFrom([]string{"missing", "cut", "noise", "old", "empty", "huge"}).Draw(t, "broken") {
 		case "missing":
 			r.must(os.Remove(one.home.path) == nil, "could not remove the file")
 		case "cut":
-			file = file[:rapid.IntRange(0, len(file)-1).Draw(t, "length")]
+			file = file[:tear.IntRange(0, len(file)-1).Draw(t, "length")]
 		case "noise":
-			file = string(rapid.SliceOf(rapid.Byte()).Draw(t, "bytes"))
+			file = string(tear.SliceOf(tear.Byte()).Draw(t, "bytes"))
 		case "old":
 			file = strings.Replace(file, `"version":1`, `"version":0`, 1)
 		case "huge":
@@ -341,7 +341,7 @@ func TestAnUnreadableSavedHomeIsIgnored(tb *testing.T) {
 			r.must(os.WriteFile(one.home.path, []byte(file), 0o600) == nil, "could not write the file")
 		}
 		m.rev = "new"
-		h := startHome(r, dir, m, who, rapid.Bool().Draw(t, "view first"))
+		h := startHome(r, dir, m, who, tear.Bool().Draw(t, "view first"))
 		look := func() { h.tt.Frame(); r.must(!h.tt.HasText(" old 0-0"), "a broken file shows %q", h.tt.Texts()) }
 		m.onAccount = look
 		h.restore()
@@ -354,12 +354,12 @@ func TestAnUnreadableSavedHomeIsIgnored(tb *testing.T) {
 // A new Home takes the place of the saved one only where nobody loses their
 // place, and never puts another card under a click.
 func TestANewHomeWaitsForWhoeverUsesTheSavedOne(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		dir, m := r.TempDir(), drawHomeMusic(t)
 		who := person{"alice", ""}
 		startHome(r, dir, m, who, true).settle()
 		m.rev = "new"
-		h := startHome(r, dir, m, who, rapid.Bool().Draw(t, "view first"))
+		h := startHome(r, dir, m, who, tear.Bool().Draw(t, "view first"))
 		h.step() // restores the session, and starts the refresh
 		tt, u := h.tt, integrationUI{r, h.tt}
 		card := homeCard(who, "old", 0, 0)
@@ -368,7 +368,7 @@ func TestANewHomeWaitsForWhoeverUsesTheSavedOne(tb *testing.T) {
 		at := u.find(card)
 		point := ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2}
 		var back func()
-		switch use := rapid.SampledFrom([]string{"nothing", "down the page", "along a shelf", "in a menu", "pressing", "about to click", "failing"}).Draw(t, "use"); use {
+		switch use := tear.SampledFrom([]string{"nothing", "down the page", "along a shelf", "in a menu", "pressing", "about to click", "failing"}).Draw(t, "use"); use {
 		case "nothing":
 			h.settle()
 			r.must(fresh(), "the new Home did not show: %q", tt.Texts())
@@ -396,7 +396,7 @@ func TestANewHomeWaitsForWhoeverUsesTheSavedOne(tb *testing.T) {
 			r.must(old() && strings.Contains(h.notice, "Could not refresh Home") && !tt.HasText("Retry"), "a failed refresh shows %q, says %q", tt.Texts(), h.notice)
 			return
 		case "down the page":
-			middle, down := ui.Point{X: 500, Y: 400}, float32(rapid.IntRange(1, 400).Draw(t, "down"))
+			middle, down := ui.Point{X: 500, Y: 400}, float32(tear.IntRange(1, 400).Draw(t, "down"))
 			tt.Scroll(middle, 0, down)
 			back = func() { tt.Scroll(middle, 0, -down) }
 		case "along a shelf":
@@ -414,7 +414,7 @@ func TestANewHomeWaitsForWhoeverUsesTheSavedOne(tb *testing.T) {
 		h.settle()
 		r.must(old() && h.page.Peek().scroll.Y() == place, "the page changed under its reader: %q", tt.Texts())
 		r.must(strings.Contains(h.file(), homeCard(who, "new", 0, 0)), "the new Home was not saved")
-		if rapid.Bool().Draw(t, "rated meanwhile") {
+		if tear.Bool().Draw(t, "rated meanwhile") {
 			// What waits is from before the rating, so it never shows, and Home is
 			// asked for again.
 			h.toggleLike(youtube.MusicItem{VideoID: "old-0-0", Title: "Old"})
@@ -436,26 +436,26 @@ func TestANewHomeWaitsForWhoeverUsesTheSavedOne(tb *testing.T) {
 // The saved Home knows of a song what the loaded one did, with the ratings and
 // saves made since, and hides what the settings hide.
 func TestTheSavedHomeKeepsRatingsAndFilters(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
 		n := 0
-		item := rapid.Custom(func(t *rapid.T) youtube.MusicItem {
+		item := tear.Custom(func(t *tear.T) youtube.MusicItem {
 			n++
-			artist := rapid.SampledFrom([]string{"UCgood", "UCbad"}).Draw(t, "artist")
+			artist := tear.SampledFrom([]string{"UCgood", "UCbad"}).Draw(t, "artist")
 			it := youtube.MusicItem{
 				VideoID: fmt.Sprintf("song-%d", n), Title: fmt.Sprintf("<Song %d>", n), Kind: youtube.KindTrack, Artist: artist, BrowseID: artist,
-				Like:            rapid.SampledFrom([]youtube.LikeStatus{youtube.LikeUnknown, youtube.Liked, youtube.Indifferent, youtube.Disliked}).Draw(t, "like"),
-				AIDisclosure:    rapid.SampledFrom([]youtube.AIDisclosure{youtube.AIUnknown, youtube.AINone, youtube.AIAlteredOrGenerated}).Draw(t, "ai"),
-				ProgressPercent: rapid.IntRange(0, 100).Draw(t, "progress"),
+				Like:            tear.SampledFrom([]youtube.LikeStatus{youtube.LikeUnknown, youtube.Liked, youtube.Indifferent, youtube.Disliked}).Draw(t, "like"),
+				AIDisclosure:    tear.SampledFrom([]youtube.AIDisclosure{youtube.AIUnknown, youtube.AINone, youtube.AIAlteredOrGenerated}).Draw(t, "ai"),
+				ProgressPercent: tear.IntRange(0, 100).Draw(t, "progress"),
 			}
-			if rapid.Bool().Draw(t, "in a library") {
-				it.Library = &youtube.LibraryState{ID: fmt.Sprintf("PL%d", n), Saved: rapid.Bool().Draw(t, "saved")}
+			if tear.Bool().Draw(t, "in a library") {
+				it.Library = &youtube.LibraryState{ID: fmt.Sprintf("PL%d", n), Saved: tear.Bool().Draw(t, "saved")}
 			}
 			return it
 		})
 		sections := []youtube.MusicSection{
-			{Title: "One", Kind: "musicCarouselShelfRenderer", Items: rapid.SliceOfN(item, 1, 4).Draw(t, "one")},
-			{Title: "Two", Kind: "musicCarouselShelfRenderer", Items: rapid.SliceOfN(item, 1, 4).Draw(t, "two")},
+			{Title: "One", Kind: "musicCarouselShelfRenderer", Items: tear.SliceOfN(item, 1, 4).Draw(t, "one")},
+			{Title: "Two", Kind: "musicCarouselShelfRenderer", Items: tear.SliceOfN(item, 1, 4).Draw(t, "two")},
 		}
 		dir, who := r.TempDir(), person{"alice", ""}
 		m := &homeMusic{}
@@ -463,8 +463,8 @@ func TestTheSavedHomeKeepsRatingsAndFilters(tb *testing.T) {
 		one.settle()
 		one.saveHome(one.client(), &youtube.BrowseResult{Sections: copySections(sections)})
 		first := &sections[0].Items[0]
-		refuseWrites.Store(rapid.Bool().Draw(t, "refused"))
-		switch rapid.SampledFrom([]string{"", "rated", "saved"}).Draw(t, "change") {
+		refuseWrites.Store(tear.Bool().Draw(t, "refused"))
+		switch tear.SampledFrom([]string{"", "rated", "saved"}).Draw(t, "change") {
 		case "rated":
 			one.toggleRating(*first, youtube.Disliked)
 			switch {
@@ -484,8 +484,8 @@ func TestTheSavedHomeKeepsRatingsAndFilters(tb *testing.T) {
 
 		m.down = errors.New("no such host")
 		two := startHome(r, dir, m, who, false)
-		two.settings.ExcludeAIGenerated = rapid.Bool().Draw(t, "exclude AI")
-		if rapid.Bool().Draw(t, "block") {
+		two.settings.ExcludeAIGenerated = tear.Bool().Draw(t, "exclude AI")
+		if tear.Bool().Draw(t, "block") {
 			two.settings.BlockedArtists = []settings.BlockedArtist{{ID: "UCbad"}}
 		}
 		two.settle()

@@ -29,6 +29,6 @@ go_test(
     embed = [":cookies"],
     deps = [
         "//internal/proc",
-        "@net_pgregory_rapid//:rapid",
+        "//internal/tear",
     ],
 )

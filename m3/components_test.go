@@ -5,11 +5,11 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestComponentsMountAtGeneratedWindowSizes(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		on, exp, menu, val2 := ui.NewSignal(true), ui.NewSignal(true), ui.NewSignal(true), ui.NewSignal(3.0)
 		sel, val, cur, cs := ui.NewSignal(0), ui.NewSignal(""), ui.NewSignal("a"), &CarouselState{}
 		tt := ui.NewTester(func() {
@@ -29,7 +29,7 @@ func TestComponentsMountAtGeneratedWindowSizes(t *testing.T) {
 				}
 			})
 			Snackbars(0)
-		}, rapid.Float32Range(320, 1200).Draw(t, "width"), rapid.Float32Range(400, 1200).Draw(t, "height"))
+		}, tear.Float32Range(320, 1200).Draw(t, "width"), tear.Float32Range(400, 1200).Draw(t, "height"))
 		sel.Set(1)
 		exp.Set(false)
 		cur.Set("b")

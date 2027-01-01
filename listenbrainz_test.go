@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/lastfm"
 	"github.com/elianiva/meiro/internal/listenbrainz"
@@ -59,7 +59,7 @@ func (f *fakeListenBrainz) all() []lbRequest {
 	return append([]lbRequest(nil), f.requests...)
 }
 
-func listenBrainzApp(t *testing.T) (*app, *fakeScrobbler, *fakeListenBrainz, string) {
+func listenBrainzApp(t testing.TB) (*app, *fakeScrobbler, *fakeListenBrainz, string) {
 	a, lastFM, dir := scrobbleApp(t)
 	f := &fakeListenBrainz{}
 	server := httptest.NewServer(f)
@@ -73,8 +73,8 @@ func TestAPlayReachesEveryServiceThatIsOn(t *testing.T) {
 	a, lastFM, f, root := listenBrainzApp(t)
 	a.settings.ListenBrainzURL, a.scrobble.lb.token = root, "TOK"
 	users, paused := map[string]string{"off": "", "paused": "neo", "on": "neo"}, map[string]bool{"paused": true}
-	rapid.Check(t, func(t *rapid.T) {
-		lf, lb := rapid.SampledFrom([]string{"off", "paused", "on"}).Draw(t, "lastfm"), rapid.SampledFrom([]string{"off", "paused", "on"}).Draw(t, "listenbrainz")
+	tear.Check(t, func(t *tear.T) {
+		lf, lb := tear.SampledFrom([]string{"off", "paused", "on"}).Draw(t, "lastfm"), tear.SampledFrom([]string{"off", "paused", "on"}).Draw(t, "listenbrainz")
 		a.settings.LastFMUser, a.settings.LastFMPaused, a.settings.ListenBrainzUser, a.settings.ListenBrainzPaused = users[lf], paused[lf], users[lb], paused[lb]
 		fmScrobbles, fmPlays, beforeLB := len(lastFM.called("track.scrobble")), len(lastFM.called("track.updateNowPlaying")), len(f.all())
 		a.beginListen(song(fmt.Sprintf("on-%s-%s", lf, lb)), false)
@@ -101,9 +101,9 @@ func TestListenBrainzServerAddressIsNormalized(t *testing.T) {
 	a, _, f, root := listenBrainzApp(t)
 	base := strings.TrimSuffix(root, "/apis/listenbrainz")
 	a.settings.LastFMUser = ""
-	rapid.Check(t, func(t *rapid.T) {
-		path, tail, pad := rapid.SampledFrom([]string{"", "/apis/listenbrainz", "/lb", "/custom/team"}).Draw(t, "path"), rapid.SampledFrom([]string{"", "/", "/1", "/1/"}).Draw(t, "tail"), rapid.SampledFrom([]string{"", " ", "  "}).Draw(t, "pad")
-		token := fmt.Sprintf("token-%d", rapid.IntRange(1, 9999).Draw(t, "token"))
+	tear.Check(t, func(t *tear.T) {
+		path, tail, pad := tear.SampledFrom([]string{"", "/apis/listenbrainz", "/lb", "/custom/team"}).Draw(t, "path"), tear.SampledFrom([]string{"", "/", "/1", "/1/"}).Draw(t, "tail"), tear.SampledFrom([]string{"", " ", "  "}).Draw(t, "pad")
+		token := fmt.Sprintf("token-%d", tear.IntRange(1, 9999).Draw(t, "token"))
 		raw, want, host := pad+base+path+tail+pad, base+path, strings.TrimPrefix(base, "http://")
 		before, lb := len(f.all()), &a.scrobble.lb
 		lb.urlText.Set(raw)
@@ -125,8 +125,8 @@ func TestListenBrainzServerAddressIsNormalized(t *testing.T) {
 func TestAListenBrainzRefusedTokenWaitsForANewOneAndDisconnects(t *testing.T) {
 	a, _, f, root := listenBrainzApp(t)
 	a.settings.LastFMUser = ""
-	rapid.Check(t, func(t *rapid.T) {
-		old, fresh := fmt.Sprintf("OLD%d", rapid.IntRange(1, 999).Draw(t, "old")), fmt.Sprintf("NEW%d", rapid.IntRange(1, 999).Draw(t, "new"))
+	tear.Check(t, func(t *tear.T) {
+		old, fresh := fmt.Sprintf("OLD%d", tear.IntRange(1, 999).Draw(t, "old")), fmt.Sprintf("NEW%d", tear.IntRange(1, 999).Draw(t, "new"))
 		f.mu.Lock()
 		f.requests, f.refuse = nil, old
 		f.mu.Unlock()
@@ -155,8 +155,8 @@ func TestPlaysOutlastAServerThatRejectsEverything(t *testing.T) {
 	a, _, f, root := listenBrainzApp(t)
 	lb := &a.scrobble.lb
 	a.settings.ListenBrainzUser, a.settings.ListenBrainzURL, lb.token = "neo", root, "TOK"
-	rapid.Check(t, func(t *rapid.T) {
-		n, flushes := rapid.IntRange(1, 120).Draw(t, "plays"), rapid.IntRange(1, 4).Draw(t, "flushes")
+	tear.Check(t, func(t *tear.T) {
+		n, flushes := tear.IntRange(1, 120).Draw(t, "plays"), tear.IntRange(1, 4).Draw(t, "flushes")
 		reject := func(on bool) {
 			f.mu.Lock()
 			defer f.mu.Unlock()

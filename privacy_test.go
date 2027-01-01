@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/sentry"
 	"github.com/elianiva/meiro/internal/settings"
@@ -32,8 +32,8 @@ func (r *crashRecorder) capture(crash sentry.Crash) error {
 
 func TestPrivacyAnswerMatchesTheEventAndSavedSettings(tb *testing.T) {
 	path := filepath.Join(tb.TempDir(), "settings.json")
-	rapid.Check(tb, func(t *rapid.T) {
-		answer := rapid.SampledFrom([]string{"No thanks", "Just ping", "Send details"}).Draw(t, "answer")
+	tear.Check(tb, func(t *tear.T) {
+		answer := tear.SampledFrom([]string{"No thanks", "Just ping", "Send details"}).Draw(t, "answer")
 		a, r := newTestApp(tb), &pingRecorder{}
 		a.capture, a.saver.Path = r.capture, path
 		a.startPrivacy()
@@ -71,14 +71,14 @@ func TestPrivacyAnswerMatchesTheEventAndSavedSettings(tb *testing.T) {
 }
 
 func TestBuildWithNoKeysAsksNothing(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	tear.Check(tb, func(t *tear.T) {
 		a := newTestApp(tb)
 		a.capture, a.sendCrash = nil, nil
-		if ping := rapid.SampledFrom([]int{-1, 0, 1}).Draw(t, "ping"); ping >= 0 {
+		if ping := tear.SampledFrom([]int{-1, 0, 1}).Draw(t, "ping"); ping >= 0 {
 			on := ping == 1
 			a.settings.UsagePing = &on
 		}
-		a.settings.UsagePingSent = rapid.Bool().Draw(t, "sent")
+		a.settings.UsagePingSent = tear.Bool().Draw(t, "sent")
 		a.startPrivacy()
 		if a.privacy.ask.Peek() {
 			t.Fatal("a build that cannot send asked")
@@ -93,10 +93,10 @@ func TestBuildWithNoKeysAsksNothing(tb *testing.T) {
 }
 
 func TestCrashReportsFollowTheSwitch(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	tear.Check(tb, func(t *tear.T) {
 		a, r := newTestApp(tb), &crashRecorder{}
 		a.sendCrash = r.capture
-		on := rapid.Bool().Draw(t, "on")
+		on := tear.Bool().Draw(t, "on")
 		a.settings.CrashReports = on
 		a.crashed("loading a thing", "boom", []byte("goroutine 1 [running]"), false)
 		if a.crash.Peek().reported != on || (len(r.crashes) == 1) != on {
@@ -117,40 +117,42 @@ func TestCrashReportsFollowTheSwitch(tb *testing.T) {
 }
 
 func TestPrivacyCardControlsBothMessages(t *testing.T) {
-	a := newTestApp(t)
-	pings := &pingRecorder{}
-	a.capture, a.sendCrash = pings.capture, (&crashRecorder{}).capture
-	a.settings.UsagePing = new(bool)
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 900)
-	tt.Frame()
-	if err := tt.Click("Search settings"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("telemetry")
-	tt.Frame()
-	if !tt.HasText("Anonymous ping") || !tt.HasText("Crash reports") {
-		t.Fatalf("the privacy card is missing: %q", tt.Texts())
-	}
-	if err := tt.Click("Anonymous install ping"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(pings.events) != 1 || pings.events[0] != "install" || !a.settings.UsagePingSent || a.settings.UsagePingDetails || !tt.HasText("Sent") || !tt.HasText("ping only") {
-		t.Fatalf("turning the ping on sent %v, sent=%v details=%v, card=%q", pings.events, a.settings.UsagePingSent, a.settings.UsagePingDetails, tt.Texts())
-	}
-	if err := tt.Click("Send crash reports"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !a.settings.CrashReports {
-		t.Error("the crash report switch did not turn on")
-	}
-	if err := tt.Click("Send crash reports"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.settings.CrashReports {
-		t.Error("the crash report switch did not turn off")
-	}
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		pings := &pingRecorder{}
+		a.capture, a.sendCrash = pings.capture, (&crashRecorder{}).capture
+		a.settings.UsagePing = new(bool)
+		a.router.Push("/settings")
+		tt := newTester(t, a.view, 1000, 900)
+		tt.Frame()
+		if err := tt.Click("Search settings"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type("telemetry")
+		tt.Frame()
+		if !tt.HasText("Anonymous ping") || !tt.HasText("Crash reports") {
+			t.Fatalf("the privacy card is missing: %q", tt.Texts())
+		}
+		if err := tt.Click("Anonymous install ping"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if len(pings.events) != 1 || pings.events[0] != "install" || !a.settings.UsagePingSent || a.settings.UsagePingDetails || !tt.HasText("Sent") || !tt.HasText("ping only") {
+			t.Fatalf("turning the ping on sent %v, sent=%v details=%v, card=%q", pings.events, a.settings.UsagePingSent, a.settings.UsagePingDetails, tt.Texts())
+		}
+		if err := tt.Click("Send crash reports"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !a.settings.CrashReports {
+			t.Error("the crash report switch did not turn on")
+		}
+		if err := tt.Click("Send crash reports"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.settings.CrashReports {
+			t.Error("the crash report switch did not turn off")
+		}
+	})
 }

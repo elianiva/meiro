@@ -5,13 +5,13 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestDialogStaysInsideTheWindowAndScrollsToItsEnd(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		w, h := rapid.Float32Range(240, 900).Draw(t, "width"), rapid.Float32Range(160, 800).Draw(t, "height")
-		width, content := rapid.Float32Range(100, 700).Draw(t, "dialogWidth"), rapid.SampledFrom([]float32{0, h * 2, h*3 + 200}).Draw(t, "content")
+	tear.Check(t, func(t *tear.T) {
+		w, h := tear.Float32Range(240, 900).Draw(t, "width"), tear.Float32Range(160, 800).Draw(t, "height")
+		width, content := tear.Float32Range(100, 700).Draw(t, "dialogWidth"), tear.SampledFrom([]float32{0, h * 2, h*3 + 200}).Draw(t, "content")
 		open := ui.NewSignal(true)
 		tt := ui.NewTester(func() {
 			Provide(New(Config{}, false))
@@ -44,9 +44,9 @@ func TestDialogStaysInsideTheWindowAndScrollsToItsEnd(t *testing.T) {
 }
 
 func TestDialogClosesFromScrimOrEscapeButNotPanel(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		w, h := rapid.Float32Range(300, 700).Draw(t, "width"), rapid.Float32Range(240, 600).Draw(t, "height")
-		action := rapid.IntRange(0, 2).Draw(t, "action")
+	tear.Check(t, func(t *tear.T) {
+		w, h := tear.Float32Range(300, 700).Draw(t, "width"), tear.Float32Range(240, 600).Draw(t, "height")
+		action := tear.IntRange(0, 2).Draw(t, "action")
 		open := ui.NewSignal(true)
 		tt := ui.NewTester(func() {
 			Provide(New(Config{}, false))
@@ -69,7 +69,7 @@ func TestDialogClosesFromScrimOrEscapeButNotPanel(t *testing.T) {
 	})
 }
 
-func noUntracked(t rapid.TB, tt *ui.Tester) {
+func noUntracked(t tear.TB, tt *ui.Tester) {
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Fatalf("untracked signal reads: %v", u)
 	}

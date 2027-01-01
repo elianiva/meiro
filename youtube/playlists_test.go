@@ -12,15 +12,15 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestAddToPlaylistTellsDuplicatesFromRefusals(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
 		playlist, video := "PL"+suffix, "vid-"+suffix
-		replyKind := rapid.SampledFrom([]string{"duplicate", "wrongVideo", "wrongDedupe", "empty"}).Draw(t, "reply")
+		replyKind := tear.SampledFrom([]string{"duplicate", "wrongVideo", "wrongDedupe", "empty"}).Draw(t, "reply")
 		actions := map[string]string{"duplicate": fmt.Sprintf(`[{"addedVideoId":%q,"dedupeOption":"DEDUPE_OPTION_SKIP"}]`, video), "wrongVideo": fmt.Sprintf(`[{"addedVideoId":%q,"dedupeOption":"DEDUPE_OPTION_SKIP"}]`, video+"x"), "wrongDedupe": fmt.Sprintf(`[{"addedVideoId":%q,"dedupeOption":"DEDUPE_OPTION_NONE"}]`, video), "empty": "[]"}[replyKind]
 		body := fmt.Sprintf(`{"status":"STATUS_FAILED","actions":[{"addToToastAction":{"item":{"notificationActionRenderer":{"actionButton":{"buttonRenderer":{"command":{"playlistEditEndpoint":{"playlistId":%q,"actions":%s}}}}}}}}]}`, playlist, actions)
 		payload := map[string]any{}
@@ -29,7 +29,7 @@ func TestAddToPlaylistTellsDuplicatesFromRefusals(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		})}})
 		input := " " + playlist + " "
-		if rapid.Bool().Draw(t, "vl") {
+		if tear.Bool().Draw(t, "vl") {
 			input = "VL" + playlist
 		}
 		_, err := client.AddToPlaylist(context.Background(), input, video)
@@ -45,9 +45,9 @@ func TestAddToPlaylistTellsDuplicatesFromRefusals(t *testing.T) {
 
 // A caller can tell the new entry from others of the same song.
 func TestAddToPlaylistReturnsTheNewEntry(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
-		entry := rapid.StringMatching(`[A-F0-9]{0,16}`).Draw(t, "entry")
+		entry := tear.StringMatching(`[A-F0-9]{0,16}`).Draw(t, "entry")
 		body := `{"status":"STATUS_SUCCEEDED"}`
 		if entry != "" {
 			body = fmt.Sprintf(`{"status":"STATUS_SUCCEEDED","playlistEditResults":[{"playlistEditVideoAddedResultData":{"videoId":"video","setVideoId":%q}}]}`, entry)
@@ -65,12 +65,12 @@ func TestRemoveFromPlaylistSendsOccurrenceAndReportsRefusals(t *testing.T) {
 	var logged strings.Builder
 	log.SetOutput(&logged)
 	defer log.SetOutput(os.Stderr)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		logged.Reset()
 		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
 		playlist, entry := "PL"+suffix, "entry-"+suffix
-		status := rapid.SampledFrom([]string{"STATUS_SUCCEEDED", "STATUS_INVALID_PLAYLIST_SET_VIDEO_ID"}).Draw(t, "status")
+		status := tear.SampledFrom([]string{"STATUS_SUCCEEDED", "STATUS_INVALID_PLAYLIST_SET_VIDEO_ID"}).Draw(t, "status")
 		body := fmt.Sprintf(`{"status":%q}`, status)
 		payload := map[string]any{}
 		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -78,7 +78,7 @@ func TestRemoveFromPlaylistSendsOccurrenceAndReportsRefusals(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		})}})
 		input := " " + playlist + " "
-		if rapid.Bool().Draw(t, "vl") {
+		if tear.Bool().Draw(t, "vl") {
 			input = "VL" + playlist
 		}
 		err := client.RemoveFromPlaylist(context.Background(), input, entry)

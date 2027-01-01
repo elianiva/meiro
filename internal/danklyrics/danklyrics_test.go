@@ -10,23 +10,23 @@ import (
 	"time"
 
 	dux "github.com/duxlabs-dev/dux-go/lyrics"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/lyrics"
 )
 
 func TestLookupConvertsAndPicksTheBestResult(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		duration := time.Duration(rapid.OneOf(rapid.Just(0), rapid.IntRange(1, 600)).Draw(t, "duration")) * time.Second
+	tear.Check(t, func(t *tear.T) {
+		duration := time.Duration(tear.OneOf(tear.Just(0), tear.IntRange(1, 600)).Draw(t, "duration")) * time.Second
 		n := 4
 		if duration > 0 {
 			n = 8
 		}
-		kinds := rapid.SliceOfN(rapid.IntRange(0, 5), n, n).Draw(t, "kinds")
-		texts := rapid.SliceOfN(rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019")), 1, 16, -1), n, n).Draw(t, "texts")
-		halves := rapid.SliceOfN(rapid.IntRange(0, 1200), n, n).Draw(t, "halves")
+		kinds := tear.SliceOfN(tear.IntRange(0, 5), n, n).Draw(t, "kinds")
+		texts := tear.SliceOfN(tear.StringOfN(tear.RuneFrom([]rune("abcXYZ019")), 1, 16, -1), n, n).Draw(t, "texts")
+		halves := tear.SliceOfN(tear.IntRange(0, 1200), n, n).Draw(t, "halves")
 		// Who submitted the lyrics, which few sources say.
-		contributor := rapid.SampledFrom([]string{"", "omnyx"}).Draw(t, "contributor")
+		contributor := tear.SampledFrom([]string{"", "omnyx"}).Draw(t, "contributor")
 		credit := ""
 		if contributor != "" {
 			credit = ", submitted by omnyx"
@@ -120,10 +120,10 @@ func TestLookupConvertsAndPicksTheBestResult(t *testing.T) {
 }
 
 func TestLookupDropsTimingsMadeForAnotherRecording(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		length := time.Duration(rapid.OneOf(rapid.Just(0), rapid.IntRange(1, 600)).Draw(t, "length")) * time.Second
-		gap := time.Duration(rapid.IntRange(-30, 30).Draw(t, "gap")) * time.Second
-		text := rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019")), 1, 20, -1).Draw(t, "text")
+	tear.Check(t, func(t *tear.T) {
+		length := time.Duration(tear.OneOf(tear.Just(0), tear.IntRange(1, 600)).Draw(t, "length")) * time.Second
+		gap := time.Duration(tear.IntRange(-30, 30).Draw(t, "gap")) * time.Second
+		text := tear.StringOfN(tear.RuneFrom([]rune("abcXYZ019")), 1, 20, -1).Draw(t, "text")
 		gotMS := length.Milliseconds() + gap.Milliseconds()
 		first := true
 		fetch := func(context.Context, dux.Request) (*dux.Result, error) {
@@ -142,11 +142,11 @@ func TestLookupDropsTimingsMadeForAnotherRecording(t *testing.T) {
 }
 
 func TestLookupBoundsEveryAttemptAndFollowsThePolicy(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		p := defaultPolicy
-		p.fastTimeout = time.Duration(rapid.IntRange(1, 2).Draw(t, "fast")) * time.Millisecond
-		p.slowTimeout = time.Duration(rapid.IntRange(1, 3).Draw(t, "slow")) * time.Millisecond
-		duration := time.Duration(rapid.OneOf(rapid.Just(0), rapid.IntRange(1, 600)).Draw(t, "duration")) * time.Second
+		p.fastTimeout = time.Duration(tear.IntRange(1, 2).Draw(t, "fast")) * time.Millisecond
+		p.slowTimeout = time.Duration(tear.IntRange(1, 3).Draw(t, "slow")) * time.Millisecond
+		duration := time.Duration(tear.OneOf(tear.Just(0), tear.IntRange(1, 600)).Draw(t, "duration")) * time.Second
 		var requests []dux.Request
 		overran := 0
 		fetch := func(ctx context.Context, r dux.Request) (*dux.Result, error) {
@@ -219,15 +219,15 @@ func TestLookupBoundsEveryAttemptAndFollowsThePolicy(t *testing.T) {
 }
 
 func TestAHangingProviderHidesNothingTheOthersFound(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		// What each provider has: nothing, plain text, lines or words. One of
 		// them hangs, so the engine answers no attempt that asks it.
 		kinds := map[dux.Provider]int{}
 		best := rankNone
-		hangs := rapid.SampledFrom(defaultPolicy.fast).Draw(rt, "hangs")
+		hangs := tear.SampledFrom(defaultPolicy.fast).Draw(rt, "hangs")
 		for _, p := range append(slices.Clone(defaultPolicy.fast), defaultPolicy.slow...) {
 			if p != hangs {
-				kinds[p] = rapid.IntRange(rankNone, rankWord).Draw(rt, string(p))
+				kinds[p] = tear.IntRange(rankNone, rankWord).Draw(rt, string(p))
 				best = max(best, kinds[p])
 			}
 		}
@@ -281,17 +281,17 @@ func TestAHangingProviderHidesNothingTheOthersFound(t *testing.T) {
 }
 
 func TestGarbageProviderResponsesNeverPanic(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		query := lyrics.Query{Title: rapid.String().Draw(t, "title"), Artist: rapid.String().Draw(t, "artist"), Album: rapid.String().Draw(t, "album"), Duration: time.Duration(rapid.Int64Range(-1_000_000, 1_000_000).Draw(t, "duration")) * time.Millisecond}
+	tear.Check(t, func(t *tear.T) {
+		query := lyrics.Query{Title: tear.String().Draw(t, "title"), Artist: tear.String().Draw(t, "artist"), Album: tear.String().Draw(t, "album"), Duration: time.Duration(tear.Int64Range(-1_000_000, 1_000_000).Draw(t, "duration")) * time.Millisecond}
 		var res *dux.Result
-		if rapid.Bool().Draw(t, "nil") {
+		if tear.Bool().Draw(t, "nil") {
 			res = nil
 		} else {
 			res = &dux.Result{
-				Found: rapid.Bool().Draw(t, "found"), Source: dux.Provider(rapid.String().Draw(t, "source")), Attribution: dux.Attribution{Name: rapid.String().Draw(t, "attribution")},
-				Lyrics: dux.Lyrics{Plain: rapid.String().Draw(t, "plain"), DurationMS: rapid.Int64().Draw(t, "ms"), Synced: rapid.SliceOfN(rapid.Custom(func(t *rapid.T) dux.Line {
-					return dux.Line{Start: dux.Seconds(rapid.Float64Range(-1e6, 1e6).Draw(t, "start")), Text: rapid.String().Draw(t, "text"), Words: rapid.SliceOfN(rapid.Custom(func(t *rapid.T) dux.Word {
-						return dux.Word{Start: dux.Seconds(rapid.Float64Range(-1e6, 1e6).Draw(t, "wstart")), Text: rapid.String().Draw(t, "wtext")}
+				Found: tear.Bool().Draw(t, "found"), Source: dux.Provider(tear.String().Draw(t, "source")), Attribution: dux.Attribution{Name: tear.String().Draw(t, "attribution")},
+				Lyrics: dux.Lyrics{Plain: tear.String().Draw(t, "plain"), DurationMS: tear.Int64().Draw(t, "ms"), Synced: tear.SliceOfN(tear.Custom(func(t *tear.T) dux.Line {
+					return dux.Line{Start: dux.Seconds(tear.Float64Range(-1e6, 1e6).Draw(t, "start")), Text: tear.String().Draw(t, "text"), Words: tear.SliceOfN(tear.Custom(func(t *tear.T) dux.Word {
+						return dux.Word{Start: dux.Seconds(tear.Float64Range(-1e6, 1e6).Draw(t, "wstart")), Text: tear.String().Draw(t, "wtext")}
 					}), 0, 3).Draw(t, "words")}
 				}), 0, 3).Draw(t, "synced")},
 			}

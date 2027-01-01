@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/artwork"
 	"github.com/elianiva/meiro/internal/audio"
@@ -32,14 +32,14 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func must(t rapid.TB, ok bool, format string, args ...any) {
+func must(t tear.TB, ok bool, format string, args ...any) {
 	t.Helper()
 	if !ok {
 		t.Fatalf(format, args...)
 	}
 }
 
-func click(t rapid.TB, tt *ui.Tester, label string) {
+func click(t tear.TB, tt *ui.Tester, label string) {
 	t.Helper()
 	if err := tt.Click(label); err != nil {
 		t.Fatalf("clicking %q: %v: %q", label, err, tt.Texts())

@@ -7,15 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestOutboxKeepsNewestPlaysWithinTheCapAndWindow(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		o, model := &Outbox{}, []Scrobble(nil)
-		for range rapid.SampledFrom([]int{0, 2, MaxPending - 1, MaxPending, MaxPending + 3}).Draw(t, "plays") {
-			s := Scrobble{Track: Track{Artist: "A", Title: "t"}, Started: now.Add(-time.Duration(rapid.IntRange(-3600, 15*24*3600).Draw(t, "age")) * time.Second)}
+		plays := tear.SampledFrom([]int{0, 2, MaxPending - 1, MaxPending, MaxPending + 3}).Draw(t, "plays")
+		for _, age := range tear.SliceOfN(tear.IntRange(-3600, 15*24*3600), plays, plays).Draw(t, "ages") {
+			s := Scrobble{Track: Track{Artist: "A", Title: "t"}, Started: now.Add(-time.Duration(age) * time.Second)}
 			o.Add(s)
 			model = append(model, s)
 			model = model[max(0, len(model)-MaxPending):]
@@ -28,8 +29,8 @@ func TestOutboxKeepsNewestPlaysWithinTheCapAndWindow(t *testing.T) {
 
 func TestOutboxToleratesBadFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pending.json")
-	rapid.Check(t, func(t *rapid.T) {
-		_ = os.WriteFile(path, []byte("{nope"+rapid.String().Draw(t, "garbage")), 0o600)
+	tear.Check(t, func(t *tear.T) {
+		_ = os.WriteFile(path, []byte("{nope"+tear.String().Draw(t, "garbage")), 0o600)
 		o := OpenOutbox(path)
 		o.Add(Scrobble{Track: Track{Artist: "A", Title: "x"}, Started: time.Unix(1_700_000_000, 0)})
 		o.Wait()

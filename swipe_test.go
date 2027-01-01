@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
-func hoverRow(rt *rapid.T, tt *ui.Tester, title string) ui.Rect {
+func hoverRow(rt *tear.T, tt *ui.Tester, title string) ui.Rect {
 	row, ok := tt.Find(title)
 	must(rt, ok, "no row %q: %q", title, tt.Texts())
 	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
@@ -55,9 +55,9 @@ func swipeQueueRow(t testing.TB, a *app) *ui.Tester {
 func TestASongRowAddsItsTrackToTheQueue(t *testing.T) {
 	a := likeApp(t, false)
 	tt := swipeSongRow(t, a)
-	rapid.Check(t, func(rt *rapid.T) {
-		swipe := rapid.Bool().Draw(rt, "swipe")
-		dx := float32(rapid.IntRange(swipeCommit, swipeReach).Draw(rt, "distance")) * rapid.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
+	tear.Check(t, func(rt *tear.T) {
+		swipe := tear.Bool().Draw(rt, "swipe")
+		dx := float32(tear.IntRange(swipeCommit, swipeReach).Draw(rt, "distance")) * tear.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
 		playing := tracks("a")
 		a.current.Set(playing[0])
 		a.queue.replace(playing[0], playing, 0, "")
@@ -79,10 +79,10 @@ func TestASongRowAddsItsTrackToTheQueue(t *testing.T) {
 func TestAFullSwipeOnAQueueRowRemovesIt(t *testing.T) {
 	a := likeApp(t, false)
 	tt := swipeQueueRow(t, a)
-	rapid.Check(t, func(rt *rapid.T) {
-		button := rapid.Bool().Draw(rt, "button")
-		dx := float32(rapid.IntRange(swipeCommit, swipeReach).Draw(rt, "distance")) * rapid.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
-		mods := rapid.SampledFrom([]ui.Modifiers{0, ui.Shift}).Draw(rt, "mods")
+	tear.Check(t, func(rt *tear.T) {
+		button := tear.Bool().Draw(rt, "button")
+		dx := float32(tear.IntRange(swipeCommit, swipeReach).Draw(rt, "distance")) * tear.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
+		mods := tear.SampledFrom([]ui.Modifiers{0, ui.Shift}).Draw(rt, "mods")
 		queue := tracks("a", "b", "c")
 		a.current.Set(queue[0])
 		a.queue.replace(queue[0], queue, 0, "")
@@ -107,8 +107,8 @@ func TestAFullSwipeOnAQueueRowRemovesIt(t *testing.T) {
 func TestAShortSwipeLeavesTheQueueAlone(t *testing.T) {
 	a := likeApp(t, false)
 	tt := swipeSongRow(t, a)
-	rapid.Check(t, func(rt *rapid.T) {
-		dx := float32(rapid.IntRange(4, swipeCommit-1).Draw(rt, "distance")) * rapid.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
+	tear.Check(t, func(rt *tear.T) {
+		dx := float32(tear.IntRange(4, swipeCommit-1).Draw(rt, "distance")) * tear.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
 		playing := tracks("a")
 		a.current.Set(playing[0])
 		a.queue.replace(playing[0], playing, 0, "")
@@ -124,9 +124,9 @@ func TestAShortSwipeLeavesTheQueueAlone(t *testing.T) {
 func TestADragWithoutTheModifierLeavesTheQueueAlone(t *testing.T) {
 	a := likeApp(t, false)
 	tt := swipeQueueRow(t, a)
-	rapid.Check(t, func(rt *rapid.T) {
-		dx := float32(rapid.IntRange(swipeCommit, swipeReach+40).Draw(rt, "distance")) * rapid.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
-		modifier := rapid.SampledFrom([]ui.Modifiers{0, ui.Ctrl, ui.Alt}).Draw(rt, "modifier")
+	tear.Check(t, func(rt *tear.T) {
+		dx := float32(tear.IntRange(swipeCommit, swipeReach+40).Draw(rt, "distance")) * tear.SampledFrom([]float32{-1, 1}).Draw(rt, "direction")
+		modifier := tear.SampledFrom([]ui.Modifiers{0, ui.Ctrl, ui.Alt}).Draw(rt, "modifier")
 		queue := tracks("a", "b", "c")
 		a.current.Set(queue[0])
 		a.queue.replace(queue[0], queue, 0, "")
@@ -151,8 +151,8 @@ func TestADragWithoutTheModifierLeavesTheQueueAlone(t *testing.T) {
 func TestARowStaysHoveredWhileItsMenuIsOpen(t *testing.T) {
 	a := likeApp(t, false)
 	tt := open(t, a, "/playlist/VLPL_metadata")
-	rapid.Check(t, func(rt *rapid.T) {
-		title := rapid.SampledFrom([]string{"Linked Track", "Unlinked Track"}).Draw(rt, "row")
+	tear.Check(t, func(rt *tear.T) {
+		title := tear.SampledFrom([]string{"Linked Track", "Unlinked Track"}).Draw(rt, "row")
 		a.menu.close()
 		tt.Advance(5 * time.Second)
 		hoverRow(rt, tt, title)
@@ -166,9 +166,9 @@ func TestARowStaysHoveredWhileItsMenuIsOpen(t *testing.T) {
 func TestAMenuNearTheEdgeEndsInsideTheWindow(t *testing.T) {
 	a := likeApp(t, false)
 	tt := open(t, a, "/playlist/VLPL_metadata")
-	rapid.Check(t, func(rt *rapid.T) {
-		title := rapid.SampledFrom([]string{"Linked Track", "Unlinked Track"}).Draw(rt, "row")
-		width := rapid.IntRange(900, 1200).Draw(rt, "width")
+	tear.Check(t, func(rt *tear.T) {
+		title := tear.SampledFrom([]string{"Linked Track", "Unlinked Track"}).Draw(rt, "row")
+		width := tear.IntRange(900, 1200).Draw(rt, "width")
 		a.menu.close()
 		tt.Advance(5 * time.Second)
 		tt.Resize(float32(width), 700)
@@ -195,9 +195,9 @@ func TestALetGoSwipeCarriesThePointersSpeedIntoTheSpringBack(t *testing.T) {
 		swipe = a.swipeRow(ui.Box(), ui.ButtonBase(), sw, swipeRowOptions{key: "row", padding: 8}, func() {})
 	}, 220, 60)
 	tt.Frame()
-	rapid.Check(t, func(rt *rapid.T) {
-		dx := float32(rapid.IntRange(20, swipeCommit-1).Draw(rt, "distance"))
-		fast := rapid.Bool().Draw(rt, "fast")
+	tear.Check(t, func(rt *tear.T) {
+		dx := float32(tear.IntRange(20, swipeCommit-1).Draw(rt, "distance"))
+		fast := tear.Bool().Draw(rt, "fast")
 		x := float32(100)
 		swipe(ui.PointerEvent{Kind: ui.PointerPress, Window: ui.Point{X: x}})
 		for _, step := range []float32{dx / 4, dx / 2, dx} {

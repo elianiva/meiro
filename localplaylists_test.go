@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/internal/localplaylist"
@@ -34,7 +34,7 @@ func (m *localMusic) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 // localApp starts Meiro with the playlists saved at path.
-func localApp(r *rootUIRapidTB, m *localMusic, path string, signedIn bool) *app {
+func localApp(r *rootUITrialTB, m *localMusic, path string, signedIn bool) *app {
 	a, _ := playbackApp(r)
 	a.settings.AutoPlay = true
 	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
@@ -57,9 +57,9 @@ func TestPlaylistsOnThisDevice(tb *testing.T) {
 		songs []string
 	}
 	names := []string{"Rainy", "Gym", "Focus", "Drive", "Sleep", "Party", "Dinner", "Work", "Sunday", "Metal", "Jazz", "Chill"}
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
-		signedIn := rapid.Bool().Draw(t, "signed in")
+		signedIn := tear.Bool().Draw(t, "signed in")
 		m := &localMusic{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", 4), pageSize: 9}}
 		path := filepath.Join(r.TempDir(), "playlists.json")
 		var a *app
@@ -103,13 +103,13 @@ func TestPlaylistsOnThisDevice(tb *testing.T) {
 			tt.Frame()
 			click("Create")
 		}
-		for range rapid.IntRange(2, 8).Draw(t, "steps") {
+		for range tear.IntRange(2, 8).Draw(t, "steps") {
 			at := -1
 			if len(model) > 0 {
-				at = rapid.IntRange(0, len(model)-1).Draw(t, "playlist")
+				at = tear.IntRange(0, len(model)-1).Draw(t, "playlist")
 			}
-			song := rapid.SampledFrom(m.tracks).Draw(t, "song")
-			step := rapid.SampledFrom([]string{"create", "create with", "add", "add", "remove", "rename", "delete", "play", "restart"}).Draw(t, "step")
+			song := tear.SampledFrom(m.tracks).Draw(t, "song")
+			step := tear.SampledFrom([]string{"create", "create with", "add", "add", "remove", "rename", "delete", "play", "restart"}).Draw(t, "step")
 			if at < 0 && step != "create with" {
 				step = "create"
 			}
@@ -205,9 +205,9 @@ func TestPlaylistsOnThisDevice(tb *testing.T) {
 // The playlists on this device show and take songs while YouTube does not
 // answer.
 func TestPlaylistsOnThisDeviceWorkOffline(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		music := &switchable{}
-		music.set(rapid.SampledFrom([]string{"offline", "server"}).Draw(t, "failure"))
+		music.set(tear.SampledFrom([]string{"offline", "server"}).Draw(t, "failure"))
 		a := newTestApp(r)
 		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
 			return youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: music}, CookieAuth: auth})
@@ -232,14 +232,14 @@ func TestPlaylistsOnThisDeviceWorkOffline(tb *testing.T) {
 // and goes with it, save for the songs that something else keeps.
 func TestDownloadsFollowAPlaylistOnThisDevice(tb *testing.T) {
 	mediaURL := downloadTone(tb)
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		a := likeApp(r, false)
 		a.openDownloads(filepath.Join(r.TempDir(), "Downloads"))
 		r.Cleanup(a.downloads.writer.Wait)
 		resolve := &resolved{err: map[string]error{}, url: func(string, int) (string, error) { return mediaURL, nil }}
 		a.streams = audio.NewURLs(resolve.resolve)
-		songs := rapidTracks("one", rapid.IntRange(2, 4).Draw(t, "songs"))
-		single := rapid.SampledFrom(songs).Draw(t, "also downloaded alone")
+		songs := rapidTracks("one", tear.IntRange(2, 4).Draw(t, "songs"))
+		single := tear.SampledFrom(songs).Draw(t, "also downloaded alone")
 		list := a.local.lib.Create("Rainy")
 		for _, song := range songs[:len(songs)-1] {
 			a.local.lib.Add(list.ID, song)

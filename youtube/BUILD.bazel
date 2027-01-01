@@ -49,5 +49,5 @@ go_test(
         "upnext_test.go",
     ],
     embed = [":youtube"],
-    deps = ["@net_pgregory_rapid//:rapid"],
+    deps = ["//internal/tear"],
 )

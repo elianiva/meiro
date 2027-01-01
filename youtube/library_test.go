@@ -5,16 +5,16 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestLibraryTogglesReadTheFirstValidHeaderAndCardToggle(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		toggle := func(t *rapid.T, label string) (string, LibraryState) {
-			id := rapid.SampledFrom([]string{"", "PL1", "VLPL2", "OLAK5uy_a"}).Draw(t, label+"id")
-			status := rapid.SampledFrom([]string{"LIKE", "INDIFFERENT", "DISLIKE", ""}).Draw(t, label+"status")
-			key := rapid.SampledFrom([]string{"toggleButtonRenderer", "toggleMenuServiceItemRenderer"}).Draw(t, label+"key")
-			toggled, hasToggled := rapid.Bool().Draw(t, label+"toggled"), rapid.Bool().Draw(t, label+"fixed")
+	tear.Check(t, func(t *tear.T) {
+		toggle := func(t *tear.T, label string) (string, LibraryState) {
+			id := tear.SampledFrom([]string{"", "PL1", "VLPL2", "OLAK5uy_a"}).Draw(t, label+"id")
+			status := tear.SampledFrom([]string{"LIKE", "INDIFFERENT", "DISLIKE", ""}).Draw(t, label+"status")
+			key := tear.SampledFrom([]string{"toggleButtonRenderer", "toggleMenuServiceItemRenderer"}).Draw(t, label+"key")
+			toggled, hasToggled := tear.Bool().Draw(t, label+"toggled"), tear.Bool().Draw(t, label+"fixed")
 			target := `"videoId":"v"`
 			if id != "" {
 				target = fmt.Sprintf(`"playlistId":%q`, id)
@@ -32,7 +32,7 @@ func TestLibraryTogglesReadTheFirstValidHeaderAndCardToggle(t *testing.T) {
 		}
 		headerButtons, cardItems := []string{}, []string{}
 		var wantHeader, wantCard LibraryState
-		for i := range rapid.IntRange(0, 3).Draw(t, "toggles") {
+		for i := range tear.IntRange(0, 3).Draw(t, "toggles") {
 			h, hs := toggle(t, fmt.Sprintf("h%d", i))
 			c, cs := toggle(t, fmt.Sprintf("c%d", i))
 			headerButtons, cardItems = append(headerButtons, h), append(cardItems, c)
@@ -43,7 +43,7 @@ func TestLibraryTogglesReadTheFirstValidHeaderAndCardToggle(t *testing.T) {
 				wantCard = cs
 			}
 		}
-		hasHeader := rapid.Bool().Draw(t, "header")
+		hasHeader := tear.Bool().Draw(t, "header")
 		header := ""
 		if hasHeader {
 			header = `"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"T"}]},"buttons":[` + strings.Join(headerButtons, ",") + `]}},`

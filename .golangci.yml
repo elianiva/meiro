@@ -67,10 +67,13 @@ linters:
             - pkg: github.com/elianiva/meiro/m3
               desc: only the app and the packages that draw use the theme
         # The YouTube client stands alone, so it can be tested and reused
-        # without the app's helpers.
+        # without the app's helpers. Its tests run on Tear like all others.
         youtube:
+          list-mode: lax
           files:
             - "**/youtube/**"
+          allow:
+            - github.com/elianiva/meiro/internal/tear
           deny:
             - pkg: github.com/elianiva/meiro/internal
               desc: the YouTube client must not depend on the app's internals

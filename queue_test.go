@@ -7,19 +7,19 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/youtube"
 )
 
-func queueFail(t *rapid.T, cond bool, format string, args ...any) {
+func queueFail(t *tear.T, cond bool, format string, args ...any) {
 	if cond {
 		t.Fatalf(format, args...)
 	}
 }
 
 func TestQueueActionsPreserveTheModel(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		type modelT struct {
 			items     []string
 			index     int
@@ -117,7 +117,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 			m.index = cur
 			return true
 		}
-		check := func(t *rapid.T) {
+		check := func(t *tear.T) {
 			got := ids(q.items())
 			queueFail(t, !slices.Equal(got, m.items) || q.index() != m.index || q.current().VideoID != m.items[m.index], "queue %v at %d (%q); model %v at %d", got, q.index(), q.current().VideoID, m.items, m.index)
 			queueFail(t, q.recStart() != recStartAt(m.index) || !maps.Equal(q.data().generated, m.generated) || len(q.data().generated) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(q.data().generated), recStartAt(m.index), len(m.generated))
@@ -130,14 +130,14 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				queueFail(t, queueRowKey(&q, row) != want || !ok || at != row, "row %d has key %q and %q is at %d, want them to match", row, queueRowKey(&q, row), want, at)
 			}
 		}
-		t.Repeat(map[string]func(*rapid.T){
+		t.Repeat(map[string]func(*tear.T){
 			"": check,
-			"replace": func(t *rapid.T) {
-				chosen := make([]youtube.MusicItem, rapid.IntRange(1, 5).Draw(t, "size"))
+			"replace": func(t *tear.T) {
+				chosen := make([]youtube.MusicItem, tear.IntRange(1, 5).Draw(t, "size"))
 				for i := range chosen {
 					chosen[i] = makeItem(nextID("r"))
 				}
-				index, solo := rapid.IntRange(0, len(chosen)-1).Draw(t, "index"), rapid.Bool().Draw(t, "solo")
+				index, solo := tear.IntRange(0, len(chosen)-1).Draw(t, "index"), tear.Bool().Draw(t, "solo")
 				item := chosen[index]
 				if solo {
 					item = makeItem(nextID("solo"))
@@ -149,9 +149,9 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 					m.items, m.index = []string{item.VideoID}, 0
 				}
 			},
-			"insert": func(t *rapid.T) {
+			"insert": func(t *tear.T) {
 				prefix := "i"
-				if rapid.Bool().Draw(t, "ai") {
+				if tear.Bool().Draw(t, "ai") {
 					prefix = "ai"
 				}
 				item := makeItem(nextID(prefix))
@@ -171,14 +171,14 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 					m.index++
 				}
 			},
-			"moveTo": func(t *rapid.T) {
-				index := rapid.IntRange(0, len(m.items)-1).Draw(t, "index")
+			"moveTo": func(t *tear.T) {
+				index := tear.IntRange(0, len(m.items)-1).Draw(t, "index")
 				q.moveTo(index)
 				m.index = index
 			},
-			"next": func(t *rapid.T) {
-				autoPlay := rapid.Bool().Draw(t, "autoPlay")
-				repeat := rapid.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
+			"next": func(t *tear.T) {
+				autoPlay := tear.Bool().Draw(t, "autoPlay")
+				repeat := tear.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
 				got, ok := q.next(autoPlay, repeat)
 				want, wantOK := 0, false
 				limit := len(m.items)
@@ -194,8 +194,8 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				}
 				queueFail(t, got != want || ok != wantOK, "next(%v, %d) = %d, %v; want %d, %v", autoPlay, repeat, got, ok, want, wantOK)
 			},
-			"appendGenerated": func(t *rapid.T) {
-				candidates := make([]youtube.MusicItem, rapid.OneOf(rapid.IntRange(0, 5), rapid.IntRange(autoplayQueueLimit-3, autoplayQueueLimit+5)).Draw(t, "count"))
+			"appendGenerated": func(t *tear.T) {
+				candidates := make([]youtube.MusicItem, tear.OneOf(tear.IntRange(0, 5), tear.IntRange(autoplayQueueLimit-3, autoplayQueueLimit+5)).Draw(t, "count"))
 				for i := range candidates {
 					id := nextID("g")
 					candidates[i] = youtube.MusicItem{VideoID: id, Title: "Generated " + id, Artist: "Artist " + id, Duration: "3:00"}
@@ -217,34 +217,34 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 					m.generated[id] = struct{}{}
 				}
 			},
-			"moveRows": func(t *rapid.T) {
+			"moveRows": func(t *tear.T) {
 				rows := len(m.items)
 				if hasDivider() {
 					rows++
 				}
-				from, to := rapid.IntRange(0, rows-1).Draw(t, "from"), rapid.IntRange(0, rows-1).Draw(t, "to")
+				from, to := tear.IntRange(0, rows-1).Draw(t, "from"), tear.IntRange(0, rows-1).Draw(t, "to")
 				recStart := recStartAt(m.index)
-				if hasDivider() && rapid.Bool().Draw(t, "divider") {
+				if hasDivider() && tear.Bool().Draw(t, "divider") {
 					from = recStart
 				}
 				got, want := q.moveRows([]int{from}, to), moveRow(from, to)
 				queueFail(t, got != want, "moveRows(%d, %d) = %v, want %v", from, to, got, want)
 			},
-			"remove": func(t *rapid.T) {
-				index := rapid.IntRange(-1, len(m.items)).Draw(t, "index")
+			"remove": func(t *tear.T) {
+				index := tear.IntRange(-1, len(m.items)).Draw(t, "index")
 				got, want := q.remove(index), removeModel(index)
 				queueFail(t, got != want, "remove(%d) = %v, want %v", index, got, want)
 			},
-			"removeAll": func(t *rapid.T) {
-				indices := rapid.SliceOfNDistinct(rapid.IntRange(0, len(m.items)-1), 0, len(m.items), rapid.ID).Draw(t, "indices")
+			"removeAll": func(t *tear.T) {
+				indices := tear.SliceOfNDistinct(tear.IntRange(0, len(m.items)-1), 0, len(m.items), tear.ID).Draw(t, "indices")
 				slices.SortFunc(indices, func(a, b int) int { return b - a })
 				q.removeAll(indices)
 				for _, index := range indices {
 					removeModel(index)
 				}
 			},
-			"appendPlaylist": func(t *rapid.T) {
-				added := make([]youtube.MusicItem, rapid.IntRange(0, 6).Draw(t, "size"))
+			"appendPlaylist": func(t *tear.T) {
+				added := make([]youtube.MusicItem, tear.IntRange(0, 6).Draw(t, "size"))
 				for i := range added {
 					added[i] = makeItem(nextID("p"))
 				}
@@ -255,7 +255,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				playing := m.items[m.index]
 				m.items = slices.Insert(m.items, end, ids(added)...)
 				m.index = slices.Index(m.items, playing)
-				shuffle := rapid.Bool().Draw(t, "shuffle")
+				shuffle := tear.Bool().Draw(t, "shuffle")
 				q.appendPlaylist(added, shuffle)
 				if !shuffle {
 					return
@@ -271,7 +271,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				queueFail(t, first >= 0 && (last >= end+len(added) || end > q.index() && first <= q.index()), "a shuffled append put songs outside what is next: %v at %d", got, q.index())
 				q.restoreQueue()
 			},
-			"shuffle": func(t *rapid.T) {
+			"shuffle": func(t *tear.T) {
 				before, beforeIndex, beforeRec := slices.Clone(m.items), m.index, recStartAt(m.index)
 				limit := len(m.items)
 				if beforeRec != -1 && beforeRec < limit {
@@ -289,7 +289,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 				q.restoreQueue()
 				queueFail(t, !slices.Equal(ids(q.items()), before) || q.index() != beforeIndex || q.recStart() != beforeRec, "restore left %v at %d, want %v at %d", ids(q.items()), q.index(), before, beforeIndex)
 			},
-			"dropMarkedAI": func(t *rapid.T) {
+			"dropMarkedAI": func(t *tear.T) {
 				got, want := q.dropMarkedAI(func(item youtube.MusicItem) bool { return item.AIDisclosure == youtube.AIAlteredOrGenerated }), false
 				for i := len(m.items) - 1; i > m.index; i-- {
 					if strings.HasPrefix(m.items[i], "ai") {
@@ -303,22 +303,22 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 }
 
 func TestRemovingManySongsKeepsTheRest(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		// Few ids, so a song is often in the queue more than once.
-		list := tracks(rapid.SliceOfN(rapid.SampledFrom([]string{"a", "b", "c", "d", "e"}), 1, 12).Draw(t, "ids")...)
-		index := rapid.IntRange(0, len(list)-1).Draw(t, "index")
+		list := tracks(tear.SliceOfN(tear.SampledFrom([]string{"a", "b", "c", "d", "e"}), 1, 12).Draw(t, "ids")...)
+		index := tear.IntRange(0, len(list)-1).Draw(t, "index")
 		q := newQueue()
 		q.replace(list[index], list, index, "Album")
-		upNext := rapid.SampledFrom([]string{"", "a", "b"}).Draw(t, "upNext")
+		upNext := tear.SampledFrom([]string{"", "a", "b"}).Draw(t, "upNext")
 		if upNext != "" {
 			q.insert(tracks(upNext)[0], true, true)
 		}
 		before, all := slices.Clone(q.items()), q.items()
-		chosen := rapid.SampledFrom([]func(int) bool{
+		chosen := tear.SampledFrom([]func(int) bool{
 			func(int) bool { return true },
-			func(int) bool { return rapid.Bool().Draw(t, "chosen") },
+			func(int) bool { return tear.Bool().Draw(t, "chosen") },
 		}).Draw(t, "which")
-		ai := rapid.Bool().Draw(t, "ai")
+		ai := tear.Bool().Draw(t, "ai")
 		var indices []int
 		var want []string
 		wantIndex, wantNext := 0, upNext
@@ -354,47 +354,49 @@ func TestRemovingManySongsKeepsTheRest(t *testing.T) {
 }
 
 func TestRemovingAChosenTrackJoinsTheRecommendationsAroundIt(t *testing.T) {
-	q, base := newQueue(), tracks("a", "b")
-	q.replace(base[0], base, 0, "Album")
-	q.appendGenerated([]youtube.MusicItem{
-		{VideoID: "g1", Title: "Generated g1", Artist: "Artist g1", Duration: "3:00"},
-		{VideoID: "g2", Title: "Generated g2", Artist: "Artist g2", Duration: "3:00"},
+	tear.Check(t, func(t *tear.T) {
+		q, base := newQueue(), tracks("a", "b")
+		q.replace(base[0], base, 0, "Album")
+		q.appendGenerated([]youtube.MusicItem{
+			{VideoID: "g1", Title: "Generated g1", Artist: "Artist g1", Duration: "3:00"},
+			{VideoID: "g2", Title: "Generated g2", Artist: "Artist g2", Duration: "3:00"},
+		})
+		q.moveTo(2)
+		if got := q.insert(youtube.MusicItem{VideoID: "i1", Title: "Track i1", Duration: "2:00"}, false, false); got != 3 {
+			t.Fatalf("insert at %d, want 3", got)
+		}
+		q.moveTo(0)
+		if got := q.recStart(); got != 4 {
+			t.Fatalf("recStart = %d before the remove, want 4", got)
+		}
+		if !q.remove(3) {
+			t.Fatal("remove(3) = false")
+		}
+		if got, want := ids(q.items()), []string{"a", "b", "g1", "g2"}; !slices.Equal(got, want) {
+			t.Fatalf("queue %v, want %v", got, want)
+		}
+		if got := q.recStart(); got != 2 {
+			t.Fatalf("recStart = %d, want 2: g1 sits above the divider", got)
+		}
+		if got := q.insert(youtube.MusicItem{VideoID: "i2", Title: "Track i2", Duration: "2:00"}, false, false); got != 2 {
+			t.Fatalf("insert at %d, want 2, before the recommendations", got)
+		}
 	})
-	q.moveTo(2)
-	if got := q.insert(youtube.MusicItem{VideoID: "i1", Title: "Track i1", Duration: "2:00"}, false, false); got != 3 {
-		t.Fatalf("insert at %d, want 3", got)
-	}
-	q.moveTo(0)
-	if got := q.recStart(); got != 4 {
-		t.Fatalf("recStart = %d before the remove, want 4", got)
-	}
-	if !q.remove(3) {
-		t.Fatal("remove(3) = false")
-	}
-	if got, want := ids(q.items()), []string{"a", "b", "g1", "g2"}; !slices.Equal(got, want) {
-		t.Fatalf("queue %v, want %v", got, want)
-	}
-	if got := q.recStart(); got != 2 {
-		t.Fatalf("recStart = %d, want 2: g1 sits above the divider", got)
-	}
-	if got := q.insert(youtube.MusicItem{VideoID: "i2", Title: "Track i2", Duration: "2:00"}, false, false); got != 2 {
-		t.Fatalf("insert at %d, want 2, before the recommendations", got)
-	}
 }
 
 func TestAppendGeneratedSkipsVersionsVideosAndDuplicates(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		titles, artists := []string{"Nostalgia", "NOSTALGIA!", "Other", "Alpha"}, []string{"Kenshi", "kenshi", "Another"}
 		secs := map[string]int{"": 0, "1:00": 60, "3:16": 196, "3:17": 197, "5:30": 330}
-		gen := func(t *rapid.T, id string) youtube.MusicItem {
-			item := youtube.MusicItem{VideoID: id, Title: rapid.SampledFrom(titles).Draw(t, "title"), Artist: rapid.SampledFrom(artists).Draw(t, "artist"), Duration: rapid.SampledFrom([]string{"", "1:00", "3:16", "3:17", "5:30"}).Draw(t, "duration")}
-			if rapid.Bool().Draw(t, "video") {
+		gen := func(t *tear.T, id string) youtube.MusicItem {
+			item := youtube.MusicItem{VideoID: id, Title: tear.SampledFrom(titles).Draw(t, "title"), Artist: tear.SampledFrom(artists).Draw(t, "artist"), Duration: tear.SampledFrom([]string{"", "1:00", "3:16", "3:17", "5:30"}).Draw(t, "duration")}
+			if tear.Bool().Draw(t, "video") {
 				item.Kind = youtube.KindVideo
 			}
 			return item
 		}
 		existing := []youtube.MusicItem{{VideoID: "a", Title: "Alpha", Artist: "Another", Duration: "1:00"}}
-		for i := range rapid.IntRange(0, 3).Draw(t, "existing") {
+		for i := range tear.IntRange(0, 3).Draw(t, "existing") {
 			existing = append(existing, gen(t, "e"+strconv.Itoa(i)))
 		}
 		q, current := newQueue(), slices.Clone(existing)
@@ -427,13 +429,13 @@ func TestAppendGeneratedSkipsVersionsVideosAndDuplicates(t *testing.T) {
 			}
 		}
 		for batch := range 2 {
-			candidates := make([]youtube.MusicItem, rapid.IntRange(0, 4).Draw(t, "candidates"))
+			candidates := make([]youtube.MusicItem, tear.IntRange(0, 4).Draw(t, "candidates"))
 			for i := range candidates {
 				candidates[i] = gen(t, "c"+strconv.Itoa(batch)+"_"+strconv.Itoa(i))
-				if rapid.Bool().Draw(t, "duplicate") {
-					candidates[i].VideoID = candidates[rapid.IntRange(0, i).Draw(t, "pick")].VideoID
-				} else if rapid.Bool().Draw(t, "existing") {
-					candidates[i].VideoID = existing[rapid.IntRange(0, len(existing)-1).Draw(t, "pick")].VideoID
+				if tear.Bool().Draw(t, "duplicate") {
+					candidates[i].VideoID = candidates[tear.IntRange(0, i).Draw(t, "pick")].VideoID
+				} else if tear.Bool().Draw(t, "existing") {
+					candidates[i].VideoID = existing[tear.IntRange(0, len(existing)-1).Draw(t, "pick")].VideoID
 				}
 			}
 			q.appendGenerated(candidates)
@@ -450,21 +452,21 @@ func TestAppendGeneratedSkipsVersionsVideosAndDuplicates(t *testing.T) {
 }
 
 func TestNextEligibleMatchesTheModel(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		items := slices.Clone(tracks("a", "b", "c", "d", "e")[:rapid.IntRange(1, 5).Draw(t, "size")])
+	tear.Check(t, func(t *tear.T) {
+		items := slices.Clone(tracks("a", "b", "c", "d", "e")[:tear.IntRange(1, 5).Draw(t, "size")])
 		likes := []youtube.LikeStatus{youtube.LikeUnknown, youtube.Liked, youtube.Indifferent, youtube.Disliked}
 		for i := range items {
-			items[i].Like = rapid.SampledFrom(likes).Draw(t, "like")
+			items[i].Like = tear.SampledFrom(likes).Draw(t, "like")
 		}
-		index := rapid.IntRange(0, len(items)-1).Draw(t, "index")
-		recStart := rapid.IntRange(-1, len(items)).Draw(t, "recStart")
-		picked := rapid.IntRange(0, len(items)-1).Draw(t, "pick")
+		index := tear.IntRange(0, len(items)-1).Draw(t, "index")
+		recStart := tear.IntRange(-1, len(items)).Draw(t, "recStart")
+		picked := tear.IntRange(0, len(items)-1).Draw(t, "pick")
 		playNext := ""
-		if rapid.Bool().Draw(t, "hasPlayNext") {
+		if tear.Bool().Draw(t, "hasPlayNext") {
 			playNext = items[picked].VideoID
 		}
-		autoPlay, skip := rapid.Bool().Draw(t, "autoPlay"), rapid.Bool().Draw(t, "skip")
-		repeat := rapid.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
+		autoPlay, skip := tear.Bool().Draw(t, "autoPlay"), tear.Bool().Draw(t, "skip")
+		repeat := tear.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
 		q := newQueue()
 		q.edit(func(d *queueData) { d.items, d.index, d.recStart = items, index, recStart })
 		q.edit(func(d *queueData) { d.playNext = playNext })

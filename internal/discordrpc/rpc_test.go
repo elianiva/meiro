@@ -9,196 +9,206 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestSessionSendsListeningActivityAndClearsOnPause(t *testing.T) {
-	session, connections := startTestSession(t, retryInterval)
-	session.Update(State{
-		VideoID: "track-1", Title: "Song", Artist: "Artist", ArtworkURL: "https://i.ytimg.com/cover.jpg",
-		Position: 42 * time.Second, Playing: true,
+	tear.Check(t, func(t *tear.T) {
+		session, connections := startTestSession(t, retryInterval)
+		session.Update(State{
+			VideoID: "track-1", Title: "Song", Artist: "Artist", ArtworkURL: "https://i.ytimg.com/cover.jpg",
+			Position: 42 * time.Second, Playing: true,
+		})
+
+		server := <-connections
+		defer server.Close()
+		message, opcode := readTestMessage(t, server)
+		if opcode != handshakeCode {
+			t.Fatalf("handshake opcode = %d, want %d", opcode, handshakeCode)
+		}
+		var handshake struct {
+			Version  int    `json:"v"`
+			ClientID string `json:"client_id"`
+		}
+		if err := json.Unmarshal(message, &handshake); err != nil {
+			t.Fatal(err)
+		}
+		if handshake.Version != rpcVersion || handshake.ClientID != testApplicationID {
+			t.Fatalf("handshake = %+v", handshake)
+		}
+		writeTestMessage(t, server, frameOpcode, `{"cmd":"DISPATCH","evt":"READY","data":{}}`)
+
+		request := readActivityRequest(t, server)
+		if err := replyToActivity(server, request.Nonce); err != nil {
+			t.Fatal(err)
+		}
+		var got activity
+		if err := json.Unmarshal(request.Activity, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Type != 2 || got.Details != "Song" || got.State != "Artist" {
+			t.Errorf("activity = %+v", got)
+		}
+		if got.StatusDisplayType != statusDisplayState {
+			t.Errorf("status display type = %d, want %d so the member list names the artist", got.StatusDisplayType, statusDisplayState)
+		}
+		if got.Assets == nil || got.Assets.LargeImage != "https://i.ytimg.com/cover.jpg" {
+			t.Errorf("artwork = %+v", got.Assets)
+		}
+		if strings.Contains(string(request.Activity), `"large_text"`) {
+			t.Errorf("activity repeats the track title in artwork hover text: %s", request.Activity)
+		}
+		if got.Timestamps == nil || time.Until(time.Unix(got.Timestamps.Start, 0)) > -41*time.Second {
+			t.Errorf("elapsed timestamp = %+v, want about 42 seconds ago", got.Timestamps)
+		}
+
+		session.Update(State{
+			VideoID: "track-1", Title: "Song", Artist: "Artist", ArtworkURL: "https://i.ytimg.com/cover.jpg",
+			Position: 43 * time.Second, Playing: true,
+		})
+		if err := server.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := readTestMessageRaw(server); err == nil {
+			t.Fatal("same track update unexpectedly sent another activity")
+		}
+		if err := server.SetReadDeadline(time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+
+		session.Update(State{VideoID: "track-1"})
+		cleared := readActivityRequest(t, server)
+		if string(cleared.Activity) != "null" {
+			t.Errorf("pause activity = %s, want null", cleared.Activity)
+		}
+		if err := replyToActivity(server, cleared.Nonce); err != nil {
+			t.Fatal(err)
+		}
 	})
-
-	server := <-connections
-	defer server.Close()
-	message, opcode := readTestMessage(t, server)
-	if opcode != handshakeCode {
-		t.Fatalf("handshake opcode = %d, want %d", opcode, handshakeCode)
-	}
-	var handshake struct {
-		Version  int    `json:"v"`
-		ClientID string `json:"client_id"`
-	}
-	if err := json.Unmarshal(message, &handshake); err != nil {
-		t.Fatal(err)
-	}
-	if handshake.Version != rpcVersion || handshake.ClientID != testApplicationID {
-		t.Fatalf("handshake = %+v", handshake)
-	}
-	writeTestMessage(t, server, frameOpcode, `{"cmd":"DISPATCH","evt":"READY","data":{}}`)
-
-	request := readActivityRequest(t, server)
-	if err := replyToActivity(server, request.Nonce); err != nil {
-		t.Fatal(err)
-	}
-	var got activity
-	if err := json.Unmarshal(request.Activity, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Type != 2 || got.Details != "Song" || got.State != "Artist" {
-		t.Errorf("activity = %+v", got)
-	}
-	if got.StatusDisplayType != statusDisplayState {
-		t.Errorf("status display type = %d, want %d so the member list names the artist", got.StatusDisplayType, statusDisplayState)
-	}
-	if got.Assets == nil || got.Assets.LargeImage != "https://i.ytimg.com/cover.jpg" {
-		t.Errorf("artwork = %+v", got.Assets)
-	}
-	if strings.Contains(string(request.Activity), `"large_text"`) {
-		t.Errorf("activity repeats the track title in artwork hover text: %s", request.Activity)
-	}
-	if got.Timestamps == nil || time.Until(time.Unix(got.Timestamps.Start, 0)) > -41*time.Second {
-		t.Errorf("elapsed timestamp = %+v, want about 42 seconds ago", got.Timestamps)
-	}
-
-	session.Update(State{
-		VideoID: "track-1", Title: "Song", Artist: "Artist", ArtworkURL: "https://i.ytimg.com/cover.jpg",
-		Position: 43 * time.Second, Playing: true,
-	})
-	if err := server.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := readTestMessageRaw(server); err == nil {
-		t.Fatal("same track update unexpectedly sent another activity")
-	}
-	if err := server.SetReadDeadline(time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-
-	session.Update(State{VideoID: "track-1"})
-	cleared := readActivityRequest(t, server)
-	if string(cleared.Activity) != "null" {
-		t.Errorf("pause activity = %s, want null", cleared.Activity)
-	}
-	if err := replyToActivity(server, cleared.Nonce); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestSessionAddsTrackLengthWhenItBecomesKnown(t *testing.T) {
-	session, connections := startTestSession(t, retryInterval)
-	session.Update(State{VideoID: "track-1", Title: "Song", Position: 42 * time.Second, Playing: true})
+	tear.Check(t, func(t *tear.T) {
+		session, connections := startTestSession(t, retryInterval)
+		session.Update(State{VideoID: "track-1", Title: "Song", Position: 42 * time.Second, Playing: true})
 
-	server := <-connections
-	defer server.Close()
-	acceptTestHandshake(t, server)
-	first := readActivity(t, server)
-	if first.Timestamps == nil || first.Timestamps.End != 0 {
-		t.Fatalf("timestamps before the length is known = %+v, want a start and no end", first.Timestamps)
-	}
+		server := <-connections
+		defer server.Close()
+		acceptTestHandshake(t, server)
+		first := readActivity(t, server)
+		if first.Timestamps == nil || first.Timestamps.End != 0 {
+			t.Fatalf("timestamps before the length is known = %+v, want a start and no end", first.Timestamps)
+		}
 
-	session.Update(State{
-		VideoID: "track-1", Title: "Song", Position: 43 * time.Second,
-		Duration: 3*time.Minute + 30*time.Second + 700*time.Millisecond, Playing: true,
+		session.Update(State{
+			VideoID: "track-1", Title: "Song", Position: 43 * time.Second,
+			Duration: 3*time.Minute + 30*time.Second + 700*time.Millisecond, Playing: true,
+		})
+		second := readActivity(t, server)
+		if second.Timestamps == nil || second.Timestamps.Start != first.Timestamps.Start {
+			t.Fatalf("timestamps once the length is known = %+v, want the start kept at %d", second.Timestamps, first.Timestamps.Start)
+		}
+		if second.Timestamps.End != first.Timestamps.Start+210 {
+			t.Errorf("end = %d, want start + 210 seconds, the length the player shows (%d)", second.Timestamps.End, first.Timestamps.Start+210)
+		}
 	})
-	second := readActivity(t, server)
-	if second.Timestamps == nil || second.Timestamps.Start != first.Timestamps.Start {
-		t.Fatalf("timestamps once the length is known = %+v, want the start kept at %d", second.Timestamps, first.Timestamps.Start)
-	}
-	if second.Timestamps.End != first.Timestamps.Start+210 {
-		t.Errorf("end = %d, want start + 210 seconds, the length the player shows (%d)", second.Timestamps.End, first.Timestamps.Start+210)
-	}
 }
 
 func TestSessionAnswersPingWhileIdle(t *testing.T) {
-	session, connections := startTestSession(t, retryInterval)
-	session.Update(State{VideoID: "track-1", Playing: true})
+	tear.Check(t, func(t *tear.T) {
+		session, connections := startTestSession(t, retryInterval)
+		session.Update(State{VideoID: "track-1", Playing: true})
 
-	server := <-connections
-	defer server.Close()
-	acceptTestHandshake(t, server)
-	request := readActivityRequest(t, server)
-	if err := replyToActivity(server, request.Nonce); err != nil {
-		t.Fatal(err)
-	}
+		server := <-connections
+		defer server.Close()
+		acceptTestHandshake(t, server)
+		request := readActivityRequest(t, server)
+		if err := replyToActivity(server, request.Nonce); err != nil {
+			t.Fatal(err)
+		}
 
-	const pingOpcode, pongOpcode = uint32(3), uint32(4)
-	ping := []byte("discord-ping")
-	writeErr := make(chan error, 1)
-	go func() { writeErr <- writeTestPacket(server, pingOpcode, ping) }()
-	if err := server.SetReadDeadline(time.Now().Add(500 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
-	got, opcode, err := readTestMessageRaw(server)
-	if err != nil {
-		t.Fatalf("read PONG: %v", err)
-	}
-	if opcode != pongOpcode || string(got) != string(ping) {
-		t.Fatalf("PONG = opcode %d, payload %q; want opcode %d, payload %q", opcode, got, pongOpcode, ping)
-	}
-	if err := <-writeErr; err != nil {
-		t.Fatal(err)
-	}
+		const pingOpcode, pongOpcode = uint32(3), uint32(4)
+		ping := []byte("discord-ping")
+		writeErr := make(chan error, 1)
+		go func() { writeErr <- writeTestPacket(server, pingOpcode, ping) }()
+		if err := server.SetReadDeadline(time.Now().Add(500 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		got, opcode, err := readTestMessageRaw(server)
+		if err != nil {
+			t.Fatalf("read PONG: %v", err)
+		}
+		if opcode != pongOpcode || string(got) != string(ping) {
+			t.Fatalf("PONG = opcode %d, payload %q; want opcode %d, payload %q", opcode, got, pongOpcode, ping)
+		}
+		if err := <-writeErr; err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestSessionReconnectsAfterDiscordClosesIPC(t *testing.T) {
-	session, connections := startTestSession(t, 10*time.Millisecond)
-	session.Update(State{VideoID: "track-1", Title: "Song", Playing: true})
+	tear.Check(t, func(t *tear.T) {
+		session, connections := startTestSession(t, 10*time.Millisecond)
+		session.Update(State{VideoID: "track-1", Title: "Song", Playing: true})
 
-	first := <-connections
-	defer first.Close()
-	acceptTestHandshake(t, first)
-	request := readActivityRequest(t, first)
-	if err := replyToActivity(first, request.Nonce); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeTestPacket(first, closeOpcode, []byte(`{"code":1000}`)); err != nil {
-		t.Fatal(err)
-	}
+		first := <-connections
+		defer first.Close()
+		acceptTestHandshake(t, first)
+		request := readActivityRequest(t, first)
+		if err := replyToActivity(first, request.Nonce); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeTestPacket(first, closeOpcode, []byte(`{"code":1000}`)); err != nil {
+			t.Fatal(err)
+		}
 
-	var second net.Conn
-	select {
-	case second = <-connections:
-	case <-time.After(5 * time.Second):
-		t.Fatal("session did not reconnect after Discord closed IPC")
-	}
-	defer second.Close()
-	acceptTestHandshake(t, second)
-	request = readActivityRequest(t, second)
-	if err := replyToActivity(second, request.Nonce); err != nil {
-		t.Fatal(err)
-	}
-	var got activity
-	if err := json.Unmarshal(request.Activity, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Details != "Song" {
-		t.Fatalf("reconnected activity = %+v", got)
-	}
+		var second net.Conn
+		select {
+		case second = <-connections:
+		case <-time.After(5 * time.Second):
+			t.Fatal("session did not reconnect after Discord closed IPC")
+		}
+		defer second.Close()
+		acceptTestHandshake(t, second)
+		request = readActivityRequest(t, second)
+		if err := replyToActivity(second, request.Nonce); err != nil {
+			t.Fatal(err)
+		}
+		var got activity
+		if err := json.Unmarshal(request.Activity, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Details != "Song" {
+			t.Fatalf("reconnected activity = %+v", got)
+		}
 
-	closed := make(chan struct{})
-	go func() {
-		session.Close()
-		close(closed)
-	}()
-	cleared := readActivityRequest(t, second)
-	if string(cleared.Activity) != "null" {
-		t.Errorf("shutdown activity = %s, want null", cleared.Activity)
-	}
-	if err := replyToActivity(second, cleared.Nonce); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-closed:
-	case <-time.After(time.Second):
-		t.Fatal("session did not close after clearing activity")
-	}
+		closed := make(chan struct{})
+		go func() {
+			session.Close()
+			close(closed)
+		}()
+		cleared := readActivityRequest(t, second)
+		if string(cleared.Activity) != "null" {
+			t.Errorf("shutdown activity = %s, want null", cleared.Activity)
+		}
+		if err := replyToActivity(second, cleared.Nonce); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-closed:
+		case <-time.After(time.Second):
+			t.Fatal("session did not close after clearing activity")
+		}
+	})
 }
 
 const testApplicationID = "123456789012345678"
 
 // startTestSession starts a session whose every dial puts the server end of a
 // new pipe on the returned channel.
-func startTestSession(t *testing.T, retry time.Duration) (*Session, <-chan net.Conn) {
+func startTestSession(t testing.TB, retry time.Duration) (*Session, <-chan net.Conn) {
 	t.Helper()
 	connections := make(chan net.Conn, 2)
 	session := newSession(testApplicationID, func(context.Context) (net.Conn, error) {
@@ -210,7 +220,7 @@ func startTestSession(t *testing.T, retry time.Duration) (*Session, <-chan net.C
 	return session, connections
 }
 
-func acceptTestHandshake(t *testing.T, server net.Conn) {
+func acceptTestHandshake(t testing.TB, server net.Conn) {
 	t.Helper()
 	if _, opcode := readTestMessage(t, server); opcode != handshakeCode {
 		t.Fatalf("handshake opcode = %d, want %d", opcode, handshakeCode)
@@ -221,17 +231,19 @@ func acceptTestHandshake(t *testing.T, server net.Conn) {
 }
 
 func TestMakeActivityBoundsFieldsAndRejectsNonHTTPSArtwork(t *testing.T) {
-	title := strings.Repeat("界", 129)
-	got := makeActivity(State{Title: title, ArtworkURL: "http://example.com/cover.jpg"}, 123)
-	if len([]rune(got.Details)) != 128 {
-		t.Errorf("details length = %d, want 128 runes", len([]rune(got.Details)))
-	}
-	if got.Assets != nil {
-		t.Errorf("non-HTTPS artwork was included: %+v", got.Assets)
-	}
-	if got.StatusDisplayType != 0 {
-		t.Errorf("status display type without an artist = %d, want the application's name", got.StatusDisplayType)
-	}
+	tear.Check(t, func(t *tear.T) {
+		title := strings.Repeat("界", 129)
+		got := makeActivity(State{Title: title, ArtworkURL: "http://example.com/cover.jpg"}, 123)
+		if len([]rune(got.Details)) != 128 {
+			t.Errorf("details length = %d, want 128 runes", len([]rune(got.Details)))
+		}
+		if got.Assets != nil {
+			t.Errorf("non-HTTPS artwork was included: %+v", got.Assets)
+		}
+		if got.StatusDisplayType != 0 {
+			t.Errorf("status display type without an artist = %d, want the application's name", got.StatusDisplayType)
+		}
+	})
 }
 
 type activityRequest struct {
@@ -239,7 +251,7 @@ type activityRequest struct {
 	Activity json.RawMessage
 }
 
-func readActivityRequest(t *testing.T, conn net.Conn) activityRequest {
+func readActivityRequest(t testing.TB, conn net.Conn) activityRequest {
 	t.Helper()
 	message, opcode := readTestMessage(t, conn)
 	if opcode != frameOpcode {
@@ -261,7 +273,7 @@ func readActivityRequest(t *testing.T, conn net.Conn) activityRequest {
 	return activityRequest{Nonce: request.Nonce, Activity: request.Args.Activity}
 }
 
-func readActivity(t *testing.T, conn net.Conn) activity {
+func readActivity(t testing.TB, conn net.Conn) activity {
 	t.Helper()
 	request := readActivityRequest(t, conn)
 	if err := replyToActivity(conn, request.Nonce); err != nil {
@@ -282,7 +294,7 @@ func replyToActivity(conn net.Conn, nonce string) error {
 	return writeTestPacket(conn, frameOpcode, body)
 }
 
-func writeTestMessage(t *testing.T, conn net.Conn, opcode uint32, body string) {
+func writeTestMessage(t testing.TB, conn net.Conn, opcode uint32, body string) {
 	t.Helper()
 	if err := writeTestPacket(conn, opcode, []byte(body)); err != nil {
 		t.Fatal(err)
@@ -300,7 +312,7 @@ func writeTestPacket(conn net.Conn, opcode uint32, body []byte) error {
 	return err
 }
 
-func readTestMessage(t *testing.T, conn net.Conn) ([]byte, uint32) {
+func readTestMessage(t testing.TB, conn net.Conn) ([]byte, uint32) {
 	t.Helper()
 	body, opcode, err := readTestMessageRaw(conn)
 	if err != nil {

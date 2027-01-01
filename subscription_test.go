@@ -5,15 +5,15 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/youtube"
 )
 
 func TestSubscribeThenUnsubscribeReturnsToStart(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
-		channel := rapid.SampledFrom([]string{fakeArtist, "UCguest"}).Draw(t, "channel")
+		channel := tear.SampledFrom([]string{fakeArtist, "UCguest"}).Draw(t, "channel")
 		name := map[string]string{fakeArtist: "Aurora Vale", "UCguest": "Guest Artist"}[channel]
 		a := signedInApp(r)
 		a.router.Push("/artist/" + channel)
@@ -39,10 +39,10 @@ func TestSubscribeThenUnsubscribeReturnsToStart(tb *testing.T) {
 }
 
 func TestFailedSubscriptionsLeaveNoTrace(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
 		defer resetFakes()
-		channel, initial, signedIn := rapid.SampledFrom([]string{fakeArtist, "UCguest"}).Draw(t, "channel"), rapid.Bool().Draw(t, "subscribed"), rapid.Bool().Draw(t, "signedIn")
+		channel, initial, signedIn := tear.SampledFrom([]string{fakeArtist, "UCguest"}).Draw(t, "channel"), tear.Bool().Draw(t, "subscribed"), tear.Bool().Draw(t, "signedIn")
 		fakeLibrary.Store(fakeArtist, initial)
 		name := map[string]string{fakeArtist: "Aurora Vale", "UCguest": "Guest Artist"}[channel]
 		a := signedInApp(r)
@@ -53,7 +53,7 @@ func TestFailedSubscriptionsLeaveNoTrace(tb *testing.T) {
 		tt := newTester(r, a.view, 1000, 700)
 		if !signedIn {
 			r.must(!slices.Contains(tt.Texts(), "Subscribe") && !slices.Contains(tt.Texts(), "Subscribed") && tt.HasText("Artist Track"), "%s signed-out offers to subscribe: %q", channel, tt.Texts())
-			subscribed := rapid.Bool().Draw(t, "subscription")
+			subscribed := tear.Bool().Draw(t, "subscription")
 			a.page.Peek().subscription = youtube.Subscription{ChannelID: channel, Subscribed: subscribed}
 			a.toggleSubscription()
 			r.must(subscribeWrites.Load() == 0 && a.page.Peek().subscription.Subscribed == subscribed, "%s signed-out toggled: writes %d", channel, subscribeWrites.Load())

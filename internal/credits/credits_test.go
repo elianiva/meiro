@@ -6,13 +6,13 @@ import (
 	"strconv"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestBadFileReadsEmptyAndEntriesRoundTrip(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
-		path, id, crd := filepath.Join(t.TempDir(), "credits.json"), rapid.StringN(1, 5, 8).Draw(rt, "id"), rapid.SampledFrom([]Credits{{Artist: "A"}, {Artist: "B", Album: "C"}}).Draw(rt, "credits")
-		if err := os.WriteFile(path, []byte("{"+rapid.String().Draw(rt, "bad")), 0o600); err != nil {
+	tear.Check(t, func(rt *tear.T) {
+		path, id, crd := filepath.Join(t.TempDir(), "credits.json"), tear.StringN(1, 5, 8).Draw(rt, "id"), tear.SampledFrom([]Credits{{Artist: "A"}, {Artist: "B", Album: "C"}}).Draw(rt, "credits")
+		if err := os.WriteFile(path, []byte("{"+tear.String().Draw(rt, "bad")), 0o600); err != nil {
 			rt.Fatal(err)
 		}
 		if c := Open(path); len(c.known) != 0 {
@@ -26,12 +26,12 @@ func TestBadFileReadsEmptyAndEntriesRoundTrip(t *testing.T) {
 }
 
 func TestOldestEntriesGoFirstAndUpdatesRenew(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		c := &Cache{}
 		for i := range MaxEntries {
 			c.Put(strconv.Itoa(i), Credits{Artist: "x"})
 		}
-		renew := strconv.Itoa(rapid.IntRange(0, MaxEntries-1).Draw(t, "renew"))
+		renew := strconv.Itoa(tear.IntRange(0, MaxEntries-1).Draw(t, "renew"))
 		c.Put(renew, Credits{Artist: "renewed"})
 		c.Put("new", Credits{Artist: "x"})
 		v, renewedOK := c.Get(renew)

@@ -9,22 +9,24 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
-func expect(t rapid.TB, ok bool, format string, args ...any) {
+func expect(t tear.TB, ok bool, format string, args ...any) {
 	if !ok {
 		t.Fatalf(format, args...)
 	}
 }
 
 func TestSummarizeCountsOnlyTheRequestedRange(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		days := rapid.IntRange(1, 10).Draw(t, "days")
+	tear.Check(t, func(t *tear.T) {
+		days := tear.IntRange(1, 10).Draw(t, "days")
 		cutoff := time.Date(2026, 3, 10-days+1, 0, 0, 0, 0, time.UTC)
-		entries := rapid.SliceOfN(rapid.Custom(func(t *rapid.T) Entry {
-			id := rapid.SampledFrom([]string{"a", "b", "c"}).Draw(t, "id")
-			return Entry{VideoID: id, Title: id, Artist: rapid.SampledFrom([]string{"X", "Y"}).Draw(t, "artist"), PlayedAt: cutoff.Add(time.Duration(rapid.IntRange(-2, days-1).Draw(t, "day"))*24*time.Hour + time.Duration(rapid.IntRange(0, 23).Draw(t, "hour"))*time.Hour)}
+		// Where the listener was for a play changes nothing about its day here.
+		zones := []*time.Location{time.UTC, time.FixedZone("west", -8*3600), time.FixedZone("east", 9*3600)}
+		entries := tear.SliceOfN(tear.Custom(func(t *tear.T) Entry {
+			id := tear.SampledFrom([]string{"a", "b", "c"}).Draw(t, "id")
+			return Entry{VideoID: id, Title: id, Artist: tear.SampledFrom([]string{"X", "Y"}).Draw(t, "artist"), PlayedAt: cutoff.Add(time.Duration(tear.IntRange(-2, days-1).Draw(t, "day"))*24*time.Hour + time.Duration(tear.IntRange(0, 23).Draw(t, "hour"))*time.Hour).In(tear.SampledFrom(zones).Draw(t, "zone"))}
 		}), 0, 15).Draw(t, "entries")
 		plays, artists, byDay, played := map[string]int{}, map[string]int{}, make([]int, days), 0
 		for _, e := range entries {
@@ -39,6 +41,8 @@ func TestSummarizeCountsOnlyTheRequestedRange(t *testing.T) {
 		s := Summarize(entries, time.Date(2026, 3, 10, 15, 0, 0, 0, time.UTC), days)
 		expect(t, s.Plays == played && s.Artists == len(artists) && len(s.ByDay) == days, "summary %+v", s)
 		for d, day := range s.ByDay {
+			abroad := slices.ContainsFunc(entries, func(e Entry) bool { return e.PlayedAt.Location() != time.UTC })
+			t.KnownBug(abroad && day.Plays != byDay[d], "stats-day-of-other-time-zone", "day %d = %+v, want %d plays", d, day, byDay[d])
 			expect(t, day.Day.Equal(cutoff.AddDate(0, 0, d)) && day.Plays == byDay[d], "day %d = %+v, want %d plays", d, day, byDay[d])
 		}
 		var top int
@@ -51,9 +55,9 @@ func TestSummarizeCountsOnlyTheRequestedRange(t *testing.T) {
 }
 
 func TestGroupByDayFollowsTheLocationAndKeepsNewestFirst(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		loc := time.FixedZone("zone", rapid.IntRange(-12, 14).Draw(t, "offset")*3600)
-		offsets := rapid.SliceOfN(rapid.IntRange(0, 4000), 0, 10).Draw(t, "offsets")
+	tear.Check(t, func(t *tear.T) {
+		loc := time.FixedZone("zone", tear.IntRange(-12, 14).Draw(t, "offset")*3600)
+		offsets := tear.SliceOfN(tear.IntRange(0, 4000), 0, 10).Draw(t, "offsets")
 		slices.Sort(offsets)
 		var entries []Entry
 		for i, m := range offsets {
@@ -73,15 +77,39 @@ func TestGroupByDayFollowsTheLocationAndKeepsNewestFirst(t *testing.T) {
 	})
 }
 
+// A day has its own date in every time zone, also where summer time starts at
+// midnight, so that the day has no such hour.
+func TestDaysKeepTheirDateWhenClocksChange(t *testing.T) {
+	tear.Check(t, func(t *tear.T) {
+		zone := tear.SampledFrom([]string{"America/Havana", "America/Santiago", "Asia/Beirut", "Africa/Cairo", "Europe/London", "America/New_York"}).Draw(t, "zone")
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Skip(err)
+		}
+		played := time.Date(2025, 1, 1, 12, 0, 0, 0, loc).AddDate(0, 0, tear.IntRange(0, 729).Draw(t, "day"))
+		days := tear.IntRange(1, 30).Draw(t, "days")
+		entries := []Entry{{VideoID: "a", PlayedAt: played}}
+		date := func(at time.Time) string { return at.Format(time.DateOnly) }
+		check := func(what string, got, want time.Time) {
+			t.KnownBug(date(got) != date(want) && got.Hour() == 23, "day-without-midnight", "%s in %s is %v, want %s", what, zone, got, date(want))
+			expect(t, date(got) == date(want), "%s in %s is %v, want %s", what, zone, got, date(want))
+		}
+		check("the group", GroupByDay(entries, loc)[0].Day, played)
+		for i, d := range Summarize(entries, played, days).ByDay {
+			check(fmt.Sprintf("bar %d of %d", i, days), d.Day, played.AddDate(0, 0, i-days+1))
+		}
+	})
+}
+
 func TestAppendCapsAndRoundTripsThroughTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
-	rapid.Check(t, func(t *rapid.T) {
-		base := rapid.IntRange(MaxEntries-2, MaxEntries+2).Draw(t, "base")
+	tear.Check(t, func(t *tear.T) {
+		base := tear.IntRange(MaxEntries-2, MaxEntries+2).Draw(t, "base")
 		old := make([]Entry, base)
 		for i := range old {
 			old[i] = Entry{VideoID: fmt.Sprintf("old%d", i)}
 		}
-		add := rapid.SliceOfN(rapid.Map(rapid.SampledFrom([]string{"a", "b", "c", ""}), func(id string) Entry { return Entry{VideoID: id} }), 0, 4).Draw(t, "add")
+		add := tear.SliceOfN(tear.Map(tear.SampledFrom([]string{"a", "b", "c", ""}), func(id string) Entry { return Entry{VideoID: id} }), 0, 4).Draw(t, "add")
 		want := append(slices.Clone(old), add...)
 		want = want[max(0, len(want)-MaxEntries):]
 		got := Append(old, add...)
@@ -93,10 +121,10 @@ func TestAppendCapsAndRoundTripsThroughTheFile(t *testing.T) {
 
 func TestWriterKeepsTheLatestSaveOfACopy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		w, want := Writer{}, []Entry(nil)
-		for range rapid.IntRange(1, 20).Draw(t, "saves") {
-			batch := rapid.SliceOfN(rapid.Map(rapid.SampledFrom([]string{"a", "b", "c"}), func(id string) Entry { return Entry{VideoID: id} }), 1, 3).Draw(t, "batch")
+		for range tear.IntRange(1, 20).Draw(t, "saves") {
+			batch := tear.SliceOfN(tear.Map(tear.SampledFrom([]string{"a", "b", "c"}), func(id string) Entry { return Entry{VideoID: id} }), 1, 3).Draw(t, "batch")
 			want = slices.Clone(batch)
 			w.Save(path, batch)
 			batch[0].VideoID = "changed"

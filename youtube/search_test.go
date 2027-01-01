@@ -9,16 +9,16 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestSearchRowsOpenWhatTheyName(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		n, rows := rapid.IntRange(0, 4).Draw(t, "rows"), []string{}
+	tear.Check(t, func(t *tear.T) {
+		n, rows := tear.IntRange(0, 4).Draw(t, "rows"), []string{}
 		wantKind, wantID, wantSubtitle, wantArtist := map[string]TargetKind{}, map[string]string{}, map[string]string{}, map[string]string{}
 		for i := range n {
-			title, kind, suffix := fmt.Sprintf("Item %d", i), rapid.SampledFrom([]string{"album", "playlist", "podcast", "track"}).Draw(t, "kind"), rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
-			artistName, artistID, year, tracks := "Artist"+suffix, "UC"+suffix, rapid.IntRange(1900, 2025).Draw(t, "year"), rapid.IntRange(1, 50).Draw(t, "tracks")
+			title, kind, suffix := fmt.Sprintf("Item %d", i), tear.SampledFrom([]string{"album", "playlist", "podcast", "track"}).Draw(t, "kind"), tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+			artistName, artistID, year, tracks := "Artist"+suffix, "UC"+suffix, tear.IntRange(1900, 2025).Draw(t, "year"), tear.IntRange(1, 50).Draw(t, "tracks")
 			switch kind {
 			case "album":
 				rows = append(rows, fmt.Sprintf(`{"musicResponsiveListItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":%q}},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Album"},{"text":" • "},{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}},{"text":" • "},{"text":"%d"}]}}}]}}`, "MPR"+suffix, title, artistName, artistID, year))
@@ -50,9 +50,9 @@ func TestSearchRowsOpenWhatTheyName(t *testing.T) {
 }
 
 func TestSearchTopResultCard(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		kind := rapid.SampledFrom([]string{"artist", "song"}).Draw(t, "kind")
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		kind := tear.SampledFrom([]string{"artist", "song"}).Draw(t, "kind")
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
 		title, artistID, video := "Name"+suffix, "UC"+suffix, "vid"+suffix
 		var body, wantSubtitle, wantID string
 		var wantKind TargetKind
@@ -75,13 +75,13 @@ func TestSearchTopResultCard(t *testing.T) {
 }
 
 func TestPodcastShowListsItsEpisodes(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
 		showTitle, smallThumb, showThumb, description := "Show "+suffix, "https://img.test/small-"+suffix, "https://img.test/show-"+suffix, "Quiet music,\n\nquietly "+suffix
 		showToken, moreToken, moreVideo := "more-"+suffix, "next-"+suffix, "more"+suffix
 		var episodes, wantEpisodes []string
-		for i := range rapid.IntRange(1, 3).Draw(t, "episodes") {
-			title, video, progress, views, minutes := fmt.Sprintf("Episode %d %s", i+1, suffix), fmt.Sprintf("ep%d%s", i+1, suffix), rapid.IntRange(0, 100).Draw(t, "progress"), rapid.IntRange(1, 9999).Draw(t, "views"), rapid.IntRange(1, 180).Draw(t, "minutes")
+		for i := range tear.IntRange(1, 3).Draw(t, "episodes") {
+			title, video, progress, views, minutes := fmt.Sprintf("Episode %d %s", i+1, suffix), fmt.Sprintf("ep%d%s", i+1, suffix), tear.IntRange(0, 100).Draw(t, "progress"), tear.IntRange(1, 9999).Draw(t, "views"), tear.IntRange(1, 180).Draw(t, "minutes")
 			episodeDesc := fmt.Sprintf("Note %s,\n\nline two", title)
 			episodes = append(episodes, fmt.Sprintf(`{"musicMultiRowListItemRenderer":{"title":{"runs":[{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}]},"subtitle":{"runs":[{"text":%q}]},"description":{"runs":[{"text":%q}]},"onTap":{"watchEndpoint":{"videoId":%q,"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_PODCAST_EPISODE"}}}},"playbackProgress":{"musicPlaybackProgressRenderer":{"playbackProgressPercentage":%d,"durationText":{"runs":[{"text":" • "},{"text":%q}]}}}}}`, title, "MPED"+video, fmt.Sprintf("%d views • May %d", views, i+1), episodeDesc, video, progress, fmt.Sprintf("%d min", minutes)))
 			wantEpisodes = append(wantEpisodes, fmt.Sprintf("%s|%s|%d views • May %d • %d min|Note %s, line two|%d|true", video, title, views, i+1, minutes, title, progress))
@@ -116,10 +116,10 @@ func TestPodcastShowListsItsEpisodes(t *testing.T) {
 }
 
 func TestLoudnessUsesTheSignedInWebPlayer(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
-		video := "vid-" + rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
-		loud := rapid.OneOf(rapid.IntRange(1, 30), rapid.IntRange(-30, -1)).Draw(t, "loud")
+		video := "vid-" + tear.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+		loud := tear.OneOf(tear.IntRange(1, 30), tear.IntRange(-30, -1)).Draw(t, "loud")
 		path, payload := "", map[string]any{}
 		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			path = r.URL.Path
@@ -136,11 +136,11 @@ func TestLoudnessUsesTheSignedInWebPlayer(t *testing.T) {
 }
 
 func TestUpNextTellsSongsFromVideos(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		n, items, want := rapid.IntRange(0, 4).Draw(t, "items"), []string{}, map[string]bool{}
+	tear.Check(t, func(t *tear.T) {
+		n, items, want := tear.IntRange(0, 4).Draw(t, "items"), []string{}, map[string]bool{}
 		for i := range n {
 			id := fmt.Sprintf("v%d", i)
-			videoType := rapid.SampledFrom([]string{"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV", ""}).Draw(t, "type")
+			videoType := tear.SampledFrom([]string{"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV", ""}).Draw(t, "type")
 			items = append(items, fmt.Sprintf(`{"playlistPanelVideoRenderer":{"videoId":%q,"title":{"runs":[{"text":"T%d"}]},"navigationEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":%q}}}}}}`, id, i, videoType))
 			want[id] = videoType == "MUSIC_VIDEO_TYPE_OMV"
 		}

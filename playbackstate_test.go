@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/playstate"
 	"github.com/elianiva/meiro/youtube"
@@ -18,10 +18,10 @@ import (
 
 func TestGeneratedQueuesRoundTripThroughTheStore(tb *testing.T) {
 	path := filepath.Join(tb.TempDir(), "playback.json")
-	rapid.Check(tb, func(t *rapid.T) {
-		chosen, generated := rapid.IntRange(1, 6).Draw(t, "chosen"), rapid.IntRange(0, 6).Draw(t, "generated")
-		index := rapid.IntRange(0, chosen-1).Draw(t, "index")
-		position := time.Duration(rapid.IntRange(1, 600).Draw(t, "position")) * time.Second
+	tear.Check(tb, func(t *tear.T) {
+		chosen, generated := tear.IntRange(1, 6).Draw(t, "chosen"), tear.IntRange(0, 6).Draw(t, "generated")
+		index := tear.IntRange(0, chosen-1).Draw(t, "index")
+		position := time.Duration(tear.IntRange(1, 600).Draw(t, "position")) * time.Second
 		items := make([]youtube.MusicItem, chosen+generated)
 		for i := range items {
 			items[i] = youtube.MusicItem{VideoID: fmt.Sprintf("t%d", i), Title: fmt.Sprintf("Track %d", i), Duration: "2:00"}
@@ -47,19 +47,19 @@ func TestGeneratedQueuesRoundTripThroughTheStore(tb *testing.T) {
 func TestRestoringDropsUpcomingVideosAndStaysPaused(tb *testing.T) {
 	path := filepath.Join(tb.TempDir(), "playback.json")
 	a, r := playbackApp(tb)
-	rapid.Check(tb, func(t *rapid.T) {
-		chosen := rapid.IntRange(1, 4).Draw(t, "chosen")
-		index := rapid.IntRange(0, chosen-1).Draw(t, "index")
-		position := time.Duration(rapid.IntRange(0, 120).Draw(t, "position")) * time.Second
+	tear.Check(tb, func(t *tear.T) {
+		chosen := tear.IntRange(1, 4).Draw(t, "chosen")
+		index := tear.IntRange(0, chosen-1).Draw(t, "index")
+		position := time.Duration(tear.IntRange(0, 120).Draw(t, "position")) * time.Second
 		var items, want []youtube.MusicItem
 		gen := map[string]struct{}{}
 		for i := range chosen {
 			item := youtube.MusicItem{VideoID: fmt.Sprintf("c%d", i), Title: fmt.Sprintf("Chosen %d", i)}
 			items, want = append(items, item), append(want, item)
 		}
-		for i := range rapid.IntRange(1, 4).Draw(t, "generated") {
+		for i := range tear.IntRange(1, 4).Draw(t, "generated") {
 			kind := youtube.KindVideo
-			if i == 0 || rapid.Bool().Draw(t, "video") {
+			if i == 0 || tear.Bool().Draw(t, "video") {
 				kind = youtube.KindTrack
 			}
 			item := youtube.MusicItem{VideoID: fmt.Sprintf("g%d", i), Kind: kind}
@@ -83,74 +83,80 @@ func TestRestoringDropsUpcomingVideosAndStaysPaused(tb *testing.T) {
 }
 
 func TestPlaybackResumesWhereItWasLeft(t *testing.T) {
-	first, r := tonesApp(t, 30)
-	path := filepath.Join(t.TempDir(), "playback.json")
-	q := []youtube.MusicItem{{VideoID: "a", Duration: "0:30"}, {VideoID: "b", Duration: "0:30"}}
-	first.playSave.writer.Path = path
-	first.play(q[1], q)
-	first.seek(12 * time.Second)
-	first.persistPlayback()
-	first.playSave.writer.Wait()
-	second, r2 := playbackApp(t)
-	r2.file = r.file
-	second.restorePlayback(path)
-	if got := second.scrub; got < 12 || got > 14 {
-		t.Fatalf("the slider restored at %vs, want about 12s", got)
-	}
-	second.togglePlay()
-	pollUntil(t, second, "the restored track", second.player.Playing)
-	if got := second.player.Position(); got < 12*time.Second {
-		t.Errorf("playing from %v, want from 12s on", got)
-	}
+	tear.Check(t, func(t *tear.T) {
+		first, r := tonesApp(t, 30)
+		path := filepath.Join(t.TempDir(), "playback.json")
+		q := []youtube.MusicItem{{VideoID: "a", Duration: "0:30"}, {VideoID: "b", Duration: "0:30"}}
+		first.playSave.writer.Path = path
+		first.play(q[1], q)
+		first.seek(12 * time.Second)
+		first.persistPlayback()
+		first.playSave.writer.Wait()
+		second, r2 := playbackApp(t)
+		r2.file = r.file
+		second.restorePlayback(path)
+		if got := second.scrub; got < 12 || got > 14 {
+			t.Fatalf("the slider restored at %vs, want about 12s", got)
+		}
+		second.togglePlay()
+		pollUntil(t, second, "the restored track", second.player.Playing)
+		if got := second.player.Position(); got < 12*time.Second {
+			t.Errorf("playing from %v, want from 12s on", got)
+		}
+	})
 }
 
 func TestExitKeepsTheLastChangeWithoutWaitingOutTheDebounce(t *testing.T) {
-	a, _ := playbackApp(t)
-	path := filepath.Join(t.TempDir(), "playback.json")
-	a.playSave.writer.Path = path
-	q := tracks("a", "b", "c")
-	a.play(q[0], q)
-	a.persistPlayback()
-	a.queue.insert(youtube.MusicItem{VideoID: "late"}, false, false)
-	start := time.Now()
-	a.savePlayback(0)
-	a.playSave.writer.Wait()
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("flushing at exit took %v; it waited out the debounce", took)
-	}
-	if got := playstate.Load(path); fmt.Sprint(ids(got.Items)) != "[a b c late]" {
-		t.Errorf("the last change was lost: %v", ids(got.Items))
-	}
+	tear.Check(t, func(t *tear.T) {
+		a, _ := playbackApp(t)
+		path := filepath.Join(t.TempDir(), "playback.json")
+		a.playSave.writer.Path = path
+		q := tracks("a", "b", "c")
+		a.play(q[0], q)
+		a.persistPlayback()
+		a.queue.insert(youtube.MusicItem{VideoID: "late"}, false, false)
+		start := time.Now()
+		a.savePlayback(0)
+		a.playSave.writer.Wait()
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("flushing at exit took %v; it waited out the debounce", took)
+		}
+		if got := playstate.Load(path); fmt.Sprint(ids(got.Items)) != "[a b c late]" {
+			t.Errorf("the last change was lost: %v", ids(got.Items))
+		}
+	})
 }
 
 func TestARestartContinuesAnUnfinishedPlaylist(t *testing.T) {
-	first, _ := playbackApp(t)
-	songs := make([]youtube.MusicItem, 100)
-	for i := range songs {
-		songs[i] = youtube.MusicItem{VideoID: fmt.Sprintf("track-%d", i), Title: fmt.Sprintf("Track %d", i), Duration: "3:00"}
-	}
-	first.queue.replace(songs[0], songs, 0, "Large playlist")
-	first.queue.setPlaylistMore("playlist-tracks")
-	path := filepath.Join(t.TempDir(), "playback.json")
-	writer := playstate.Writer{Path: path}
-	writer.Save(first.queue.state(time.Second))
-	writer.Wait()
-	second, _ := playbackApp(t)
-	second.restorePlayback(path)
-	tt := newTester(t, second.view, 1000, 700)
-	if err := tt.Click("Play"); err != nil {
-		t.Fatal(err)
-	}
-	if second.queue.len() != 146 || second.queue.remaining() != 145 || second.current.Peek().VideoID != "track-0" || second.queue.playlistMore() != "" {
-		t.Fatalf("resumed playlist: current=%q queue=%d remaining=%d more=%q", second.current.Peek().VideoID, second.queue.len(), second.queue.remaining(), second.queue.playlistMore())
-	}
+	tear.Check(t, func(t *tear.T) {
+		first, _ := playbackApp(t)
+		songs := make([]youtube.MusicItem, 100)
+		for i := range songs {
+			songs[i] = youtube.MusicItem{VideoID: fmt.Sprintf("track-%d", i), Title: fmt.Sprintf("Track %d", i), Duration: "3:00"}
+		}
+		first.queue.replace(songs[0], songs, 0, "Large playlist")
+		first.queue.setPlaylistMore("playlist-tracks")
+		path := filepath.Join(t.TempDir(), "playback.json")
+		writer := playstate.Writer{Path: path}
+		writer.Save(first.queue.state(time.Second))
+		writer.Wait()
+		second, _ := playbackApp(t)
+		second.restorePlayback(path)
+		tt := newTester(t, second.view, 1000, 700)
+		if err := tt.Click("Play"); err != nil {
+			t.Fatal(err)
+		}
+		if second.queue.len() != 146 || second.queue.remaining() != 145 || second.current.Peek().VideoID != "track-0" || second.queue.playlistMore() != "" {
+			t.Fatalf("resumed playlist: current=%q queue=%d remaining=%d more=%q", second.current.Peek().VideoID, second.queue.len(), second.queue.remaining(), second.queue.playlistMore())
+		}
+	})
 }
 
 func TestOnlyAMovedPositionLeavesTheQueueFileAloneAndARestartFindsWhatPlayed(tb *testing.T) {
 	a := newTestApp(tb)
 	root := tb.TempDir()
 	checks := 0
-	rapid.Check(tb, func(t *rapid.T) {
+	tear.Check(tb, func(t *tear.T) {
 		checks++
 		path := filepath.Join(root, fmt.Sprint(checks), "playback.json")
 		a.playSave = playbackSave{writer: playstate.Writer{Path: path}}
@@ -160,7 +166,7 @@ func TestOnlyAMovedPositionLeavesTheQueueFileAloneAndARestartFindsWhatPlayed(tb 
 			made++
 			return youtube.MusicItem{VideoID: fmt.Sprintf("v%d", made), Title: fmt.Sprintf("Song %d", made)}
 		}
-		songs := make([]youtube.MusicItem, rapid.IntRange(1, 70).Draw(t, "songs"))
+		songs := make([]youtube.MusicItem, tear.IntRange(1, 70).Draw(t, "songs"))
 		for i := range songs {
 			songs[i] = song()
 		}
@@ -192,21 +198,21 @@ func TestOnlyAMovedPositionLeavesTheQueueFileAloneAndARestartFindsWhatPlayed(tb 
 		}
 		a.queue.replace(songs[0], songs, 0, "Mix")
 		file := save(positionStep)
-		for range rapid.IntRange(1, 12).Draw(t, "steps") {
-			position += time.Duration(rapid.IntRange(5, 60).Draw(t, "seconds")) * time.Second
-			anySong := rapid.IntRange(0, a.queue.len()-1)
-			step := rapid.SampledFrom([]string{"listen", "listen", "go to", "go to", "add", "play next", "remove", "move", "shuffle", "dislike", "learn about AI", "clear", "restart"}).Draw(t, "step")
+		for range tear.IntRange(1, 12).Draw(t, "steps") {
+			position += time.Duration(tear.IntRange(5, 60).Draw(t, "seconds")) * time.Second
+			anySong := tear.IntRange(0, a.queue.len()-1)
+			step := tear.SampledFrom([]string{"listen", "listen", "go to", "go to", "add", "play next", "remove", "move", "shuffle", "dislike", "learn about AI", "clear", "restart"}).Draw(t, "step")
 			switch step {
 			case "go to":
 				a.queue.moveTo(anySong.Draw(t, "song"))
-				position = time.Duration(rapid.IntRange(0, 9).Draw(t, "seconds in")) * time.Second
+				position = time.Duration(tear.IntRange(0, 9).Draw(t, "seconds in")) * time.Second
 				a.episodes = append(a.episodes, playstate.Episode{VideoID: "e", Position: time.Duration(len(a.episodes) + 1)})
 			case "add", "play next":
 				a.queue.insert(song(), step == "play next", true)
 			case "remove":
 				a.queue.remove(anySong.Draw(t, "song"))
 			case "move":
-				a.queue.shift(anySong.Draw(t, "song"), rapid.SampledFrom([]int{-1, 1}).Draw(t, "by"))
+				a.queue.shift(anySong.Draw(t, "song"), tear.SampledFrom([]int{-1, 1}).Draw(t, "by"))
 			case "shuffle":
 				a.queue.shuffleQueue()
 			case "dislike":
@@ -233,7 +239,7 @@ func TestOnlyAMovedPositionLeavesTheQueueFileAloneAndARestartFindsWhatPlayed(tb 
 			restartFinds(step)
 		}
 		// An older Meiro reads only the queue's file.
-		position += time.Duration(rapid.IntRange(0, 9).Draw(t, "seconds before quitting")) * time.Second
+		position += time.Duration(tear.IntRange(0, 9).Draw(t, "seconds before quitting")) * time.Second
 		save(0)
 		_ = os.Remove(filepath.Join(filepath.Dir(path), "playback-position.json"))
 		restartFinds("quit")

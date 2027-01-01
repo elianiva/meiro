@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -20,9 +20,9 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-func lyricLines(t *rapid.T, n int) ([]lyrics.Line, time.Duration) {
-	start, step := time.Duration(rapid.IntRange(0, 10).Draw(t, "start"))*time.Second, time.Duration(rapid.IntRange(2, 9).Draw(t, "step"))*time.Second
-	tag := rapid.IntRange(0, 1<<30).Draw(t, "tag")
+func lyricLines(t *tear.T, n int) ([]lyrics.Line, time.Duration) {
+	start, step := time.Duration(tear.IntRange(0, 10).Draw(t, "start"))*time.Second, time.Duration(tear.IntRange(2, 9).Draw(t, "step"))*time.Second
+	tag := tear.IntRange(0, 1<<30).Draw(t, "tag")
 	lines := make([]lyrics.Line, n)
 	for i := range lines {
 		lines[i] = lyrics.Line{At: start + time.Duration(i)*step, Text: fmt.Sprintf("line %d-%d", tag, i)}
@@ -37,14 +37,14 @@ func TestLyricsPrefetchSkipsTheLastTrackAndEpisodes(t *testing.T) {
 		asked = append(asked, q)
 		return lyrics.Result{}, nil
 	}
-	rapid.Check(t, func(t *rapid.T) {
-		n := rapid.IntRange(1, 5).Draw(t, "tracks")
+	tear.Check(t, func(t *tear.T) {
+		n := tear.IntRange(1, 5).Draw(t, "tracks")
 		items := make([]youtube.MusicItem, n)
 		for i := range items {
-			kind := rapid.SampledFrom([]youtube.ItemKind{youtube.KindTrack, youtube.KindEpisode}).Draw(t, "kind")
+			kind := tear.SampledFrom([]youtube.ItemKind{youtube.KindTrack, youtube.KindEpisode}).Draw(t, "kind")
 			items[i] = youtube.MusicItem{VideoID: fmt.Sprintf("pf%d", i), Title: fmt.Sprintf("Track %d", i), Kind: kind}
 		}
-		index := rapid.IntRange(0, n-1).Draw(t, "index")
+		index := tear.IntRange(0, n-1).Draw(t, "index")
 		asked = nil
 		a.queue.restore(playstate.State{Items: items, Index: index, RecStart: -1})
 		a.current.Set(a.queue.current())
@@ -68,11 +68,11 @@ func TestLyricsUseTheCreditedArtistOnceTheLengthIsKnown(t *testing.T) {
 	a := newTestApp(t)
 	var asked []lyrics.Query
 	seq := 0
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		seq++
-		id, title := fmt.Sprintf("lyric-%d", seq), rapid.StringMatching(`[A-Za-z]+`).Draw(t, "title")
-		artist, album := rapid.StringMatching(`[A-Za-z]+ [A-Za-z]+`).Draw(t, "artist"), rapid.StringMatching(`[A-Za-z]+`).Draw(t, "album")
-		known, line := time.Duration(rapid.IntRange(30, 600).Draw(t, "length"))*time.Second, rapid.StringMatching(`[a-z]+ [a-z]+`).Draw(t, "line")
+		id, title := fmt.Sprintf("lyric-%d", seq), tear.StringMatching(`[A-Za-z]+`).Draw(t, "title")
+		artist, album := tear.StringMatching(`[A-Za-z]+ [A-Za-z]+`).Draw(t, "artist"), tear.StringMatching(`[A-Za-z]+`).Draw(t, "album")
+		known, line := time.Duration(tear.IntRange(30, 600).Draw(t, "length"))*time.Second, tear.StringMatching(`[a-z]+ [a-z]+`).Draw(t, "line")
 		asked = nil
 		a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: id, Title: title}}, Index: 0, RecStart: -1})
 		a.current.Set(a.queue.current())
@@ -105,11 +105,11 @@ func TestLyricsAskForTheLengthThePrefetchAskedFor(t *testing.T) {
 		return lyrics.Result{Synced: []lyrics.Line{{Text: "line"}}}, nil
 	}
 	seq := 0
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		seq++
 		id := fmt.Sprintf("length-%d", seq)
-		listed := time.Duration(rapid.IntRange(30, 600).Draw(t, "listed")) * time.Second
-		playing := listed + time.Duration(rapid.IntRange(-20_000, 20_000).Draw(t, "off"))*time.Millisecond
+		listed := time.Duration(tear.IntRange(30, 600).Draw(t, "listed")) * time.Second
+		playing := listed + time.Duration(tear.IntRange(-20_000, 20_000).Draw(t, "off"))*time.Millisecond
 		a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: id + "-before", Title: "Before"}, {VideoID: id, Title: "Track", Artist: "Artist", Duration: clock(listed)}}, Index: 0, RecStart: -1})
 		a.current.Set(a.queue.current())
 		asked = nil
@@ -132,19 +132,19 @@ func TestTimedLyricsShowWhileTheLookupGoesOn(t *testing.T) {
 	a.setMiniShown(true)
 	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	seq := 0
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		seq++
 		id := fmt.Sprintf("early-%d", seq)
-		lines, step := lyricLines(t, rapid.IntRange(14, 24).Draw(t, "lines"))
-		static, skipped, scrolled := rapid.Bool().Draw(t, "static"), rapid.Bool().Draw(t, "skipped"), rapid.Bool().Draw(t, "scrolled")
-		late := rapid.IntRange(8, len(lines)-3).Draw(t, "line")
+		lines, step := lyricLines(t, tear.IntRange(14, 24).Draw(t, "lines"))
+		static, skipped, scrolled := tear.Bool().Draw(t, "static"), tear.Bool().Draw(t, "skipped"), tear.Bool().Draw(t, "scrolled")
+		late := tear.IntRange(8, len(lines)-3).Draw(t, "line")
 		// The better lyrics have their own words, and may split the lines
 		// before the sung one another way.
 		var better []lyrics.Line
 		for i, line := range lines {
 			text := "better " + line.Text
 			better = append(better, lyrics.Line{At: line.At, Text: text, Words: []lyrics.Word{{At: line.At, Text: text}}})
-			if i < late && rapid.Bool().Draw(t, "split") {
+			if i < late && tear.Bool().Draw(t, "split") {
 				better = append(better, lyrics.Line{At: line.At + step/2, Text: fmt.Sprintf("half %d", i)})
 			}
 		}
@@ -218,10 +218,10 @@ func TestTheSungLineCentersAndEarlyLinesStayAtTheTop(t *testing.T) {
 	a.setMiniShown(true)
 	tt := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	seq := 0
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		seq++
-		lines, step := lyricLines(t, rapid.IntRange(5, 12).Draw(t, "lines"))
-		source, id := fmt.Sprintf("%s %d", rapid.StringMatching(`[A-Za-z]+ [A-Za-z]+`).Draw(t, "source"), seq), fmt.Sprintf("center-%d", seq)
+		lines, step := lyricLines(t, tear.IntRange(5, 12).Draw(t, "lines"))
+		source, id := fmt.Sprintf("%s %d", tear.StringMatching(`[A-Za-z]+ [A-Za-z]+`).Draw(t, "source"), seq), fmt.Sprintf("center-%d", seq)
 		a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: id, Title: "Track"}}, Index: 0, RecStart: -1})
 		a.current.Set(a.queue.current())
 		a.total.Set(lines[len(lines)-1].At + step)
@@ -248,7 +248,7 @@ func TestTheSungLineCentersAndEarlyLinesStayAtTheTop(t *testing.T) {
 		if got := early.Y + early.H/2; got > middle-32 {
 			t.Fatalf("the second line is centered at %.0f, want it above the middle %.0f", got, middle)
 		}
-		late := rapid.IntRange(4, len(lines)-1).Draw(t, "late")
+		late := tear.IntRange(4, len(lines)-1).Draw(t, "late")
 		a.nowPlaying.miniLyricsFollow.reset()
 		a.scrub = (lines[late].At + step/2).Seconds()
 		a.sync()
@@ -276,10 +276,10 @@ func TestTheMiniPlayerAndNowPlayingFollowTheSameLine(t *testing.T) {
 	main := newTester(t, a.view, 1400, 900)
 	mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
 	seq := 0
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		seq++
-		lines, step := lyricLines(t, rapid.IntRange(14, 24).Draw(t, "lines"))
-		id, late := fmt.Sprintf("same-%d", seq), rapid.IntRange(10, len(lines)-1).Draw(t, "line")
+		lines, step := lyricLines(t, tear.IntRange(14, 24).Draw(t, "lines"))
+		id, late := fmt.Sprintf("same-%d", seq), tear.IntRange(10, len(lines)-1).Draw(t, "line")
 		a.queue.restore(playstate.State{Items: []youtube.MusicItem{{VideoID: id, Title: "Track"}}, Index: 0, RecStart: -1})
 		a.current.Set(a.queue.current())
 		a.total.Set(lines[len(lines)-1].At + step)
@@ -309,15 +309,15 @@ func TestTheMiniPlayerAndNowPlayingFollowTheSameLine(t *testing.T) {
 
 func TestLyricWordsLightAsTheyAreSung(t *testing.T) {
 	sc := m3.New(m3.Config{}, true).Scheme
-	rapid.Check(t, func(t *rapid.T) {
-		n := rapid.IntRange(1, 6).Draw(t, "words")
+	tear.Check(t, func(t *tear.T) {
+		n := tear.IntRange(1, 6).Draw(t, "words")
 		words := make([]lyrics.Word, n)
 		var at time.Duration
 		for i := range words {
-			at += time.Duration(rapid.IntRange(0, 2).Draw(t, "gap")) * time.Second
+			at += time.Duration(tear.IntRange(0, 2).Draw(t, "gap")) * time.Second
 			words[i] = lyrics.Word{At: at, Text: fmt.Sprintf("w%d ", i)}
 		}
-		position := time.Duration(rapid.IntRange(0, int(at/time.Second)+2).Draw(t, "position")) * time.Second
+		position := time.Duration(tear.IntRange(0, int(at/time.Second)+2).Draw(t, "position")) * time.Second
 		spans := lyricWords(lyrics.Line{At: 0, Text: "line", Words: words}, position, sc.OnSurface)
 		lit := 0
 		for i := range words {
@@ -338,8 +338,8 @@ func TestLyricWordsLightAsTheyAreSung(t *testing.T) {
 
 func TestPlainLyricsNameTheirSource(t *testing.T) {
 	client := youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: &switchable{mode: "empty"}}})
-	rapid.Check(t, func(t *rapid.T) {
-		source, text := rapid.StringMatching(`[A-Z][a-z]{2,8}`).Draw(t, "source"), rapid.StringMatching(`[a-z]{1,20}`).Draw(t, "text")
+	tear.Check(t, func(t *tear.T) {
+		source, text := tear.StringMatching(`[A-Z][a-z]{2,8}`).Draw(t, "source"), tear.StringMatching(`[a-z]{1,20}`).Draw(t, "text")
 		lookup := func(context.Context, lyrics.Query) (lyrics.Result, error) {
 			return lyrics.Result{Plain: text, Source: source}, nil
 		}

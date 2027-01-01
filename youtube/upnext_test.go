@@ -10,27 +10,27 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestGetUpNextBuildsQueueAndAutomixPayloads(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
 		video := "vid-" + suffix
 		playlistID := "PL" + suffix
-		if rapid.Bool().Draw(t, "lone") {
+		if tear.Bool().Draw(t, "lone") {
 			playlistID = ""
 		}
-		idx, hasIndex := rapid.IntRange(0, 10).Draw(t, "idx"), rapid.Bool().Draw(t, "hasIndex")
+		idx, hasIndex := tear.IntRange(0, 10).Draw(t, "idx"), tear.Bool().Draw(t, "hasIndex")
 		var index *int
 		if hasIndex {
 			index = &idx
 		}
 		continuation := ""
-		if rapid.Bool().Draw(t, "more") {
+		if tear.Bool().Draw(t, "more") {
 			continuation = "cont-" + suffix
 		}
-		mode := rapid.SampledFrom([]string{"empty", "automix"}).Draw(t, "mode")
+		mode := tear.SampledFrom([]string{"empty", "automix"}).Draw(t, "mode")
 		automixID, params, queueID := "RDauto"+suffix, "p"+suffix, "RDqueue"+suffix
 		bodies := map[string][2]string{"empty": {`{}`, `{}`}, "automix": {fmt.Sprintf(`{"contents":{"automixPreviewVideoRenderer":{"content":{"automixPlaylistVideoRenderer":{"navigationEndpoint":{"watchPlaylistEndpoint":{"playlistId":%q,"params":%q}}}}}}}`, automixID, params), fmt.Sprintf(`{"contents":{"playlistPanelRenderer":{"playlistId":%q,"contents":[]}}}`, queueID)}}[mode]
 		var payloads []map[string]any
@@ -70,16 +70,16 @@ func TestGetUpNextBuildsQueueAndAutomixPayloads(t *testing.T) {
 }
 
 func TestPlaybackPingsCarryTheirNonceAndIntervals(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
 		video := "vid-" + suffix
-		posSec := rapid.IntRange(0, 1800).Draw(t, "pos")
-		durSec := rapid.IntRange(posSec+1, 3601).Draw(t, "dur")
-		from := rapid.IntRange(posSec, durSec).Draw(t, "from")
-		to := rapid.IntRange(from, durSec).Draw(t, "to")
-		to2 := rapid.IntRange(to, durSec).Draw(t, "to2")
-		state := rapid.SampledFrom([]string{"playing", "paused"}).Draw(t, "state")
+		posSec := tear.IntRange(0, 1800).Draw(t, "pos")
+		durSec := tear.IntRange(posSec+1, 3601).Draw(t, "dur")
+		from := tear.IntRange(posSec, durSec).Draw(t, "from")
+		to := tear.IntRange(from, durSec).Draw(t, "to")
+		to2 := tear.IntRange(to, durSec).Draw(t, "to2")
+		state := tear.SampledFrom([]string{"playing", "paused"}).Draw(t, "state")
 		sec := func(n int) string { return fmt.Sprintf("%d.000", n) }
 		position, duration := time.Duration(posSec)*time.Second, time.Duration(durSec)*time.Second
 		ei, vm, of, plid := "ei-"+suffix, "vm-"+suffix, "of-"+suffix, "pl-"+suffix

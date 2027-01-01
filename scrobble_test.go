@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/lastfm"
 	"github.com/elianiva/meiro/internal/secretfile"
@@ -59,7 +59,7 @@ func (f *fakeScrobbler) called(method string) []url.Values {
 	return slices.DeleteFunc(slices.Clone(f.calls), func(c url.Values) bool { return c.Get("method") != method })
 }
 
-func scrobbleApp(t *testing.T) (*app, *fakeScrobbler, string) {
+func scrobbleApp(t testing.TB) (*app, *fakeScrobbler, string) {
 	a, _ := playbackApp(t)
 	f := &fakeScrobbler{}
 	server := httptest.NewServer(f)
@@ -94,7 +94,7 @@ func TestScrobblerFollowsItsModel(t *testing.T) {
 	}))
 	t.Cleanup(lbServer.Close)
 
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		a, f, dir := scrobbleApp(t)
 		a.saver.Path = ""
 		a.settings.LastFMUser, a.scrobble.session = "", ""
@@ -106,22 +106,22 @@ func TestScrobblerFollowsItsModel(t *testing.T) {
 		var total, pos, listened time.Duration
 		now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 		credits, lfPlays, lbWant, lfNowWant := map[string][2]string{}, []lastfm.Scrobble(nil), 0, 0
-		actions := map[string]func(*rapid.T){
-			"start": func(rt *rapid.T) {
-				id := rapid.SampledFrom([]string{"a", "b", "c", "u"}).Draw(rt, "id")
+		actions := map[string]func(*tear.T){
+			"start": func(rt *tear.T) {
+				id := tear.SampledFrom([]string{"a", "b", "c", "u"}).Draw(rt, "id")
 				item := youtube.MusicItem{VideoID: id, Title: "Song " + id, Artist: credits[id][0], Album: credits[id][1]}
 				if id != "u" {
 					item.Artist, item.Album = "Artist "+id, "Album "+id
 				}
-				automatic := rapid.Bool().Draw(rt, "automatic")
+				automatic := tear.Bool().Draw(rt, "automatic")
 				a.current.Set(item)
 				a.beginListen(item, automatic)
 				track, hasTrack, live, chosen = item, true, lf || lbOn, !automatic
-				total = rapid.SampledFrom([]time.Duration{30 * time.Second, 3 * time.Minute, 6 * time.Minute}).Draw(rt, "total")
+				total = tear.SampledFrom([]time.Duration{30 * time.Second, 3 * time.Minute, 6 * time.Minute}).Draw(rt, "total")
 				pos, listened, confirmed, scrobbled, skip, started = 0, 0, false, false, false, time.Time{}
 			},
-			"listen": func(rt *rapid.T) {
-				for left := time.Duration(rapid.IntRange(1, 120).Draw(rt, "seconds")) * time.Second; left > 0 && hasTrack && pos < total; {
+			"listen": func(rt *tear.T) {
+				for left := time.Duration(tear.IntRange(1, 120).Draw(rt, "seconds")) * time.Second; left > 0 && hasTrack && pos < total; {
 					step := min(2*time.Second, left, total-pos)
 					now, pos, left = now.Add(2*time.Second), pos+step, left-step
 					a.observe(now, pos, total)
@@ -161,17 +161,17 @@ func TestScrobblerFollowsItsModel(t *testing.T) {
 					}
 				}
 			},
-			"pause": func(rt *rapid.T) {
-				now, skip = now.Add(time.Duration(rapid.IntRange(5, 60).Draw(rt, "pause"))*time.Second), true
+			"pause": func(rt *tear.T) {
+				now, skip = now.Add(time.Duration(tear.IntRange(5, 60).Draw(rt, "pause"))*time.Second), true
 			},
-			"seek": func(rt *rapid.T) {
-				at := time.Duration(rapid.IntRange(0, int(total/time.Second)).Draw(rt, "at")) * time.Second
+			"seek": func(rt *tear.T) {
+				at := time.Duration(tear.IntRange(0, int(total/time.Second)).Draw(rt, "at")) * time.Second
 				a.seek(at)
 				pos, skip = at, true
 			},
-			"end": func(rt *rapid.T) { a.trackEnded(); hasTrack, live = false, false },
-			"name-artist": func(rt *rapid.T) {
-				artist := rapid.SampledFrom([]string{"Nova", "Aurora", "Yorushika"}).Draw(rt, "artist")
+			"end": func(rt *tear.T) { a.trackEnded(); hasTrack, live = false, false },
+			"name-artist": func(rt *tear.T) {
+				artist := tear.SampledFrom([]string{"Nova", "Aurora", "Yorushika"}).Draw(rt, "artist")
 				album := "Learned " + artist
 				a.learnCredits(youtube.MusicItem{VideoID: track.VideoID, Title: track.Title, Artist: artist, Album: album})
 				if lf || lbOn {
@@ -193,9 +193,9 @@ func TestScrobblerFollowsItsModel(t *testing.T) {
 		}
 		connectLF := func() { a.finishConnect(lastfm.Session{Name: "neo", Key: "SK"}) }
 		connectLB := func() { a.finishListenBrainzConnect(lbServer.URL, "TOK", "neo") }
-		actions["toggle-lastfm"] = func(*rapid.T) { toggle(&lf, connectLF, a.disconnectLastFM) }
-		actions["toggle-listenbrainz"] = func(*rapid.T) { toggle(&lbOn, connectLB, a.disconnectListenBrainz) }
-		actions[""] = func(rt *rapid.T) {
+		actions["toggle-lastfm"] = func(*tear.T) { toggle(&lf, connectLF, a.disconnectLastFM) }
+		actions["toggle-listenbrainz"] = func(*tear.T) { toggle(&lbOn, connectLB, a.disconnectListenBrainz) }
+		actions[""] = func(rt *tear.T) {
 			must(rt, lf == (a.settings.LastFMUser != "") && lbOn == (a.settings.ListenBrainzUser != ""), "the accounts diverged from the model")
 			l, want := a.scrobble.listen, lastfm.Track{Artist: strings.TrimSpace(track.Artist), Title: strings.TrimSpace(track.Title), Album: strings.TrimSpace(track.Album)}
 			must(rt, !hasTrack || !live || (l != nil && l.Track == want && l.Chosen == chosen), "listen = %+v, want %+v chosen %t", l, want, chosen)
@@ -218,8 +218,8 @@ func TestScrobblerFollowsItsModel(t *testing.T) {
 }
 
 func TestChosenByUserFollowsWhoChoseTheTrack(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
-		ids := rapid.SliceOfNDistinct(rapid.IntRange(0, 50), 8, 8, func(i int) int { return i }).Draw(rt, "ids")
+	tear.Check(t, func(rt *tear.T) {
+		ids := tear.SliceOfNDistinct(tear.IntRange(0, 50), 8, 8, func(i int) int { return i }).Draw(rt, "ids")
 		id := func(i int) string { return "id" + strconv.Itoa(ids[i]) }
 		a, _, _ := scrobbleApp(t)
 		deferredRunner(a)
@@ -250,9 +250,9 @@ func TestChosenByUserFollowsWhoChoseTheTrack(t *testing.T) {
 }
 
 func TestArtistsAreLookedUpAndRemembered(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
-		id := "v" + strconv.Itoa(rapid.IntRange(0, 99).Draw(rt, "id"))
-		artist, album := rapid.StringMatching(`[A-Za-z]{3,10}`).Draw(rt, "artist"), rapid.StringMatching(`[A-Za-z]{3,10}`).Draw(rt, "album")
+	tear.Check(t, func(rt *tear.T) {
+		id := "v" + strconv.Itoa(tear.IntRange(0, 99).Draw(rt, "id"))
+		artist, album := tear.StringMatching(`[A-Za-z]{3,10}`).Draw(rt, "artist"), tear.StringMatching(`[A-Za-z]{3,10}`).Draw(rt, "album")
 		byline := `{"text":"` + artist + `","navigationEndpoint":{"browseEndpoint":{"browseId":"UCx"}}},{"text":" • "},{"text":"` + album + `","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREx"}}}`
 		var asked atomic.Int32
 		panel := `{"contents":{"playlistPanelRenderer":{"contents":[{"playlistPanelVideoRenderer":{"videoId":"` + id + `","title":{"runs":[{"text":"From the panel"}]},"longBylineText":{"runs":[` + byline + `]}}}]}}}`
@@ -275,13 +275,13 @@ func TestArtistsAreLookedUpAndRemembered(t *testing.T) {
 }
 
 func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
-		id := "f" + strconv.Itoa(rapid.IntRange(0, 99).Draw(rt, "id"))
+	tear.Check(t, func(rt *tear.T) {
+		id := "f" + strconv.Itoa(tear.IntRange(0, 99).Draw(rt, "id"))
 		a, f, dir := scrobbleApp(t)
 		offline, refused := `{"error":11,"message":"offline"}`, `{"error":9,"message":"Invalid session key"}`
-		switch kind := rapid.SampledFrom([]string{"transient", "refused", "permanent"}).Draw(rt, "kind"); kind {
+		switch kind := tear.SampledFrom([]string{"transient", "refused", "permanent"}).Draw(rt, "kind"); kind {
 		case "transient":
-			automatic := rapid.Bool().Draw(rt, "automatic")
+			automatic := tear.Bool().Draw(rt, "automatic")
 			f.reply = func(url.Values) (int, string) { return http.StatusServiceUnavailable, offline }
 			a.beginListen(song(id), automatic)
 			listenTo(a, 3*time.Minute)
@@ -309,8 +309,8 @@ func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
 			tt.Frame()
 			must(rt, tt.HasText("Connect again"), "settings do not ask to reconnect: %q", tt.Texts())
 		case "permanent":
-			n := rapid.IntRange(2, 5).Draw(rt, "n")
-			bad, titles := rapid.IntRange(0, n-1).Draw(rt, "bad"), rapid.SliceOfNDistinct(rapid.StringMatching(`Song [0-9]{3}`), n, n, func(s string) string { return s }).Draw(rt, "titles")
+			n := tear.IntRange(2, 5).Draw(rt, "n")
+			bad, titles := tear.IntRange(0, n-1).Draw(rt, "bad"), tear.SliceOfNDistinct(tear.StringMatching(`Song [0-9]{3}`), n, n, func(s string) string { return s }).Draw(rt, "titles")
 			delivered, mu := []string(nil), &sync.Mutex{}
 			f.reply = func(form url.Values) (int, string) {
 				mu.Lock()
@@ -348,93 +348,97 @@ func TestScrobbledFailuresKeepDropOrAskToReconnect(t *testing.T) {
 }
 
 func TestConnectingPausingAndDisconnectingInSettings(t *testing.T) {
-	a, f, _ := scrobbleApp(t)
-	a.settings.LastFMUser, a.scrobble.session = "", ""
-	f.approvals = 2
-	var opened []string
-	a.openURL = func(link string) error { opened = append(opened, link); return nil }
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 4400)
-	tt.Frame()
-	must(t, len(f.called("auth.getToken"))+len(f.called("auth.getSession"))+len(f.called("track.scrobble"))+len(f.called("track.updateNowPlaying")) == 0, "Last.fm was called before the user asked")
-	click := func(label string) { err := tt.Click(label); must(t, err == nil, "click %q: %v", label, err) }
-	click("Connect Last.fm")
-	tt.Frame()
-	must(t, len(opened) == 1 && opened[0] == "https://www.last.fm/api/auth/?api_key=key&token=TOKEN", "opened %v", opened)
-	must(t, a.settings.LastFMUser == "neo" && a.scrobble.session == "SESSION-KEY" && a.scrobbling() && len(f.called("auth.getSession")) == 3, "connecting: user %q, session %q, %d getSession calls", a.settings.LastFMUser, a.scrobble.session, len(f.called("auth.getSession")))
-	key, err := a.scrobble.store.Load(context.Background())
-	must(t, err == nil && key == "SESSION-KEY", "saved session = %q, %v", key, err)
-	a.saver.Wait()
-	data, err := os.ReadFile(a.saver.Path)
-	must(t, err == nil, "read settings: %v", err)
-	must(t, !strings.Contains(string(data), "SESSION-KEY") && strings.Contains(string(data), `"lastfmUser": "neo"`), "settings file holds %s: the account's name belongs there, the key does not", data)
-	tt.Frame()
-	must(t, tt.HasText("Connected as neo"), "settings do not show the connection: %q", tt.Texts())
-	click("Scrobble to Last.fm")
-	must(t, a.settings.LastFMPaused && !a.scrobbling() && a.settings.LastFMUser == "neo" && a.scrobble.session != "", "the switch did not pause scrobbling or disconnected")
-	click("Scrobble to Last.fm")
-	must(t, !a.settings.LastFMPaused && a.scrobbling(), "the switch did not resume scrobbling")
-	a.scrobble.outbox.Add(lastfm.Scrobble{Track: lastfm.Track{Artist: "A", Title: "T"}, Started: time.Now()})
-	click("Disconnect")
-	must(t, a.settings.LastFMUser == "" && a.scrobble.session == "" && a.scrobble.outbox.Len() == 0, "after disconnecting: user %q, session %q, pending %d", a.settings.LastFMUser, a.scrobble.session, a.scrobble.outbox.Len())
-	_, err = a.scrobble.store.Load(context.Background())
-	must(t, errors.Is(err, secretfile.ErrNotSaved), "the session key is still saved: %v", err)
-	a.beginListen(song("a"), false)
-	listenTo(a, 3*time.Minute)
-	must(t, len(f.called("track.scrobble")) == 0, "a play was sent after disconnecting")
-	tt.Frame()
-	must(t, tt.HasText("Connect Last.fm"), "settings do not offer to connect again: %q", tt.Texts())
+	tear.Check(t, func(t *tear.T) {
+		a, f, _ := scrobbleApp(t)
+		a.settings.LastFMUser, a.scrobble.session = "", ""
+		f.approvals = 2
+		var opened []string
+		a.openURL = func(link string) error { opened = append(opened, link); return nil }
+		a.router.Push("/settings")
+		tt := newTester(t, a.view, 1000, 4400)
+		tt.Frame()
+		must(t, len(f.called("auth.getToken"))+len(f.called("auth.getSession"))+len(f.called("track.scrobble"))+len(f.called("track.updateNowPlaying")) == 0, "Last.fm was called before the user asked")
+		click := func(label string) { err := tt.Click(label); must(t, err == nil, "click %q: %v", label, err) }
+		click("Connect Last.fm")
+		tt.Frame()
+		must(t, len(opened) == 1 && opened[0] == "https://www.last.fm/api/auth/?api_key=key&token=TOKEN", "opened %v", opened)
+		must(t, a.settings.LastFMUser == "neo" && a.scrobble.session == "SESSION-KEY" && a.scrobbling() && len(f.called("auth.getSession")) == 3, "connecting: user %q, session %q, %d getSession calls", a.settings.LastFMUser, a.scrobble.session, len(f.called("auth.getSession")))
+		key, err := a.scrobble.store.Load(context.Background())
+		must(t, err == nil && key == "SESSION-KEY", "saved session = %q, %v", key, err)
+		a.saver.Wait()
+		data, err := os.ReadFile(a.saver.Path)
+		must(t, err == nil, "read settings: %v", err)
+		must(t, !strings.Contains(string(data), "SESSION-KEY") && strings.Contains(string(data), `"lastfmUser": "neo"`), "settings file holds %s: the account's name belongs there, the key does not", data)
+		tt.Frame()
+		must(t, tt.HasText("Connected as neo"), "settings do not show the connection: %q", tt.Texts())
+		click("Scrobble to Last.fm")
+		must(t, a.settings.LastFMPaused && !a.scrobbling() && a.settings.LastFMUser == "neo" && a.scrobble.session != "", "the switch did not pause scrobbling or disconnected")
+		click("Scrobble to Last.fm")
+		must(t, !a.settings.LastFMPaused && a.scrobbling(), "the switch did not resume scrobbling")
+		a.scrobble.outbox.Add(lastfm.Scrobble{Track: lastfm.Track{Artist: "A", Title: "T"}, Started: time.Now()})
+		click("Disconnect")
+		must(t, a.settings.LastFMUser == "" && a.scrobble.session == "" && a.scrobble.outbox.Len() == 0, "after disconnecting: user %q, session %q, pending %d", a.settings.LastFMUser, a.scrobble.session, a.scrobble.outbox.Len())
+		_, err = a.scrobble.store.Load(context.Background())
+		must(t, errors.Is(err, secretfile.ErrNotSaved), "the session key is still saved: %v", err)
+		a.beginListen(song("a"), false)
+		listenTo(a, 3*time.Minute)
+		must(t, len(f.called("track.scrobble")) == 0, "a play was sent after disconnecting")
+		tt.Frame()
+		must(t, tt.HasText("Connect Last.fm"), "settings do not offer to connect again: %q", tt.Texts())
 
-	b, _ := tonesApp(t, 5)
-	b.scrobble.client = &lastfm.Client{Key: "key", Secret: "secret", Root: a.scrobble.client.Root}
-	dir := t.TempDir()
-	b.openScrobbler(lastFMSession(dir), filepath.Join(dir, "pending.json"))
-	b.play(song("a"), []youtube.MusicItem{song("a")})
-	pollUntil(t, b, "playback", b.player.Playing)
-	b.finishConnect(lastfm.Session{Name: "neo", Key: "SK"})
-	pollUntil(t, b, "now playing", func() bool { return len(f.called("track.updateNowPlaying")) > 0 })
-	now := f.called("track.updateNowPlaying")[0]
-	must(t, now.Get("artist") == "Artist a" && now.Get("track") == "Song a" && now.Get("album") == "Album a" && now.Get("sk") == "SK", "now playing %v", now)
+		b, _ := tonesApp(t, 5)
+		b.scrobble.client = &lastfm.Client{Key: "key", Secret: "secret", Root: a.scrobble.client.Root}
+		dir := t.TempDir()
+		b.openScrobbler(lastFMSession(dir), filepath.Join(dir, "pending.json"))
+		b.play(song("a"), []youtube.MusicItem{song("a")})
+		pollUntil(t, b, "playback", b.player.Playing)
+		b.finishConnect(lastfm.Session{Name: "neo", Key: "SK"})
+		pollUntil(t, b, "now playing", func() bool { return len(f.called("track.updateNowPlaying")) > 0 })
+		now := f.called("track.updateNowPlaying")[0]
+		must(t, now.Get("artist") == "Artist a" && now.Get("track") == "Song a" && now.Get("album") == "Album a" && now.Get("sk") == "SK", "now playing %v", now)
+	})
 }
 
 func TestConnectingCanBeCancelled(t *testing.T) {
-	a, f, _ := scrobbleApp(t)
-	a.settings.LastFMUser, a.scrobble.session = "", ""
-	f.approvals = 1 << 30
-	gate, returned := make(chan struct{}), make(chan struct{})
-	a.sleep = func(ctx context.Context, _ time.Duration) error { <-gate; return ctx.Err() }
-	var mu sync.Mutex
-	var done []chan struct{}
-	a.run = func(work func()) {
-		d := make(chan struct{})
+	tear.Check(t, func(t *tear.T) {
+		a, f, _ := scrobbleApp(t)
+		a.settings.LastFMUser, a.scrobble.session = "", ""
+		f.approvals = 1 << 30
+		gate, returned := make(chan struct{}), make(chan struct{})
+		a.sleep = func(ctx context.Context, _ time.Duration) error { <-gate; return ctx.Err() }
+		var mu sync.Mutex
+		var done []chan struct{}
+		a.run = func(work func()) {
+			d := make(chan struct{})
+			mu.Lock()
+			done = append(done, d)
+			mu.Unlock()
+			go func() { defer close(d); <-returned; work() }()
+		}
+		a.openURL = func(string) error { return nil }
+		a.connectLastFM()
+		close(returned)
+		waitFor(t, func() bool { return len(f.called("auth.getSession")) > 0 })
+		// Updates run inline here, so the token step starts only once connectLastFM
+		// has returned, and finishes before the test changes the same state from
+		// its own goroutine.
+		<-done[0]
+		a.cancelLastFMConnect()
+		close(gate)
 		mu.Lock()
-		done = append(done, d)
+		pending := slices.Clone(done)
 		mu.Unlock()
-		go func() { defer close(d); <-returned; work() }()
-	}
-	a.openURL = func(string) error { return nil }
-	a.connectLastFM()
-	close(returned)
-	waitFor(t, func() bool { return len(f.called("auth.getSession")) > 0 })
-	// Updates run inline here, so the token step starts only once connectLastFM
-	// has returned, and finishes before the test changes the same state from
-	// its own goroutine.
-	<-done[0]
-	a.cancelLastFMConnect()
-	close(gate)
-	mu.Lock()
-	pending := slices.Clone(done)
-	mu.Unlock()
-	for _, d := range pending {
-		<-d
-	}
-	must(t, !a.scrobble.connect.busy() && a.settings.LastFMUser == "", "cancelling left the connection going")
+		for _, d := range pending {
+			<-d
+		}
+		must(t, !a.scrobble.connect.busy() && a.settings.LastFMUser == "", "cancelling left the connection going")
 
-	noKey := newTestApp(t)
-	noKey.router.Push("/settings")
-	tt := newTester(t, noKey.view, 1000, 4400)
-	tt.Frame()
-	must(t, tt.HasText("has no Last.fm application key"), "settings do not say why: %q", tt.Texts())
-	noKey.connectLastFM()
-	must(t, !noKey.scrobble.connect.busy(), "connecting started without a key")
+		noKey := newTestApp(t)
+		noKey.router.Push("/settings")
+		tt := newTester(t, noKey.view, 1000, 4400)
+		tt.Frame()
+		must(t, tt.HasText("has no Last.fm application key"), "settings do not say why: %q", tt.Texts())
+		noKey.connectLastFM()
+		must(t, !noKey.scrobble.connect.busy(), "connecting started without a key")
+	})
 }

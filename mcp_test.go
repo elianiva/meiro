@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/mcpcontrol"
 	"github.com/elianiva/meiro/internal/settings"
@@ -65,7 +65,7 @@ type mcpTestSchema struct {
 	AnyOf      []mcpTestSchema
 }
 
-func (s mcpTestSchema) check(t rapid.TB, path string, v any) {
+func (s mcpTestSchema) check(t tear.TB, path string, v any) {
 	if len(s.AnyOf) > 0 {
 		alt := s.AnyOf[0]
 		if v == nil && len(s.AnyOf) > 1 {
@@ -103,7 +103,7 @@ func (s mcpTestSchema) check(t rapid.TB, path string, v any) {
 	must(t, ok, "%s: expected %s, got %#v", path, s.Type, v)
 }
 
-func (r *rootUIRapidTB) schemaApp(tool string) *app {
+func (r *rootUITrialTB) schemaApp(tool string) *app {
 	a, _ := mcpPlaybackApp(r)
 	signIn(r, a)
 	q := tracks("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
@@ -132,8 +132,8 @@ func (r *rootUIRapidTB) schemaApp(tool string) *app {
 
 func TestMCPCatalogAndSchemas(t *testing.T) {
 	tools := mcpTestCatalog(t)
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		tool := rapid.SampledFrom(tools).Draw(rt, "tool")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		tool := tear.SampledFrom(tools).Draw(rt, "tool")
 		base := mcpTestCalls[tool.Name]
 		off := newTestApp(r)
 		_, err := off.mcpCall(rt.Context(), tool.Name, json.RawMessage(base))
@@ -148,7 +148,7 @@ func TestMCPCatalogAndSchemas(t *testing.T) {
 		var args map[string]any
 		_ = json.Unmarshal([]byte(base), &args)
 		keys := slices.Sorted(maps.Keys(tool.InputSchema.Properties))
-		mutation := rapid.IntRange(0, 2).Draw(rt, "mutation")
+		mutation := tear.IntRange(0, 2).Draw(rt, "mutation")
 		if mutation == 1 && len(tool.InputSchema.Required) == 0 || mutation == 2 && len(keys) == 0 {
 			mutation = 0
 		}
@@ -156,9 +156,9 @@ func TestMCPCatalogAndSchemas(t *testing.T) {
 		case 0:
 			args["bogus"] = true
 		case 1:
-			delete(args, rapid.SampledFrom(tool.InputSchema.Required).Draw(rt, "required"))
+			delete(args, tear.SampledFrom(tool.InputSchema.Required).Draw(rt, "required"))
 		case 2:
-			key := rapid.SampledFrom(keys).Draw(rt, "key")
+			key := tear.SampledFrom(keys).Draw(rt, "key")
 			if tool.InputSchema.Properties[key].Type == "string" {
 				args[key] = 12
 			} else {
@@ -174,8 +174,8 @@ func TestMCPCatalogAndSchemas(t *testing.T) {
 }
 
 func TestMCPBudgets(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		at := time.Unix(rapid.Int64Range(1, 1_000_000).Draw(rt, "now"), 0)
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		at := time.Unix(tear.Int64Range(1, 1_000_000).Draw(rt, "now"), 0)
 		for _, network := range []bool{false, true} {
 			a := newTestApp(r)
 			count, gap := 120, time.Duration(0)
@@ -192,7 +192,7 @@ func TestMCPBudgets(t *testing.T) {
 }
 
 func TestMCPQueue(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
 		a := newTestApp(r)
 		a.settings.MCPControl, a.settings.AutoPlay = true, false
 		call := func(name string, raw json.RawMessage) any {
@@ -200,7 +200,7 @@ func TestMCPQueue(t *testing.T) {
 			must(rt, err == nil, "%s: %v", name, err)
 			return value
 		}
-		if rapid.Bool().Draw(rt, "duplicates") {
+		if tear.Bool().Draw(rt, "duplicates") {
 			items := tracks("duplicate", "current copy", "tail", "upcoming")
 			items[1].VideoID = items[0].VideoID
 			a.queue.replace(items[1], items, 1, "test")
@@ -214,7 +214,7 @@ func TestMCPQueue(t *testing.T) {
 			must(rt, state.Index == 1 && state.Total == 2, "clear: %+v", state)
 			return
 		}
-		pos := rapid.SampledFrom([]string{"next", "end"}).Draw(rt, "pos")
+		pos := tear.SampledFrom([]string{"next", "end"}).Draw(rt, "pos")
 		page := call("queue_list", json.RawMessage(`{}`)).(mcpPage)
 		must(rt, page.Total == 0 && page.Index == -1 && page.RecommendationsStart == -1 && len(page.Items) == 0, "empty queue: %+v", page)
 		base, manual := tracks("base0", "base1", "base2", "base3"), 2
@@ -224,7 +224,7 @@ func TestMCPQueue(t *testing.T) {
 		for _, item := range base[manual:] {
 			a.queue.edit(func(d *queueData) { d.generated[item.VideoID] = struct{}{} })
 		}
-		addCount := rapid.IntRange(1, 5).Draw(rt, "add")
+		addCount := tear.IntRange(1, 5).Draw(rt, "add")
 		addIDs, added := make([]string, addCount), make([]youtube.MusicItem, addCount)
 		for i := range addIDs {
 			addIDs[i] = fmt.Sprintf("a%010d", i)
@@ -238,7 +238,7 @@ func TestMCPQueue(t *testing.T) {
 		}
 		expected := slices.Insert(slices.Clone(base), insertAt, added...)
 		must(rt, state.Index == 0 && state.Total == len(expected) && state.Track.VideoID == base[0].VideoID, "queue_add state: %+v", state)
-		pageSize := rapid.IntRange(1, 6).Draw(rt, "page")
+		pageSize := tear.IntRange(1, 6).Draw(rt, "page")
 		var seen []string
 		for at := 0; at < len(expected); at += pageSize {
 			raw, _ := json.Marshal(map[string]int{"offset": at, "limit": pageSize})
@@ -255,9 +255,9 @@ func TestMCPQueue(t *testing.T) {
 }
 
 func TestMCPExplicitTrack(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		mode := rapid.SampledFrom([]string{"reuse", "excluded", "disliked"}).Draw(rt, "mode")
-		id := rapid.StringOfN(rapid.RuneFrom(mcpTestAlphabet), 11, 11, -1).Draw(rt, "id")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		mode := tear.SampledFrom([]string{"reuse", "excluded", "disliked"}).Draw(rt, "mode")
+		id := tear.StringOfN(tear.RuneFrom(mcpTestAlphabet), 11, 11, -1).Draw(rt, "id")
 		item := youtube.MusicItem{VideoID: id, Title: "Track " + id, Artists: "Artist", Duration: "3:04"}
 		a, resolver := mcpPlaybackApp(r)
 		if mode == "disliked" {
@@ -288,11 +288,11 @@ func TestMCPExplicitTrack(t *testing.T) {
 }
 
 func TestMCPSetupPreservesLaunchArguments(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, _ *rootUIRapidTB) {
-		executable := rapid.StringOfN(rapid.RuneFrom([]rune(`abcXYZ 09\'+-`)), 1, 30, -1).Draw(rt, "executable")
-		platform := rapid.SampledFrom([]string{"linux", "darwin", "windows"}).Draw(rt, "platform")
-		flatpak := rapid.SampledFrom([]string{"", "com.elianiva.meiro", "org.example.App"}).Draw(rt, "flatpak")
-		appImage := rapid.SampledFrom([]string{"", "/opt/app/Meiro.AppImage", "relative.AppImage"}).Draw(rt, "appimage")
+	rootUICheck(t, func(rt *tear.T, _ *rootUITrialTB) {
+		executable := tear.StringOfN(tear.RuneFrom([]rune(`abcXYZ 09\'+-`)), 1, 30, -1).Draw(rt, "executable")
+		platform := tear.SampledFrom([]string{"linux", "darwin", "windows"}).Draw(rt, "platform")
+		flatpak := tear.SampledFrom([]string{"", "com.elianiva.meiro", "org.example.App"}).Draw(rt, "flatpak")
+		appImage := tear.SampledFrom([]string{"", "/opt/app/Meiro.AppImage", "relative.AppImage"}).Draw(rt, "appimage")
 		launch := mcpLaunchFor(executable, platform, flatpak, appImage)
 		want := mcpLaunch{executable, []string{"--mcp"}}
 		if platform == "linux" && flatpak == "com.elianiva.meiro" {
@@ -307,8 +307,8 @@ func TestMCPSetupPreservesLaunchArguments(t *testing.T) {
 }
 
 func TestMCPSettingsShowSetupAndListenerFailure(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		failure := "err-" + rapid.StringOfN(rapid.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz0123456789 ")), 1, 24, -1).Draw(rt, "failure")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		failure := "err-" + tear.StringOfN(tear.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz0123456789 ")), 1, 24, -1).Draw(rt, "failure")
 		a := signedInApp(r)
 		a.router.Push("/settings")
 		a.settings.MCPControl, a.saver.Path = true, t.TempDir()+"/settings.json"
@@ -327,9 +327,9 @@ func TestMCPSettingsShowSetupAndListenerFailure(t *testing.T) {
 }
 
 func TestMCPSnapshotAndThreadCancellation(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
 		a := newTestApp(r)
-		mode := rapid.SampledFrom([]string{"loading", "stopped", "cancel", "close"}).Draw(rt, "mode")
+		mode := tear.SampledFrom([]string{"loading", "stopped", "cancel", "close"}).Draw(rt, "mode")
 		switch mode {
 		case "loading":
 			a.stream.cancel = func() {}
@@ -356,10 +356,10 @@ func TestMCPSearchKindsAndAccess(t *testing.T) {
 		{"playlists", youtube.SearchPlaylistsParams, "VLPL_ex", "PLAYLIST"},
 		{"artists", youtube.SearchArtistsParams, "UCex", "ARTIST"},
 	}
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
 		a := newTestApp(r)
 		a.settings.MCPControl = true
-		k := rapid.SampledFrom(kinds).Draw(rt, "kind")
+		k := tear.SampledFrom(kinds).Draw(rt, "kind")
 		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			var payload struct{ Params string }
 			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
@@ -381,10 +381,10 @@ func TestMCPSearchKindsAndAccess(t *testing.T) {
 }
 
 func TestMCPStateAndPlaybackActions(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		volume, mode := rapid.IntRange(0, 100).Draw(rt, "volume"), rapid.IntRange(0, 2).Draw(rt, "mode")
-		action := rapid.SampledFrom([]string{"play", "toggle", "next", "previous"}).Draw(rt, "action")
-		position := time.Duration(rapid.IntRange(0, 5).Draw(rt, "position")) * time.Second
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		volume, mode := tear.IntRange(0, 100).Draw(rt, "volume"), tear.IntRange(0, 2).Draw(rt, "mode")
+		action := tear.SampledFrom([]string{"play", "toggle", "next", "previous"}).Draw(rt, "action")
+		position := time.Duration(tear.IntRange(0, 5).Draw(rt, "position")) * time.Second
 		a, _ := mcpPlaybackApp(r)
 		call := func(name string, raw json.RawMessage) mcpState {
 			value, err := a.mcpCall(rt.Context(), name, raw)
@@ -411,8 +411,8 @@ func TestMCPStateAndPlaybackActions(t *testing.T) {
 }
 
 func TestMCPLikeAndRadio(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		steps := rapid.SliceOfN(rapid.SampledFrom([]string{"like", "dislike", "none"}), 1, 5).Draw(rt, "ratings")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		steps := tear.SliceOfN(tear.SampledFrom([]string{"like", "dislike", "none"}), 1, 5).Draw(rt, "ratings")
 		signedOut, _ := mcpPlaybackApp(r)
 		_, err := signedOut.mcpCall(rt.Context(), "like", json.RawMessage(`{"rating":"like"}`))
 		must(rt, err != nil && strings.Contains(err.Error(), "sign in to Meiro"), "signed-out rating: %v", err)

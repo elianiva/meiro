@@ -11,26 +11,26 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestAIDisclosureTrustsOnlyThePrimaryBadge(t *testing.T) {
 	// Each text says whether it marks a track as AI.
 	labels := map[string]bool{"AI": true, " ai ": true, "AI generated": false, "": false}
 	accessLabels := map[string]bool{"AI: made with AI": true, "ai: made with AI": true, "Album: AI": false, "AI made": false, "Other": false, "": false}
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		marked := false
 		badges := []string{`{"metadataBadgeRenderer":{"label":"AI"}}`}
-		for range rapid.IntRange(0, 3).Draw(t, "badges") {
-			icon := rapid.SampledFrom([]string{"INFO", "OTHER", ""}).Draw(t, "icon")
-			label := rapid.SampledFrom(slices.Sorted(maps.Keys(labels))).Draw(t, "label")
-			access := rapid.SampledFrom(slices.Sorted(maps.Keys(accessLabels))).Draw(t, "access")
+		for range tear.IntRange(0, 3).Draw(t, "badges") {
+			icon := tear.SampledFrom([]string{"INFO", "OTHER", ""}).Draw(t, "icon")
+			label := tear.SampledFrom(slices.Sorted(maps.Keys(labels))).Draw(t, "label")
+			access := tear.SampledFrom(slices.Sorted(maps.Keys(accessLabels))).Draw(t, "access")
 			hit := icon == "INFO" && (labels[label] || accessLabels[access])
 			marked = marked || hit
 			badges = append(badges, fmt.Sprintf(`{"metadataBadgeRenderer":{"icon":{"iconType":%q},"label":%q,"accessibilityData":{"label":%q}}}`, icon, label, access))
 		}
 		related := `"videoRenderer":{"badges":[{"metadataBadgeRenderer":{"icon":{"iconType":"INFO"},"label":"AI"}}]}`
-		hasPrimary := rapid.Bool().Draw(t, "primary")
+		hasPrimary := tear.Bool().Draw(t, "primary")
 		body := `{` + related + `}`
 		if hasPrimary {
 			body = `{"contents":[{"videoPrimaryInfoRenderer":{"title":{"runs":[{"text":"AI Generated"}]},"badges":[` + strings.Join(badges, ",") + `]}}],` + related + `}`
@@ -49,9 +49,9 @@ func TestAIDisclosureTrustsOnlyThePrimaryBadge(t *testing.T) {
 }
 
 func TestAIDisclosureAsksTheWebWatchPage(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		video := rapid.StringMatching(`[A-Za-z0-9_-]{1,8}`).Draw(t, "video")
-		blank := rapid.Bool().Draw(t, "blank")
+	tear.Check(t, func(t *tear.T) {
+		video := tear.StringMatching(`[A-Za-z0-9_-]{1,8}`).Draw(t, "video")
+		blank := tear.Bool().Draw(t, "blank")
 		input := video
 		if blank {
 			input = "  "

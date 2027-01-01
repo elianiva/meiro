@@ -14,4 +14,5 @@ go_test(
     name = "applog_test",
     srcs = ["applog_test.go"],
     embed = [":applog"],
+    deps = ["//internal/tear"],
 )

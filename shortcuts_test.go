@@ -9,20 +9,20 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/keymap"
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
 )
 
-func shortcutTester(r *rootUIRapidTB, a *app, w, h float32) *ui.Tester {
+func shortcutTester(r *rootUITrialTB, a *app, w, h float32) *ui.Tester {
 	tt := newTester(r, a.view, w, h)
 	r.Cleanup(a.player.Stop)
 	return tt
 }
 
-func tabTo(t rapid.TB, tt *ui.Tester, label string) {
+func tabTo(t tear.TB, tt *ui.Tester, label string) {
 	t.Helper()
 	for range 160 {
 		if tt.Focused(label) {
@@ -45,8 +45,8 @@ func TestDefaultShortcutsNavigate(t *testing.T) {
 		key  ui.Key
 		path string
 	}{{ui.Cmd, ui.KeyComma, "/settings"}, {ui.Cmd, ui.Key3, "/library"}, {ui.Cmd, ui.Key2, "/explore"}, {ui.Cmd, ui.KeyF, "/search"}, {ui.Cmd, ui.KeyK, "/search"}, {ui.Cmd, ui.Key1, "/home"}}
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		k := rapid.SampledFrom(routes).Draw(rt, "shortcut")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		k := tear.SampledFrom(routes).Draw(rt, "shortcut")
 		a := newTestApp(r)
 		tt := shortcutTester(r, a, 1000, 700)
 		tt.Frame()
@@ -57,9 +57,9 @@ func TestDefaultShortcutsNavigate(t *testing.T) {
 }
 
 func TestVolumeShortcutsClamp(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		start := rapid.IntRange(0, 100).Draw(rt, "start")
-		steps := rapid.SliceOfN(rapid.SampledFrom([]ui.Key{ui.KeyI, ui.KeyO}), 0, 12).Draw(rt, "steps")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		start := tear.IntRange(0, 100).Draw(rt, "start")
+		steps := tear.SliceOfN(tear.SampledFrom([]ui.Key{ui.KeyI, ui.KeyO}), 0, 12).Draw(rt, "steps")
 		a := newTestApp(r)
 		a.setVolume(float64(start))
 		tt := shortcutTester(r, a, 1000, 700)
@@ -79,7 +79,7 @@ func TestVolumeShortcutsClamp(t *testing.T) {
 
 func TestRecordingShortcutBindsAndCancels(t *testing.T) {
 	free := []ui.Key{ui.KeyA, ui.KeyQ, ui.KeyT, ui.KeyU, ui.KeyV, ui.KeyW, ui.KeyX, ui.KeyY, ui.KeyZ}
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
 		a := newTestApp(r)
 		a.router.Push("/settings")
 		tt := shortcutTester(r, a, 1000, 5400)
@@ -88,7 +88,7 @@ func TestRecordingShortcutBindsAndCancels(t *testing.T) {
 		must(rt, tt.Click(label) == nil, "record button missing")
 		tt.Frame()
 		must(rt, a.keyboard.recording == keymap.Search && tt.HasText("Press the new keys…"), "not recording: %q", tt.Texts())
-		if rapid.Bool().Draw(rt, "cancel") {
+		if tear.Bool().Draw(rt, "cancel") {
 			tt.Key(0, ui.KeyEscape)
 			tt.Frame()
 			must(rt, a.keyboard.recording == "" && len(a.settings.Shortcuts) == 0, "recording %q, shortcuts %v", a.keyboard.recording, a.settings.Shortcuts)
@@ -101,8 +101,8 @@ func TestRecordingShortcutBindsAndCancels(t *testing.T) {
 		tt.Key(taken.Modifiers(), taken.Key)
 		tt.Frame()
 		must(rt, a.keyboard.recording == keymap.Search && a.router.Path() == "/settings" && len(a.settings.Shortcuts) == 0 && tt.HasText(taken.Label(runtime.GOOS)+" is already Settings."), "a taken key was accepted: %+v %q", a.settings.Shortcuts, tt.Texts())
-		mods := rapid.SampledFrom([]ui.Modifiers{ui.Cmd, ui.Cmd | ui.Shift, ui.Cmd | ui.Alt}).Draw(rt, "mods")
-		key := rapid.SampledFrom(free).Draw(rt, "key")
+		mods := tear.SampledFrom([]ui.Modifiers{ui.Cmd, ui.Cmd | ui.Shift, ui.Cmd | ui.Alt}).Draw(rt, "mods")
+		key := tear.SampledFrom(free).Draw(rt, "key")
 		tt.Key(mods, key)
 		tt.Frame()
 		want := keymap.Binding{Cmd: mods&ui.Cmd != 0, Mods: mods &^ ui.Cmd, Key: key}
@@ -126,10 +126,10 @@ func TestRecordingShortcutBindsAndCancels(t *testing.T) {
 
 func TestHoldingModifierShowsKeyHints(t *testing.T) {
 	hints := []string{"A", "B", "C", "D", "G", "H", "N", "Q", "T", "U", "V", "W", "X", "Y", "Z"}
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		mods := rapid.SampledFrom([]ui.Modifiers{ui.Ctrl, ui.Super}).Draw(rt, "mods")
-		i := rapid.IntRange(0, len(hints)-1).Draw(rt, "first")
-		j := rapid.IntRange(0, len(hints)-2).Draw(rt, "second")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		mods := tear.SampledFrom([]ui.Modifiers{ui.Ctrl, ui.Super}).Draw(rt, "mods")
+		i := tear.IntRange(0, len(hints)-1).Draw(rt, "first")
+		j := tear.IntRange(0, len(hints)-2).Draw(rt, "second")
 		if j >= i {
 			j++
 		}
@@ -155,8 +155,8 @@ func TestKeyboardMenusKeepFocusAndRunActions(t *testing.T) {
 		{"/album/MPREb_test", "Album Track One", "Play next", "Copy", "https://music.youtube.com/watch?v=vid-3"},
 		{"/home", "Deep Focus", "Open album", "Copy link", "https://music.youtube.com/browse/MPREb_test"},
 	}
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		item := rapid.SampledFrom(items).Draw(rt, "item")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		item := tear.SampledFrom(items).Draw(rt, "item")
 		a := newTestApp(r)
 		a.router.Push(item.path)
 		tt := shortcutTester(r, a, 1000, 700)
@@ -198,8 +198,8 @@ func TestKeyboardPlayerTabsAndQueue(t *testing.T) {
 		tab   panelTab
 		label string
 	}{{ui.KeyRight, tabLyrics, "Lyrics"}, {ui.KeyEnd, tabRelated, "Related"}, {ui.KeyHome, tabQueue, "Up next"}}
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		step := rapid.SampledFrom(tabs).Draw(rt, "tab")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		step := tear.SampledFrom(tabs).Draw(rt, "tab")
 		a, _ := mcpPlaybackApp(r)
 		a.current.Set(tracks("a")[0])
 		a.queue.replace(a.current.Peek(), tracks("a", "b", "c"), 0, "Keyboard test")
@@ -226,9 +226,9 @@ func TestKeyboardPlayerTabsAndQueue(t *testing.T) {
 }
 
 func TestKeyboardVolumeIsSaved(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		start := rapid.IntRange(0, 100).Draw(rt, "start")
-		steps := rapid.SliceOfN(rapid.SampledFrom([]ui.Key{ui.KeyLeft, ui.KeyRight}), 1, 4).Draw(rt, "steps")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		start := tear.IntRange(0, 100).Draw(rt, "start")
+		steps := tear.SliceOfN(tear.SampledFrom([]ui.Key{ui.KeyLeft, ui.KeyRight}), 1, 4).Draw(rt, "steps")
 		a := newTestApp(r)
 		a.current.Set(tracks("a")[0])
 		path := r.TempDir() + "/settings.json"
@@ -256,8 +256,8 @@ func TestKeyboardVolumeIsSaved(t *testing.T) {
 }
 
 func TestSpaceTogglesPlaybackAfterClick(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		scenario := rapid.SampledFrom([]int{1, 2}).Draw(rt, "scenario")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		scenario := tear.SampledFrom([]int{1, 2}).Draw(rt, "scenario")
 		a, _ := mcpPlaybackApp(r)
 		tt := shortcutTester(r, a, 1000, 4000)
 		untilPlaying := func() {
@@ -303,7 +303,7 @@ func TestSpaceTogglesPlaybackAfterClick(t *testing.T) {
 	})
 }
 
-func suggestionTester(rt *rapid.T, r *rootUIRapidTB, a *app, query string) *ui.Tester {
+func suggestionTester(rt *tear.T, r *rootUITrialTB, a *app, query string) *ui.Tester {
 	tt := shortcutTester(r, a, 1000, 700)
 	tt.Frame()
 	must(rt, tt.Click(searchPlaceholder) == nil, "search field missing")
@@ -312,13 +312,13 @@ func suggestionTester(rt *rapid.T, r *rootUIRapidTB, a *app, query string) *ui.T
 	return tt
 }
 
-func requireSearched(rt *rapid.T, a *app, query string) {
+func requireSearched(rt *tear.T, a *app, query string) {
 	must(rt, searches.Load() == 1 && a.search.submitted == query && a.search.query.Peek() == query && a.current.Peek().VideoID == "", "searched %d times for %q, field %q; want one search for %q", searches.Load(), a.search.submitted, a.search.query.Peek(), query)
 }
 
 func TestArrowKeysChooseASuggestion(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		scenario := rapid.SampledFrom([]int{0, 1, 2, 3, 6, 7, 8}).Draw(rt, "case")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		scenario := tear.SampledFrom([]int{0, 1, 2, 3, 6, 7, 8}).Draw(rt, "case")
 		searches.Store(0)
 		if scenario == 8 {
 			a := newTestApp(r)
@@ -358,7 +358,7 @@ func TestArrowKeysChooseASuggestion(t *testing.T) {
 		}
 		switch scenario {
 		case 0:
-			keys := rapid.SliceOfN(rapid.SampledFrom([]ui.Key{ui.KeyDown, ui.KeyUp}), 0, 6).Draw(rt, "keys")
+			keys := tear.SliceOfN(tear.SampledFrom([]ui.Key{ui.KeyDown, ui.KeyUp}), 0, 6).Draw(rt, "keys")
 			must(rt, tt.HasText("Yorushika songs") && tt.HasText("Suggested Song"), "panel missing: %q", tt.Texts())
 			slot := 0
 			for _, key := range keys {
@@ -422,9 +422,9 @@ func TestCommandPaletteRunsActionsAndShowsBoundKey(t *testing.T) {
 		query, path string
 	}{{keymap.Explore, "expl", "/explore"}, {keymap.Home, "home", "/home"}, {keymap.Library, "libr", "/library"}, {keymap.Settings, "sett", "/settings"}}
 	free := []ui.Key{ui.KeyA, ui.KeyQ, ui.KeyT, ui.KeyU, ui.KeyV, ui.KeyW, ui.KeyX, ui.KeyY, ui.KeyZ}
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		item := rapid.SampledFrom(actions).Draw(rt, "action")
-		binding := keymap.Binding{Cmd: true, Mods: ui.Shift, Key: rapid.SampledFrom(free).Draw(rt, "key")}
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		item := tear.SampledFrom(actions).Draw(rt, "action")
+		binding := keymap.Binding{Cmd: true, Mods: ui.Shift, Key: tear.SampledFrom(free).Draw(rt, "key")}
 		a := newTestApp(r)
 		a.settings.Shortcuts = map[string]string{string(item.action): binding.String()}
 		tt := shortcutTester(r, a, 1000, 700)

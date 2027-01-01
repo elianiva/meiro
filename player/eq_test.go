@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
-func waitFor(t rapid.TB, why string, ok func() bool) {
+func waitFor(t tear.TB, why string, ok func() bool) {
 	for start := time.Now(); !ok(); time.Sleep(2 * time.Millisecond) {
 		if time.Since(start) > 10*time.Second {
 			t.Fatalf("timed out waiting for %s", why)
@@ -26,8 +26,8 @@ func TestEQChangeKeepsTheDecoderAndUpdatesThePreload(t *testing.T) {
 	}
 	waitFor(t, "sound", func() bool { return p.Position() > 0 })
 	var prev []float64
-	rapid.Check(t, func(t *rapid.T) {
-		gains := rapid.SliceOfN(rapid.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "gains")
+	tear.Check(t, func(t *tear.T) {
+		gains := tear.SliceOfN(tear.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "gains")
 		session, process, next, before := p.session, p.session.cmd.Process, p.next, p.next.eq.target.Load()
 		p.SetEQ(gains)
 		same := p.session == session && p.session.cmd.Process == process && p.next == next
@@ -39,9 +39,9 @@ func TestEQChangeKeepsTheDecoderAndUpdatesThePreload(t *testing.T) {
 }
 
 func TestEqualizerShapesTheChosenBandOnly(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		band := rapid.IntRange(0, EQBandCount-1).Draw(t, "band")
-		gain, other := rapid.SampledFrom([]float64{-12, -9, -6, -4, 4, 6, 9, 12}).Draw(t, "gain"), (band+3)%EQBandCount
+	tear.Check(t, func(t *tear.T) {
+		band := tear.IntRange(0, EQBandCount-1).Draw(t, "band")
+		gain, other := tear.SampledFrom([]float64{-12, -9, -6, -4, 4, 6, 9, 12}).Draw(t, "gain"), (band+3)%EQBandCount
 		gains := make([]float64, EQBandCount)
 		gains[band] = gain
 		measure := func(hz float64) float64 {
@@ -68,9 +68,9 @@ func TestEqualizerShapesTheChosenBandOnly(t *testing.T) {
 }
 
 func TestEQBlendStaysBetweenTheTwoSettings(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		a := rapid.SliceOfN(rapid.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "from")
-		b := rapid.SliceOfN(rapid.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "to")
+	tear.Check(t, func(t *tear.T) {
+		a := tear.SliceOfN(tear.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "from")
+		b := tear.SliceOfN(tear.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "to")
 		eq := newEqualizer(a)
 		from, reader := eq.target.Load(), newEQReader(bytes.NewReader(nil), eq)
 		eq.Set(b)
@@ -94,11 +94,11 @@ func TestEQBlendStaysBetweenTheTwoSettings(t *testing.T) {
 }
 
 func TestEqualizerMatchesASampleBySampleFilter(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		gain := rapid.OneOf(rapid.Just(0.0), rapid.Float64Range(-12, 12))
-		eq := newEqualizer(rapid.SliceOfN(gain, EQBandCount, EQBandCount).Draw(t, "gains"))
-		frames := rapid.IntRange(1, 3*eqBlockFrames).Draw(t, "frames")
-		samples := rapid.SliceOfN(rapid.Int16(), frames*channelCount, frames*channelCount).Draw(t, "samples")
+	tear.Check(t, func(t *tear.T) {
+		gain := tear.OneOf(tear.Just(0.0), tear.Float64Range(-12, 12))
+		eq := newEqualizer(tear.SliceOfN(gain, EQBandCount, EQBandCount).Draw(t, "gains"))
+		frames := tear.IntRange(1, 3*eqBlockFrames).Draw(t, "frames")
+		samples := tear.SliceOfN(tear.Int16(), frames*channelCount, frames*channelCount).Draw(t, "samples")
 		in, want, config := []byte{}, []int{}, eq.target.Load()
 		var x1, x2, y1, y2 [channelCount][EQBandCount]float64
 		for i, sample := range samples {
@@ -114,7 +114,7 @@ func TestEqualizerMatchesASampleBySampleFilter(t *testing.T) {
 		got := make([]byte, len(in))
 		reader := newEQReader(bytes.NewReader(in), eq)
 		for read := 0; read < len(got); {
-			n, err := reader.Read(got[read:min(len(got), read+rapid.IntRange(1, 700).Draw(t, "read"))])
+			n, err := reader.Read(got[read:min(len(got), read+tear.IntRange(1, 700).Draw(t, "read"))])
 			if err != nil {
 				t.Fatal(err)
 			}

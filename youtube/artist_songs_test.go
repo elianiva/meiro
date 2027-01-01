@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestArtistSongShelvesKeepOnlyTheListTheirTitleOpens(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		kind := rapid.SampledFrom([]string{"musicShelfRenderer", "musicCarouselShelfRenderer", "playlistVideoListRenderer"}).Draw(t, "kind")
-		target := rapid.StringMatching(`(VL|MPR|UC)?[A-Za-z0-9]{0,6}`).Draw(t, "target")
+	tear.Check(t, func(t *tear.T) {
+		kind := tear.SampledFrom([]string{"musicShelfRenderer", "musicCarouselShelfRenderer", "playlistVideoListRenderer"}).Draw(t, "kind")
+		target := tear.StringMatching(`(VL|MPR|UC)?[A-Za-z0-9]{0,6}`).Draw(t, "target")
 		title := fmt.Sprintf(`{"runs":[{"text":"S","navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}]}`, target)
 		section := fmt.Sprintf(`{%q:{"title":%s,"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":%s}},"contents":[]}}`, kind, title, title)
 		page := fmt.Sprintf(`{"contents":{"sectionListRenderer":{"contents":[%s]}}}`, section)

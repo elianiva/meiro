@@ -45,6 +45,8 @@ bazel test --config=race //...
 
 You can run a focused test while working, for example
 `bazel test //youtube:youtube_test`, then run the full set before you submit.
+To use `go test` instead, run `scripts/install-tear.sh` once: the tests run on
+[Tear](https://github.com/anomalyco/tear), and Bazel downloads its own copy.
 Run `git config core.hooksPath .githooks` once to make `git push` run the
 format check and the linters first. `bazel run //:lint` runs the linters,
 `bazel run //:format` formats the code, and `bazel build --config=linux-arm64 //...` type-checks another release

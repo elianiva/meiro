@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestRetryAfterIsNeverNegative(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		now, seconds := time.Unix(1_700_000_000, 0), rapid.IntRange(1, 1<<20).Draw(t, "seconds")
-		kind := rapid.SampledFrom([]string{"seconds", "date", "fallback"}).Draw(t, "kind")
+	tear.Check(t, func(t *tear.T) {
+		now, seconds := time.Unix(1_700_000_000, 0), tear.IntRange(1, 1<<20).Draw(t, "seconds")
+		kind := tear.SampledFrom([]string{"seconds", "date", "fallback"}).Draw(t, "kind")
 		var value string
 		want := time.Minute
 		switch kind {
@@ -26,7 +26,7 @@ func TestRetryAfterIsNeverNegative(t *testing.T) {
 		case "date":
 			value, want = now.Add(time.Duration(seconds)*time.Second).UTC().Format(http.TimeFormat), time.Duration(seconds)*time.Second
 		default:
-			value = rapid.SampledFrom([]string{"0", "-1", "", "x", "1.5", "999999999999999999999999999999", now.Add(-time.Second).UTC().Format(http.TimeFormat)}).Draw(t, "fallback")
+			value = tear.SampledFrom([]string{"0", "-1", "", "x", "1.5", "999999999999999999999999999999", now.Add(-time.Second).UTC().Format(http.TimeFormat)}).Draw(t, "fallback")
 		}
 		got := retryAfter(value, now)
 		if got != want || got < 0 {
@@ -36,9 +36,9 @@ func TestRetryAfterIsNeverNegative(t *testing.T) {
 }
 
 func TestPrivateReadsAreNotRefusedWrites(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
-		endpoint, body := rapid.SampledFrom([]string{"browse", "next", "playlist/create", "like/like", "subscription/subscribe"}).Draw(t, "endpoint"), rapid.SampledFrom([]string{`{"error":{"code":400}}`, `{"actions":[{"showEngagementPanelEndpoint":{}}]}`, `{}`}).Draw(t, "body")
+		endpoint, body := tear.SampledFrom([]string{"browse", "next", "playlist/create", "like/like", "subscription/subscribe"}).Draw(t, "endpoint"), tear.SampledFrom([]string{`{"error":{"code":400}}`, `{"actions":[{"showEngagementPanelEndpoint":{}}]}`, `{}`}).Draw(t, "body")
 		client := NewClient(Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		})}})
@@ -51,13 +51,13 @@ func TestPrivateReadsAreNotRefusedWrites(t *testing.T) {
 }
 
 func TestPrivatePlaylistOwnerAndTitleReadTheTabHeader(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		videoID := "v" + rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
-		editID := rapid.SampledFrom([]string{"PLmine", "VLPLmine", "PLother", ""}).Draw(t, "edit")
-		privacy := rapid.SampledFrom([]string{"PRIVATE", "UNLISTED", ""}).Draw(t, "privacy")
-		deleteID := rapid.SampledFrom([]string{"PLmine", "VLPLmine", "PLother", ""}).Draw(t, "delete")
-		requested := rapid.SampledFrom([]string{"PLmine", "PLother", ""}).Draw(t, "requested")
-		includeDelete := rapid.Bool().Draw(t, "includeDelete")
+	tear.Check(t, func(t *tear.T) {
+		videoID := "v" + tear.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+		editID := tear.SampledFrom([]string{"PLmine", "VLPLmine", "PLother", ""}).Draw(t, "edit")
+		privacy := tear.SampledFrom([]string{"PRIVATE", "UNLISTED", ""}).Draw(t, "privacy")
+		deleteID := tear.SampledFrom([]string{"PLmine", "VLPLmine", "PLother", ""}).Draw(t, "delete")
+		requested := tear.SampledFrom([]string{"PLmine", "PLother", ""}).Draw(t, "requested")
+		includeDelete := tear.Bool().Draw(t, "includeDelete")
 		deleteCommand := ""
 		if includeDelete {
 			deleteCommand = fmt.Sprintf(`{"menuNavigationItemRenderer":{"icon":{"iconType":"DELETE"},"navigationEndpoint":{"confirmDialogEndpoint":{"content":{"confirmDialogRenderer":{"confirmButton":{"buttonRenderer":{"serviceEndpoint":{"deletePlaylistEndpoint":{"playlistId":%q}}}}}}}}}}`, deleteID)
@@ -73,12 +73,12 @@ func TestPrivatePlaylistOwnerAndTitleReadTheTabHeader(t *testing.T) {
 }
 
 func TestCollectionSaveStateAcceptsAPageWithoutAHeader(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		body := rapid.SampledFrom([]string{`{}`, `{"contents":{}}`, `{"header":null}`, `{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[]}}}`}).Draw(t, "body")
+	tear.Check(t, func(t *tear.T) {
+		body := tear.SampledFrom([]string{`{}`, `{"contents":{}}`, `{"header":null}`, `{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[]}}}`}).Draw(t, "body")
 		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		})}})
-		_, state, err := client.CollectionSaveState(context.Background(), "PLany", rapid.Bool().Draw(t, "album"))
+		_, state, err := client.CollectionSaveState(context.Background(), "PLany", tear.Bool().Draw(t, "album"))
 		if err != nil || state != (LibraryState{}) {
 			t.Fatalf("%s: state = %+v, err = %v", body, state, err)
 		}
@@ -86,12 +86,12 @@ func TestCollectionSaveStateAcceptsAPageWithoutAHeader(t *testing.T) {
 }
 
 func TestTreeWalksPassOverNilObjects(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		var root any = (*jsonObject)(nil)
 		renderers := 0
-		for range rapid.IntRange(0, 5).Draw(t, "levels") {
+		for range tear.IntRange(0, 5).Draw(t, "levels") {
 			members := []jsonMember{{key: "none", value: (*jsonObject)(nil)}, {key: "child", value: []any{(*jsonObject)(nil), root}}}
-			if rapid.Bool().Draw(t, "renderer") {
+			if tear.Bool().Draw(t, "renderer") {
 				renderers++
 				members = append(members, jsonMember{key: "wanted", value: &jsonObject{}})
 			}

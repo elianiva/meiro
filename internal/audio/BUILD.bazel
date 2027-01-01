@@ -19,8 +19,9 @@ go_test(
     name = "audio_test",
     srcs = [
         "cache_test.go",
+        "cachemodel_test.go",
         "probe_test.go",
     ],
     embed = [":audio"],
-    deps = ["@net_pgregory_rapid//:rapid"],
+    deps = ["//internal/tear"],
 )

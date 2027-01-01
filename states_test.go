@@ -18,7 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
@@ -60,7 +60,7 @@ func (s *switchable) RoundTrip(request *http.Request) (*http.Response, error) {
 	return fakeMusic{}.RoundTrip(request)
 }
 
-func stateApp(t *testing.T, s *switchable, signedIn bool) *app {
+func stateApp(t testing.TB, s *switchable, signedIn bool) *app {
 	a := newTestApp(t)
 	make := func(auth *youtube.CookieAuth) *youtube.Client {
 		return youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: s}, CookieAuth: auth})
@@ -79,7 +79,7 @@ func open(t testing.TB, a *app, path string) *ui.Tester {
 	return tt
 }
 
-func mustShow(t rapid.TB, tt *ui.Tester, texts ...string) {
+func mustShow(t tear.TB, tt *ui.Tester, texts ...string) {
 	for _, text := range texts {
 		if !tt.HasText(text) {
 			t.Errorf("missing %q in %q", text, tt.Texts())
@@ -87,7 +87,7 @@ func mustShow(t rapid.TB, tt *ui.Tester, texts ...string) {
 	}
 }
 
-func mustNotShow(t rapid.TB, tt *ui.Tester, texts ...string) {
+func mustNotShow(t tear.TB, tt *ui.Tester, texts ...string) {
 	for _, text := range texts {
 		if tt.HasText(text) {
 			t.Errorf("unexpected %q in %q", text, tt.Texts())
@@ -102,9 +102,9 @@ var pageStateHealthy = map[string]string{"/home": "Quick picks", "/explore": "Mo
 var pageStateEmpty = map[string]string{"/home": "Nothing to show yet", "/explore": "Nothing to explore yet", "/library": "Your library is empty", "/album/MPREb_test": "This album is empty", "/playlist/VLPL_video": "This playlist is empty", "/artist/UCartist": "Nothing here yet", "/search": "No results for “yorushika”"}
 
 func TestPageStatesShowTheirMessageAndRetry(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
-		path := rapid.SampledFrom(pageStatePaths).Draw(t, "path")
-		mode := rapid.SampledFrom([]string{"offline", "server", "empty", ""}).Draw(t, "mode")
+	tear.Check(tb, func(t *tear.T) {
+		path := tear.SampledFrom(pageStatePaths).Draw(t, "path")
+		mode := tear.SampledFrom([]string{"offline", "server", "empty", ""}).Draw(t, "mode")
 		s := &switchable{mode: mode}
 		a := stateApp(tb, s, path == "/library")
 		var tt *ui.Tester
@@ -161,9 +161,9 @@ func TestPageStatesShowTheirMessageAndRetry(tb *testing.T) {
 }
 
 func TestStaleErrorDoesNotReachAnotherPage(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	tear.Check(tb, func(t *tear.T) {
 		first, second := "/home", "/explore"
-		if rapid.Bool().Draw(t, "swap") {
+		if tear.Bool().Draw(t, "swap") {
 			first, second = second, first
 		}
 		s := &switchable{mode: "offline"}
@@ -202,8 +202,8 @@ func (s shortLibrary) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 func TestTheLibraryKeepsThePagesThatLoaded(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
-		status := rapid.SampledFrom([]int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError}).Draw(t, "status")
+	tear.Check(tb, func(t *tear.T) {
+		status := tear.SampledFrom([]int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError}).Draw(t, "status")
 		a := signedInApp(tb)
 		auth, _ := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
 		client := youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: shortLibrary{status}}, CookieAuth: auth})
@@ -322,13 +322,13 @@ func (m partedLibrary) later() []string {
 	return out
 }
 
-func drawPartedLibrary(t *rapid.T, name string) partedLibrary {
+func drawPartedLibrary(t *tear.T, name string) partedLibrary {
 	m := partedLibrary{name: name, mu: new(sync.Mutex), before: func() {}, fails: map[string]int{}}
-	m.shelves = rapid.SliceOfN(rapid.SliceOfN(rapid.IntRange(1, 9), 1, 5), 1, 3).Draw(t, name+" shelves")
-	m.first = rapid.IntRange(1, len(m.shelves)).Draw(t, name+" shelves on the first page")
+	m.shelves = tear.SliceOfN(tear.SliceOfN(tear.IntRange(1, 9), 1, 5), 1, 3).Draw(t, name+" shelves")
+	m.first = tear.IntRange(1, len(m.shelves)).Draw(t, name+" shelves on the first page")
 	for shelf, pages := range m.shelves {
-		timed := rapid.IntRange(-1, len(pages)-1).Draw(t, name+" page of timed songs")
-		if shelf > 0 && rapid.Bool().Draw(t, name+" shelf starts with them") {
+		timed := tear.IntRange(-1, len(pages)-1).Draw(t, name+" page of timed songs")
+		if shelf > 0 && tear.Bool().Draw(t, name+" shelf starts with them") {
 			timed = 0 // songs in columns, which can land under cards that show
 		}
 		m.timed = append(m.timed, timed)
@@ -352,17 +352,17 @@ func libraryCards(a *app) []string {
 // made anew, which would load its artwork again: it keeps the focus. A page that
 // fails is asked for again.
 func TestTheLibraryGrowsAtItsEnd(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		m := drawPartedLibrary(t, "Card")
 		// With nothing but the blocked song, the first page shows no card to keep in place.
-		m.blocked = m.shelves[0][0] > 1 && rapid.Bool().Draw(t, "blocked first")
+		m.blocked = m.shelves[0][0] > 1 && tear.Bool().Draw(t, "blocked first")
 		short := false
 		if later := m.later(); len(later) > 0 {
-			fails := rapid.IntRange(0, restTries).Draw(t, "failures")
-			m.fails[rapid.SampledFrom(later).Draw(t, "the page that fails")] = fails
+			fails := tear.IntRange(0, restTries).Draw(t, "failures")
+			m.fails[tear.SampledFrom(later).Draw(t, "the page that fails")] = fails
 			short = fails == restTries
 		}
-		pick := rapid.IntRange(0, 99).Draw(t, "focused")
+		pick := tear.IntRange(0, 99).Draw(t, "focused")
 		var a *app
 		var tt *ui.Tester
 		var seen []string
@@ -433,12 +433,12 @@ func TestTheLibraryGrowsAtItsEnd(tb *testing.T) {
 // What the listener does to a library that still loads stays done, and no card
 // of an account shows once another took its place.
 func TestTheLibraryChangesWhileItLoads(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		m, other := drawPartedLibrary(t, "Card"), drawPartedLibrary(t, "Other")
 		m.shelves[0], m.timed[0] = append(m.shelves[0], 3), -1
 		other.timed[0] = -1
-		what := rapid.SampledFrom([]string{"delete", "create", "sign out", "switch account", "load again"}).Draw(t, "what")
-		when := rapid.IntRange(1, len(m.shelves[0])-1).Draw(t, "pages before it")
+		what := tear.SampledFrom([]string{"delete", "create", "sign out", "switch account", "load again"}).Draw(t, "what")
+		when := tear.IntRange(1, len(m.shelves[0])-1).Draw(t, "pages before it")
 		var a *app
 		var tt *ui.Tester
 		var held []func()
@@ -499,13 +499,13 @@ func TestTheLibraryChangesWhileItLoads(tb *testing.T) {
 // Going back to a library left while it loaded shows the part it had, and the
 // whole of it once that is there.
 func TestALibraryLeftWhileItLoads(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		m := drawPartedLibrary(t, "Card")
 		m.shelves[0], m.timed[0] = append(m.shelves[0], 3), -1
 		var a *app
 		var tt *ui.Tester
 		var held []func()
-		leave := rapid.IntRange(1, len(m.shelves[0])-1).Draw(t, "pages before leaving")
+		leave := tear.IntRange(1, len(m.shelves[0])-1).Draw(t, "pages before leaving")
 		asked := 0
 		m.before = func() {
 			if asked++; asked == leave {
@@ -534,7 +534,7 @@ func TestALibraryLeftWhileItLoads(tb *testing.T) {
 		a.router.Back()
 		tt.Frame()
 		r.must(a.page.Peek() == left && len(libraryCards(a)) == part+1, "going back shows %q", tt.Texts())
-		fails := rapid.IntRange(0, restTries).Draw(t, "failures")
+		fails := tear.IntRange(0, restTries).Draw(t, "failures")
 		m.fails["parted-0-1"] = fails
 		broken := fails == restTries
 		step()
@@ -597,13 +597,13 @@ func changingApp(t testing.TB, music http.RoundTripper) *app {
 // read a playlist again, and its songs have the rating. The library, which
 // depends on ratings, is read again.
 func TestGoingBackReadsNoPlaylistAgain(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		n := rapid.IntRange(2, 12).Draw(t, "songs")
-		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: rapid.IntRange(1, 12).Draw(t, "page size")}}
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		n := tear.IntRange(2, 12).Draw(t, "songs")
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: tear.IntRange(1, 12).Draw(t, "page size")}}
 		a := changingApp(r, m)
 		tt := open(r, a, "/library")
 		var late func()
-		if rapid.Bool().Draw(t, "later songs land after the rating") {
+		if tear.Bool().Draw(t, "later songs land after the rating") {
 			a.run = func(work func()) {
 				if a.pageSimilar.busy() && late == nil {
 					late = work
@@ -614,17 +614,17 @@ func TestGoingBackReadsNoPlaylistAgain(tb *testing.T) {
 		}
 		a.router.Push("/playlist/VLPL_rapid")
 		tt.Frame()
-		huge := rapid.Bool().Draw(t, "huge")
+		huge := tear.Bool().Draw(t, "huge")
 		if huge {
 			a.page.Peek().feed.similar = make([]youtube.MusicItem, pageCacheSongs)
 		}
 		a.router.Push("/explore")
 		tt.Frame()
 		want := make([]youtube.LikeStatus, n)
-		rated := rapid.IntRange(-1, n-1).Draw(t, "rated")
+		rated := tear.IntRange(-1, n-1).Draw(t, "rated")
 		if rated >= 0 {
-			rating := rapid.SampledFrom([]youtube.LikeStatus{youtube.Liked, youtube.Disliked}).Draw(t, "rating")
-			refuseWrites.Store(rapid.Bool().Draw(t, "refused"))
+			rating := tear.SampledFrom([]youtube.LikeStatus{youtube.Liked, youtube.Disliked}).Draw(t, "rating")
+			refuseWrites.Store(tear.Bool().Draw(t, "refused"))
 			if !refuseWrites.Load() {
 				want[rated] = rating
 			}
@@ -651,21 +651,21 @@ func TestGoingBackReadsNoPlaylistAgain(tb *testing.T) {
 // A page left long ago shows at once, and is replaced only by a whole new page
 // that still belongs there.
 func TestAnOldPageShowsWhileItLoadsAgain(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", rapid.IntRange(30, 60).Draw(t, "songs")), pageSize: rapid.IntRange(10, 60).Draw(t, "page size")}}
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", tear.IntRange(30, 60).Draw(t, "songs")), pageSize: tear.IntRange(10, 60).Draw(t, "page size")}}
 		a := changingApp(r, m)
 		tt := open(r, a, "/playlist/VLPL_rapid")
 		u := integrationUI{r, tt}
 		before, p := m.tracks, a.page.Peek()
 		shows := func(tracks []youtube.MusicItem) bool { return slices.Equal(ids(a.page.Peek().playable), ids(tracks)) }
-		tt.Scroll(ui.Point{X: 500, Y: 500}, 0, float32(rapid.IntRange(1, 1000).Draw(t, "scrolled")))
+		tt.Scroll(ui.Point{X: 500, Y: 500}, 0, float32(tear.IntRange(1, 1000).Draw(t, "scrolled")))
 		tt.Frame()
 		place := p.scroll.Y()
 		a.router.Push("/explore")
 		tt.Frame()
 		p.loadedAt = p.loadedAt.Add(-pageCacheTTL)
 
-		m.tracks = append(slices.Clone(before), rapidTracks("two", rapid.IntRange(1, 5).Draw(t, "new songs"))...)
+		m.tracks = append(slices.Clone(before), rapidTracks("two", tear.IntRange(1, 5).Draw(t, "new songs"))...)
 		var held []func()
 		a.run = func(work func()) { held = append(held, work) }
 		step := func() {
@@ -678,7 +678,7 @@ func TestAnOldPageShowsWhileItLoadsAgain(tb *testing.T) {
 		tt.Frame()
 		r.must(len(held) == 1 && shows(before) && p.scroll.Y() == place, "going back shows %q at %v, want the old songs at %v", tt.Texts(), p.scroll.Y(), place)
 
-		switch rapid.SampledFrom([]string{"answered", "filtered", "failed", "left", "signed out", "switched", "rated"}).Draw(t, "then") {
+		switch tear.SampledFrom([]string{"answered", "filtered", "failed", "left", "signed out", "switched", "rated"}).Draw(t, "then") {
 		case "answered":
 			step()
 			r.must(shows(m.tracks) && p.scroll.Y() == place, "the new page has %d songs at %v, want %d at %v", len(p.playable), p.scroll.Y(), len(m.tracks), place)
@@ -736,7 +736,7 @@ func TestAnOldPageShowsWhileItLoadsAgain(tb *testing.T) {
 			}
 			r.must(shows(other.tracks) && len(a.writing) == 0, "switched, the page shows %v with %v going out", ids(a.page.Peek().playable), a.writing)
 		case "rated":
-			refuseWrites.Store(rapid.Bool().Draw(t, "refused"))
+			refuseWrites.Store(tear.Bool().Draw(t, "refused"))
 			a.toggleLike(before[0])
 			step() // the refresh asked for before the rating
 			r.must(shows(before) && p.playable[0].Like == youtube.Liked, "an answer from before the rating replaced it: %v", p.playable[0].Like)
@@ -750,7 +750,7 @@ func TestAnOldPageShowsWhileItLoadsAgain(tb *testing.T) {
 
 // heldPlaylist opens the playlist of m and holds what runs in the background
 // from the second page on. step runs the oldest of it.
-func heldPlaylist(r *rootUIRapidTB, m *changingPlaylist) (a *app, tt *ui.Tester, step func() bool) {
+func heldPlaylist(r *rootUITrialTB, m *changingPlaylist) (a *app, tt *ui.Tester, step func() bool) {
 	resetFakes()
 	a, _ = playbackApp(r)
 	a.downloads.dir = r.TempDir()
@@ -785,16 +785,16 @@ func pagesOf(songs, size int) int { return (songs + size - 1) / size }
 // listener does meanwhile, each page is read once, and nothing takes the songs
 // that are there for all of them.
 func TestAPlaylistGrowsAsItsPagesArrive(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		n, size := rapid.IntRange(20, 90).Draw(t, "songs"), rapid.IntRange(4, 30).Draw(t, "page size")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		n, size := tear.IntRange(20, 90).Draw(t, "songs"), tear.IntRange(4, 30).Draw(t, "page size")
 		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: size}}
 		reads := pagesOf(n, size)
-		if rapid.Bool().Draw(t, "suggestions") {
+		if tear.Bool().Draw(t, "suggestions") {
 			m.suggestions = rapidTracks("pick", 3)
 			reads++
 		}
 		a, tt, step := heldPlaylist(r, m)
-		tt.Scroll(ui.Point{X: 500, Y: 500}, 0, float32(rapid.IntRange(0, 300).Draw(t, "scrolled")))
+		tt.Scroll(ui.Point{X: 500, Y: 500}, 0, float32(tear.IntRange(0, 300).Draw(t, "scrolled")))
 		tt.Frame()
 		page := a.page.Peek()
 		place := page.scroll.Y()
@@ -808,7 +808,8 @@ func TestAPlaylistGrowsAsItsPagesArrive(tb *testing.T) {
 					slices.SortFunc(got, func(x, y string) int { return slices.Index(ids(m.tracks), x) - slices.Index(ids(m.tracks), y) })
 				}
 				r.must(len(got) >= has && (a.detailSort.ordered() || slices.Equal(got, ids(m.tracks[:len(got)]))), "after %d songs the playlist has %v", has, got)
-				r.must(page.scroll.Y() == place, "the page moved from %v to %v", place, page.scroll.Y())
+				// The loading row that goes can leave less to scroll.
+				r.must(page.scroll.Y() == min(place, page.scroll.MaxY()), "the page moved from %v to %v", place, page.scroll.Y())
 				download, _, _ := a.pageDownload()
 				r.must(download.disabled || len(got) == n, "Download takes %d of %d songs", len(got), n)
 				if a.detailFilter != "" {
@@ -827,9 +828,9 @@ func TestAPlaylistGrowsAsItsPagesArrive(tb *testing.T) {
 				}
 				has = len(got)
 			}
-			switch rapid.SampledFrom([]string{"wait", "wait", "rate", "leave", "return", "sort", "filter"}).Draw(t, "then") {
+			switch tear.SampledFrom([]string{"wait", "wait", "rate", "leave", "return", "sort", "filter"}).Draw(t, "then") {
 			case "rate":
-				song := rapid.IntRange(0, n-1).Draw(t, "rated")
+				song := tear.IntRange(0, n-1).Draw(t, "rated")
 				if want[song] == youtube.LikeUnknown {
 					want[song] = youtube.Liked
 					a.toggleLike(m.tracks[song])
@@ -849,7 +850,7 @@ func TestAPlaylistGrowsAsItsPagesArrive(tb *testing.T) {
 				}
 			case "filter":
 				if a.page.Peek() == page {
-					a.detailFilter = rapid.SampledFrom([]string{"", "1", "song 3"}).Draw(t, "filter")
+					a.detailFilter = tear.SampledFrom([]string{"", "1", "song 3"}).Draw(t, "filter")
 					page.touch()
 				}
 			}
@@ -874,18 +875,18 @@ func TestAPlaylistGrowsAsItsPagesArrive(tb *testing.T) {
 
 // A song removed while the playlist loads stays away, and no other goes with it.
 func TestRemovingASongWhileThePlaylistLoads(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		n, size := rapid.IntRange(20, 60).Draw(t, "songs"), rapid.IntRange(4, 20).Draw(t, "page size")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		n, size := tear.IntRange(20, 60).Draw(t, "songs"), tear.IntRange(4, 20).Draw(t, "page size")
 		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: size}}
-		if rapid.Bool().Draw(t, "suggestions") {
+		if tear.Bool().Draw(t, "suggestions") {
 			m.suggestions = rapidTracks("pick", 3)
 		}
 		a, _, step := heldPlaylist(r, m)
-		for range rapid.IntRange(0, 6).Draw(t, "pages") {
+		for range tear.IntRange(0, 6).Draw(t, "pages") {
 			step()
 		}
 		page := a.page.Peek()
-		song := rapid.IntRange(0, len(page.playable)-1).Draw(t, "removed")
+		song := tear.IntRange(0, len(page.playable)-1).Draw(t, "removed")
 		item := page.playable[song]
 		item.PlaylistSetID = "set"
 		m.tracks = slices.Delete(slices.Clone(m.tracks), song, song+1)
@@ -898,19 +899,19 @@ func TestRemovingASongWhileThePlaylistLoads(tb *testing.T) {
 
 // Playing a playlist that still loads plays all of it.
 func TestPlayingAPlaylistWhileItsPagesArrive(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		n, size := rapid.IntRange(20, 60).Draw(t, "songs"), rapid.IntRange(4, 20).Draw(t, "page size")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		n, size := tear.IntRange(20, 60).Draw(t, "songs"), tear.IntRange(4, 20).Draw(t, "page size")
 		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: size}}
 		a, tt, step := heldPlaylist(r, m)
-		for range rapid.IntRange(0, pagesOf(n, size)).Draw(t, "pages") {
+		for range tear.IntRange(0, pagesOf(n, size)).Draw(t, "pages") {
 			step()
 		}
-		a.detailSort.desc = rapid.Bool().Draw(t, "sorted")
+		a.detailSort.desc = tear.Bool().Draw(t, "sorted")
 		a.page.Peek().touch()
-		for range rapid.IntRange(0, 2).Draw(t, "pages after the sort") {
+		for range tear.IntRange(0, 2).Draw(t, "pages after the sort") {
 			step()
 		}
-		button := rapid.SampledFrom([]string{"Play", "Shuffle"}).Draw(t, "button")
+		button := tear.SampledFrom([]string{"Play", "Shuffle"}).Draw(t, "button")
 		r.must(tt.Click(button) == nil, "no %s: %q", button, tt.Texts())
 		for step() {
 		}
@@ -926,16 +927,16 @@ func TestPlayingAPlaylistWhileItsPagesArrive(tb *testing.T) {
 // A page that fails is asked for again. If it keeps failing the songs before it
 // stay, and Try again goes on from there.
 func TestAPlaylistKeepsThePagesThatArrived(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		n, size := rapid.IntRange(20, 60).Draw(t, "songs"), rapid.IntRange(4, 15).Draw(t, "page size")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		n, size := tear.IntRange(20, 60).Draw(t, "songs"), tear.IntRange(4, 15).Draw(t, "page size")
 		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", n), pageSize: size}}
 		a, tt, step := heldPlaylist(r, m)
 		page := a.page.Peek()
-		good := rapid.IntRange(0, pagesOf(n, size)-2).Draw(t, "pages before the failure")
+		good := tear.IntRange(0, pagesOf(n, size)-2).Draw(t, "pages before the failure")
 		for range good {
 			step()
 		}
-		reads, fails := m.reads, rapid.IntRange(1, restTries+1).Draw(t, "failures")
+		reads, fails := m.reads, tear.IntRange(1, restTries+1).Draw(t, "failures")
 		m.answer = func() error {
 			if m.reads-reads <= fails {
 				return errors.New("connection reset by peer")
@@ -953,7 +954,7 @@ func TestAPlaylistKeepsThePagesThatArrived(tb *testing.T) {
 		r.must(slices.Equal(ids(page.playable), ids(m.tracks[:has])) && download.disabled && a.notice != "", "the playlist kept %v and says %q", ids(page.playable), a.notice)
 		r.must(page.rows[len(page.rows)-1].kind == rowMore, "the playlist ends in %+v", page.rows[len(page.rows)-1])
 		m.answer = nil
-		if rapid.Bool().Draw(t, "leave") {
+		if tear.Bool().Draw(t, "leave") {
 			a.router.Push("/settings")
 			tt.Frame()
 			a.router.Back()
@@ -993,9 +994,9 @@ func (m twoPlaylists) RoundTrip(request *http.Request) (*http.Response, error) {
 // the first one shows what it had and goes on. Signing out or switching account
 // ends both.
 func TestASecondPlaylistLoadsWhileTheFirstWaits(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		playlist := func(name string) *changingPlaylist {
-			return &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks(name, rapid.IntRange(20, 60).Draw(t, name)), pageSize: rapid.IntRange(4, 15).Draw(t, name+" page size")}}
+			return &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks(name, tear.IntRange(20, 60).Draw(t, name)), pageSize: tear.IntRange(4, 15).Draw(t, name+" page size")}}
 		}
 		one, two := playlist("one"), playlist("two")
 		a, tt, step := heldPlaylist(r, one)
@@ -1007,23 +1008,23 @@ func TestASecondPlaylistLoadsWhileTheFirstWaits(tb *testing.T) {
 			step()
 		}
 		one.reads = 1
-		for range rapid.IntRange(0, 2).Draw(t, "pages of the first") {
+		for range tear.IntRange(0, 2).Draw(t, "pages of the first") {
 			step()
 		}
 		a.router.Push("/playlist/VLPL_second")
 		tt.Frame()
 		had := first.size()
-		for range rapid.IntRange(0, 8).Draw(t, "pages of the second") {
+		for range tear.IntRange(0, 8).Draw(t, "pages of the second") {
 			step()
 		}
 		second := a.page.Peek()
-		if rapid.Bool().Draw(t, "all of the second") {
+		if tear.Bool().Draw(t, "all of the second") {
 			for step() {
 			}
 			r.must(slices.Equal(ids(second.playable), ids(two.tracks)), "opened while another loads, the playlist ends with %v", ids(second.playable))
 		}
 
-		if switched := rapid.Bool().Draw(t, "switch account"); switched || rapid.Bool().Draw(t, "sign out") {
+		if switched := tear.Bool().Draw(t, "switch account"); switched || tear.Bool().Draw(t, "sign out") {
 			public := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("public", 30), pageSize: 10}}
 			a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: twoPlaylists{public, public}}})
 			reads := one.reads + two.reads
@@ -1042,7 +1043,7 @@ func TestASecondPlaylistLoadsWhileTheFirstWaits(tb *testing.T) {
 			return
 		}
 
-		old := rapid.Bool().Draw(t, "old")
+		old := tear.Bool().Draw(t, "old")
 		if old {
 			first.loadedAt = first.loadedAt.Add(-pageCacheTTL)
 		}
@@ -1089,9 +1090,9 @@ func (m longHome) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 func TestAnOldHomeKeepsTheShelvesAddedToIt(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		pages := rapid.IntRange(2, 5).Draw(t, "pages")
-		more := rapid.IntRange(1, pages-1).Draw(t, "more")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		pages := tear.IntRange(2, 5).Draw(t, "pages")
+		more := tear.IntRange(1, pages-1).Draw(t, "more")
 		a := changingApp(r, longHome{pages})
 		tt := open(r, a, "/home")
 		for range more {
@@ -1198,11 +1199,11 @@ func feedEntries(p *pageData) []string {
 	return entries(items)
 }
 
-func editedApp(t *rapid.T, r *rootUIRapidTB, songs, pageSize int) (*app, *editedPlaylist) {
+func editedApp(t *tear.T, r *rootUITrialTB, songs, pageSize int) (*app, *editedPlaylist) {
 	tracks := rapidTracks("one", songs)
 	for i := range tracks {
 		tracks[i].PlaylistSetID = fmt.Sprintf("set-%d", i)
-		if rapid.IntRange(0, 3).Draw(t, "again") == 0 {
+		if tear.IntRange(0, 3).Draw(t, "again") == 0 {
 			tracks[i].VideoID = tracks[0].VideoID
 		}
 	}
@@ -1219,14 +1220,14 @@ func addTo(a *app, id, videoID string) {
 // Edits change the open playlist where it is. Only what YouTube took shows, and
 // taking a song out reads nothing.
 func TestPlaylistEditsChangeTheOpenPageInPlace(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		songs := rapid.IntRange(40, 60).Draw(t, "songs")
-		pageSize := rapid.SampledFrom([]int{30, 60}).Draw(t, "page size")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		songs := tear.IntRange(40, 60).Draw(t, "songs")
+		pageSize := tear.SampledFrom([]int{30, 60}).Draw(t, "page size")
 		a, m := editedApp(t, r, songs, pageSize)
 		var held []func()
 		hold := func(work func()) { held = append(held, work) }
 		var later func()
-		if rapid.Bool().Draw(t, "later songs land last") {
+		if tear.Bool().Draw(t, "later songs land last") {
 			a.run = func(work func()) {
 				if a.pageSimilar.busy() && later == nil {
 					later = work
@@ -1236,7 +1237,7 @@ func TestPlaylistEditsChangeTheOpenPageInPlace(tb *testing.T) {
 			}
 		}
 		tt := open(r, a, "/playlist/VLPL_rapid")
-		if rapid.Bool().Draw(t, "sorted") {
+		if tear.Bool().Draw(t, "sorted") {
 			a.detailSort = playlistSort{field: playlistSortTitle, desc: true}
 			a.page.Peek().touch()
 			tt.Frame()
@@ -1247,9 +1248,9 @@ func TestPlaylistEditsChangeTheOpenPageInPlace(tb *testing.T) {
 		p := a.page.Peek()
 		reads := m.reads
 		a.run = hold
-		refuseWrites.Store(rapid.Bool().Draw(t, "refused"))
-		removes := rapid.SliceOfNDistinct(rapid.IntRange(0, 29), 0, 3, rapid.ID).Draw(t, "removes")
-		adds := rapid.IntRange(0, 2).Draw(t, "adds")
+		refuseWrites.Store(tear.Bool().Draw(t, "refused"))
+		removes := tear.SliceOfNDistinct(tear.IntRange(0, 29), 0, 3, tear.ID).Draw(t, "removes")
+		adds := tear.IntRange(0, 2).Draw(t, "adds")
 		var gone []string
 		for _, i := range removes {
 			gone = append(gone, m.tracks[i].Title)
@@ -1292,9 +1293,9 @@ func TestPlaylistEditsChangeTheOpenPageInPlace(tb *testing.T) {
 // lands between an edit and its answer, on screen or not. An added song waits
 // for the songs before it.
 func TestPlaylistEditsWhileItsSongsArrive(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		a, m := editedApp(t, r, rapid.IntRange(20, 60).Draw(t, "songs"), rapid.IntRange(4, 20).Draw(t, "page size"))
-		if rapid.Bool().Draw(t, "suggestions") {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		a, m := editedApp(t, r, tear.IntRange(20, 60).Draw(t, "songs"), tear.IntRange(4, 20).Draw(t, "page size"))
+		if tear.Bool().Draw(t, "suggestions") {
 			m.suggestions = rapidTracks("pick", 3)
 		}
 		type task struct {
@@ -1324,8 +1325,8 @@ func TestPlaylistEditsWhileItsSongsArrive(tb *testing.T) {
 			return true
 		}
 		// The songs of a sorted playlist wait for the last one to land.
-		a.detailSort.desc = rapid.Bool().Draw(t, "sorted")
-		if rapid.SampledFrom([]bool{false, false, true}).Draw(t, "every song first") {
+		a.detailSort.desc = tear.Bool().Draw(t, "sorted")
+		if tear.SampledFrom([]bool{false, false, true}).Draw(t, "every song first") {
 			for p.playlistMore != "" {
 				step(false) // only the suggestions can still be on their way
 			}
@@ -1333,7 +1334,7 @@ func TestPlaylistEditsWhileItsSongsArrive(tb *testing.T) {
 		// raced says that songs landed that may miss one until the page loads again.
 		raced, failed := false, false
 		m.taken = func() {
-			for range rapid.SampledFrom([]int{0, 0, 0, 1, 2, 16}).Draw(t, "pages before the answer") {
+			for range tear.SampledFrom([]int{0, 0, 0, 1, 2, 16}).Draw(t, "pages before the answer") {
 				raced = step(false) || raced
 			}
 		}
@@ -1347,11 +1348,11 @@ func TestPlaylistEditsWhileItsSongsArrive(tb *testing.T) {
 				r.must(len(got) <= len(want) && slices.Equal(got, want[:len(got)]), "the page has %v, want the first of %v", got, want)
 			}
 		}
-		for i := range rapid.IntRange(1, 12).Draw(t, "steps") {
+		for i := range tear.IntRange(1, 12).Draw(t, "steps") {
 			editing = true
-			switch rapid.SampledFrom([]string{"land", "answer", "remove", "remove", "add", "add", "leave", "return", "fail"}).Draw(t, "then") {
+			switch tear.SampledFrom([]string{"land", "answer", "remove", "remove", "add", "add", "leave", "return", "fail"}).Draw(t, "then") {
 			case "remove":
-				song := rapid.SampledFrom(p.playable).Draw(t, "song")
+				song := tear.SampledFrom(p.playable).Draw(t, "song")
 				if a.page.Peek() == p && !removed[song.PlaylistSetID] {
 					removed[song.PlaylistSetID] = true
 					a.removeFromPlaylist("VLPL_rapid", song)
@@ -1388,7 +1389,7 @@ func TestPlaylistEditsWhileItsSongsArrive(tb *testing.T) {
 		for step(true) {
 			check()
 		}
-		if rapid.Bool().Draw(t, "the connection drops") {
+		if tear.Bool().Draw(t, "the connection drops") {
 			m.err = errors.New("connection reset by peer")
 			failed = step(false) || failed
 			m.err = nil
@@ -1425,8 +1426,8 @@ func TestPlaylistEditsWhileItsSongsArrive(tb *testing.T) {
 // A playlist edit that YouTube answers after the listener left shows on the
 // pages to go back to. A page it cannot change comes back as it was.
 func TestPlaylistEditsReachThePagesToGoBackTo(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		a, m := editedApp(t, r, rapid.IntRange(2, 9).Draw(t, "songs"), 9)
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		a, m := editedApp(t, r, tear.IntRange(2, 9).Draw(t, "songs"), 9)
 		tt := open(r, a, "/artist/UCartist")
 		visit := func(path string) *pageData {
 			a.router.Push(path)
@@ -1435,7 +1436,7 @@ func TestPlaylistEditsReachThePagesToGoBackTo(tb *testing.T) {
 		}
 		artist := a.page.Peek()
 		home, playlist, library := visit("/home"), visit("/playlist/VLPL_rapid"), visit("/library")
-		refreshing := rapid.Bool().Draw(t, "the library loads again meanwhile")
+		refreshing := tear.Bool().Draw(t, "the library loads again meanwhile")
 		if refreshing {
 			visit("/settings")
 			library.outdate()
@@ -1446,10 +1447,10 @@ func TestPlaylistEditsReachThePagesToGoBackTo(tb *testing.T) {
 		if refreshing {
 			visit("/library")
 		}
-		edit := rapid.SampledFrom([]string{"remove", "add", "create", "delete"}).Draw(t, "edit")
+		edit := tear.SampledFrom([]string{"remove", "add", "create", "delete"}).Draw(t, "edit")
 		switch edit {
 		case "remove":
-			a.removeFromPlaylist("VLPL_rapid", m.tracks[rapid.IntRange(0, len(m.tracks)-1).Draw(t, "song")])
+			a.removeFromPlaylist("VLPL_rapid", m.tracks[tear.IntRange(0, len(m.tracks)-1).Draw(t, "song")])
 		case "add":
 			addTo(a, "PL_rapid", "new")
 		case "create":
@@ -1501,16 +1502,16 @@ func TestPlaylistEditsReachThePagesToGoBackTo(tb *testing.T) {
 // A rating given while the library or Liked Music shows makes the next visit
 // load it again. Another playlist only takes the rating.
 func TestRatingOnAPageThatListsRatingsLoadsItAgain(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		m := &changingPlaylist{integrationsPlaylistMusic: integrationsPlaylistMusic{tracks: rapidTracks("one", 3), pageSize: 3}}
 		a := changingApp(r, m)
-		path := rapid.SampledFrom([]string{"/library", "/playlist/VLLM", "/playlist/VLPL_rapid"}).Draw(t, "path")
+		path := tear.SampledFrom([]string{"/library", "/playlist/VLLM", "/playlist/VLPL_rapid"}).Draw(t, "path")
 		tt := open(r, a, path)
 		p := a.page.Peek()
 		r.must(p.loaded(), "%s did not load: %q", path, tt.Texts())
-		rated := rapid.Bool().Draw(t, "rated")
+		rated := tear.Bool().Draw(t, "rated")
 		if rated {
-			a.toggleRating(m.tracks[0], rapid.SampledFrom([]youtube.LikeStatus{youtube.Liked, youtube.Disliked}).Draw(t, "rating"))
+			a.toggleRating(m.tracks[0], tear.SampledFrom([]youtube.LikeStatus{youtube.Liked, youtube.Disliked}).Draw(t, "rating"))
 		}
 		a.router.Push("/settings")
 		tt.Frame()

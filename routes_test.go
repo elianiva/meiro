@@ -4,33 +4,35 @@ import (
 	"strconv"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/lru"
 	"github.com/elianiva/meiro/youtube"
 )
 
 func TestRouteTableIsComplete(t *testing.T) {
-	seen, patterns := map[routeID]bool{}, map[string]bool{}
-	for _, r := range routes {
-		if seen[r.id] || patterns[r.pattern] || (r.heading == nil && !r.isDetail()) {
-			t.Fatalf("route %d (%s) is duplicated or has no heading", r.id, r.pattern)
+	tear.Check(t, func(t *tear.T) {
+		seen, patterns := map[routeID]bool{}, map[string]bool{}
+		for _, r := range routes {
+			if seen[r.id] || patterns[r.pattern] || (r.heading == nil && !r.isDetail()) {
+				t.Fatalf("route %d (%s) is duplicated or has no heading", r.id, r.pattern)
+			}
+			seen[r.id], patterns[r.pattern] = true, true
 		}
-		seen[r.id], patterns[r.pattern] = true, true
-	}
-	if len(seen) != int(routePodcast) {
-		t.Fatalf("routes list %d ids of %d", len(seen), routePodcast)
-	}
-	for _, kind := range []youtube.TargetKind{youtube.TargetAlbum, youtube.TargetPlaylist, youtube.TargetArtist} {
-		if _, ok := detailRoute(kind); !ok {
-			t.Fatalf("target kind %d has no page", kind)
+		if len(seen) != int(routePodcast) {
+			t.Fatalf("routes list %d ids of %d", len(seen), routePodcast)
 		}
-	}
+		for _, kind := range []youtube.TargetKind{youtube.TargetAlbum, youtube.TargetPlaylist, youtube.TargetArtist} {
+			if _, ok := detailRoute(kind); !ok {
+				t.Fatalf("target kind %d has no page", kind)
+			}
+		}
+	})
 }
 
 func TestRoutesMatchTheirOwnPaths(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		id := rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019 _-+/%#?&")), 1, 12, -1).Draw(t, "id")
+	tear.Check(t, func(t *tear.T) {
+		id := tear.StringOfN(tear.RuneFrom([]rune("abcXYZ019 _-+/%#?&")), 1, 12, -1).Draw(t, "id")
 		for _, r := range routes {
 			want := ""
 			if r.isDetail() {
@@ -46,21 +48,21 @@ func TestRoutesMatchTheirOwnPaths(t *testing.T) {
 }
 
 func TestPathsNoRouteNamesAreRejected(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		tail := rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019_- ")), 1, 10, -1).Draw(t, "tail")
-		if r, _ := matchRoute(rapid.SampledFrom([]string{"/x" + tail, "/home/" + tail, "/album/" + tail + "/" + tail, "/album/", "/"}).Draw(t, "path")); r.id != routeNotFound {
+	tear.Check(t, func(t *tear.T) {
+		tail := tear.StringOfN(tear.RuneFrom([]rune("abcXYZ019_- ")), 1, 10, -1).Draw(t, "tail")
+		if r, _ := matchRoute(tear.SampledFrom([]string{"/x" + tail, "/home/" + tail, "/album/" + tail + "/" + tail, "/album/", "/"}).Draw(t, "path")); r.id != routeNotFound {
 			t.Fatalf("a path no route names matched %s", r.pattern)
 		}
 	})
 }
 
 func TestCachedPagesStayWithinTheirBudget(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		a := &app{pages: lru.New[string, *pageData](pageCacheLimit)}
-		size := rapid.OneOf(rapid.IntRange(0, 300), rapid.IntRange(pageCacheSongs/3, pageCacheSongs*2))
+		size := tear.OneOf(tear.IntRange(0, 300), tear.IntRange(pageCacheSongs/3, pageCacheSongs*2))
 		var visited []int
-		for i, songs := range rapid.SliceOfN(size, 1, 30).Draw(t, "songs") {
-			page, inShelf := newPageData(), rapid.IntRange(0, songs).Draw(t, "inShelf")
+		for i, songs := range tear.SliceOfN(size, 1, 30).Draw(t, "songs") {
+			page, inShelf := newPageData(), tear.IntRange(0, songs).Draw(t, "inShelf")
 			page.feed.items = make([]youtube.MusicItem, songs-inShelf)
 			page.feed.sections = []youtube.MusicSection{{Items: make([]youtube.MusicItem, inShelf)}}
 			a.keepPage(strconv.Itoa(i), page)

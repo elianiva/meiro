@@ -6,28 +6,28 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/youtube"
 )
 
 func TestPlaylistSortingMatchesAReference(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		type item = youtube.MusicItem
-		sections := make([]youtube.MusicSection, rapid.IntRange(1, 3).Draw(t, "sections"))
+		sections := make([]youtube.MusicSection, tear.IntRange(1, 3).Draw(t, "sections"))
 		for i := range sections {
-			items := make([]item, rapid.IntRange(0, 4).Draw(t, "items"))
+			items := make([]item, tear.IntRange(0, 4).Draw(t, "items"))
 			for j := range items {
-				if rapid.Bool().Draw(t, "tile") {
+				if tear.Bool().Draw(t, "tile") {
 					items[j] = item{BrowseID: "MPRalbum", Title: "Album tile"}
 					continue
 				}
 				id := fmt.Sprintf("%02d", 10*i+j)
-				items[j] = item{VideoID: id, Title: rapid.SampledFrom([]string{"Alpha", "alpha", "Bravo", "charlie", "Delta"}).Draw(t, "title") + " " + id, Subtitle: rapid.SampledFrom([]string{"Ann", "bob", "Cy", "ann"}).Draw(t, "artist") + " " + id + " • Album", Duration: id + ":00"}
+				items[j] = item{VideoID: id, Title: tear.SampledFrom([]string{"Alpha", "alpha", "Bravo", "charlie", "Delta"}).Draw(t, "title") + " " + id, Subtitle: tear.SampledFrom([]string{"Ann", "bob", "Cy", "ann"}).Draw(t, "artist") + " " + id + " • Album", Duration: id + ":00"}
 			}
 			sections[i] = youtube.MusicSection{Title: "Songs", Kind: "playlist-shelf", ContinuationToken: "next", Items: items}
 		}
-		field := rapid.SampledFrom([]playlistSortField{playlistSortTitle, playlistSortArtist, playlistSortDuration}).Draw(t, "field")
+		field := tear.SampledFrom([]playlistSortField{playlistSortTitle, playlistSortArtist, playlistSortDuration}).Draw(t, "field")
 		key := map[playlistSortField]func(it item) string{
 			playlistSortTitle:    func(it item) string { return strings.ToLower(it.Title) },
 			playlistSortArtist:   func(it item) string { return strings.ToLower(it.Subtitle) },

@@ -105,6 +105,9 @@ export PATH="$HOME/.local/bin:$PATH"
 log "Go toolchain ready: $(go version)"
 log "Bazel toolchain ready: bazelisk ${BAZELISK_VERSION} for Bazel $(cat .bazelversion)"
 
+log "Installing the Tear CLI for go test"
+scripts/install-tear.sh
+
 log "Downloading Go modules"
 go mod download
 # Fills Go's build cache, which the orb snapshot keeps. A commit that does not

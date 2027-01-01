@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 type keychain struct {
@@ -42,8 +42,8 @@ func (k *keychain) Set(key string, value []byte) error {
 
 func TestAnUnencryptedCredentialIsEncryptedInPlace(t *testing.T) {
 	path, ctx := filepath.Join(t.TempDir(), "cookie.txt"), context.Background()
-	rapid.Check(t, func(t *rapid.T) {
-		value := rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019;=_-")), 8, 120, -1).Draw(t, "value")
+	tear.Check(t, func(t *tear.T) {
+		value := tear.StringOfN(tear.RuneFrom([]rune("abcXYZ019;=_-")), 8, 120, -1).Draw(t, "value")
 		_ = os.WriteFile(path, []byte("  "+value+"\n"), 0o600)
 		f := &File{Path: path, Keychain: &keychain{secrets: map[string][]byte{}}, Name: "cookie"}
 		for range 2 {
@@ -62,8 +62,8 @@ func TestAnUnencryptedCredentialIsEncryptedInPlace(t *testing.T) {
 
 func TestARefusingStoreNeverLosesTheCredential(t *testing.T) {
 	path, ctx := filepath.Join(t.TempDir(), "cookie.txt"), context.Background()
-	rapid.Check(t, func(t *rapid.T) {
-		value := rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019;=_-")), 8, 80, -1).Draw(t, "value")
+	tear.Check(t, func(t *tear.T) {
+		value := tear.StringOfN(tear.RuneFrom([]rune("abcXYZ019;=_-")), 8, 80, -1).Draw(t, "value")
 		_ = os.WriteFile(path, []byte(value), 0o600)
 		k := &keychain{secrets: map[string][]byte{}, err: errors.New("the keyring is locked")}
 		f := &File{Path: path, Keychain: k, Name: "cookie"}
@@ -82,18 +82,18 @@ func TestARefusingStoreNeverLosesTheCredential(t *testing.T) {
 
 func TestCredentialOperationsAgainstFakeStore(t *testing.T) {
 	dir, ctx := t.TempDir(), context.Background()
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		var store Keychain = &keychain{secrets: map[string][]byte{}}
-		if rapid.Bool().Draw(t, "no-store") {
+		if tear.Bool().Draw(t, "no-store") {
 			store = NoKeychain{}
 		}
 		_, noStore := store.(NoKeychain)
 		files := []*File{{Path: filepath.Join(dir, "nested", "cookie.txt"), Keychain: store, Name: "credentials"}, {Path: filepath.Join(dir, "lastfm.txt"), Keychain: store, Name: "credentials"}}
 		_ = os.RemoveAll(dir)
 		model := map[int]string{}
-		pick := func(t *rapid.T) int { return rapid.IntRange(0, 1).Draw(t, "which") }
-		t.Repeat(map[string]func(*rapid.T){
-			"": func(t *rapid.T) {
+		pick := func(t *tear.T) int { return tear.IntRange(0, 1).Draw(t, "which") }
+		t.Repeat(map[string]func(*tear.T){
+			"": func(t *tear.T) {
 				for i, f := range files {
 					got, err := f.Load(ctx)
 					want, ok := model[i]
@@ -107,20 +107,20 @@ func TestCredentialOperationsAgainstFakeStore(t *testing.T) {
 					}
 				}
 			},
-			"save": func(t *rapid.T) {
-				i, value := rapid.IntRange(0, len(files)-1).Draw(t, "which"), rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019;=_-")), 8, 60, -1).Draw(t, "value")
+			"save": func(t *tear.T) {
+				i, value := tear.IntRange(0, len(files)-1).Draw(t, "which"), tear.StringOfN(tear.RuneFrom([]rune("abcXYZ019;=_-")), 8, 60, -1).Draw(t, "value")
 				_ = files[i].Save(ctx, value)
 				model[i] = value
 			},
-			"delete": func(t *rapid.T) { i := pick(t); _ = files[i].Delete(ctx); delete(model, i) },
+			"delete": func(t *tear.T) { i := pick(t); _ = files[i].Delete(ctx); delete(model, i) },
 		})
 	})
 }
 
 func TestDeleteWaitsForAMigrationInProgress(t *testing.T) {
 	dir, ctx := t.TempDir(), context.Background()
-	rapid.Check(t, func(t *rapid.T) {
-		path, value := filepath.Join(dir, "session.txt"), rapid.StringOfN(rapid.RuneFrom([]rune("abcXYZ019;=_-")), 8, 60, -1).Draw(t, "value")
+	tear.Check(t, func(t *tear.T) {
+		path, value := filepath.Join(dir, "session.txt"), tear.StringOfN(tear.RuneFrom([]rune("abcXYZ019;=_-")), 8, 60, -1).Draw(t, "value")
 		_ = os.WriteFile(path, []byte(value), 0o600)
 		entered, release := make(chan struct{}), make(chan struct{})
 		k := &keychain{secrets: map[string][]byte{}, entered: entered, open: release}

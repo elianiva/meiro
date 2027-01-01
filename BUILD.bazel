@@ -237,6 +237,7 @@ go_binary(
 go_test(
     name = "meiro_test",
     srcs = [
+        "accountmodel_test.go",
         "accountview_test.go",
         "ai_filter_test.go",
         "blocked_artists_test.go",
@@ -254,16 +255,20 @@ go_test(
         "mcpcollections_test.go",
         "miniplayer_test.go",
         "playback_integration_test.go",
+        "playbackmodel_test.go",
         "playbackstate_test.go",
         "playlist_sort_test.go",
         "privacy_test.go",
         "queue_test.go",
+        "queuemodel_test.go",
         "refresh_test.go",
+        "replies_fuzz_test.go",
         "routes_test.go",
         "savedhome_test.go",
         "scrobble_test.go",
         "settingswatch_test.go",
         "shortcuts_test.go",
+        "statemodel_test.go",
         "states_test.go",
         "stream_test.go",
         "subscription_test.go",
@@ -276,10 +281,10 @@ go_test(
     # minutes under the race detector. Each shard runs its share of them in
     # a process of its own, at the same time as the others.
     #
-    # The app-level properties build a window per case, so they check 20 cases
-    # instead of rapid's 100: 100 makes the race run miss its five minute limit.
-    # Pass -rapid.checks=100 to check more while iterating locally.
-    args = ["-rapid.checks=20"],
+    # The app-level checks build a window per trial, so they run 20 trials
+    # instead of the usual 100: 100 makes the race run miss its five minute
+    # limit. Pass --test_arg=-tear.runs=100 to check more.
+    args = ["-tear.runs=20"],
     embed = [":meiro_lib"],
     shard_count = 8,
     deps = [
@@ -303,6 +308,7 @@ go_test(
         "//internal/secretfile",
         "//internal/sentry",
         "//internal/settings",
+        "//internal/tear",
         "//m3",
         "//player",
         "//systemmedia",
@@ -310,6 +316,5 @@ go_test(
         "@com_github_egoist_mygo//:mygo",
         "@com_github_egoist_mygo//style",
         "@com_github_egoist_mygo//ui",
-        "@net_pgregory_rapid//:rapid",
     ],
 )

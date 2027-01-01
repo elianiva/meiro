@@ -16,7 +16,7 @@ go_test(
     srcs = ["secretfile_test.go"],
     embed = [":secretfile"],
     deps = [
+        "//internal/tear",
         "@com_github_egoist_mygo//:mygo",
-        "@net_pgregory_rapid//:rapid",
     ],
 )

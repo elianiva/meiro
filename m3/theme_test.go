@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func pixelAt(tt *ui.Tester, p ui.Point) color.RGBA {
@@ -16,8 +16,8 @@ func pixelAt(tt *ui.Tester, p ui.Point) color.RGBA {
 }
 
 func TestAThemeChangeUpdatesTheElementsInPlace(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		seed, mode := style.RGB(rapid.Byte().Draw(t, "r"), rapid.Byte().Draw(t, "g"), rapid.Byte().Draw(t, "b")), rapid.SampledFrom([]Mode{Light, Dark}).Draw(t, "mode")
+	tear.Check(t, func(t *tear.T) {
+		seed, mode := style.RGB(tear.Byte().Draw(t, "r"), tear.Byte().Draw(t, "g"), tear.Byte().Draw(t, "b")), tear.SampledFrom([]Mode{Light, Dark}).Draw(t, "mode")
 		th := ui.NewSignal(New(Config{Seed: seed, Mode: mode}, false))
 		builds := 0
 		tt := ui.NewTester(func() { builds++; ProvideLive(th.Get); Button(ButtonSpec{Label: "Go", Key: "go", OnClick: func() {}}) }, 400, 300)
@@ -35,37 +35,39 @@ func TestAThemeChangeUpdatesTheElementsInPlace(t *testing.T) {
 }
 
 func TestTheThemeOfAWindowGoesWithItsContent(t *testing.T) {
-	shown, th := ui.NewSignal(true), New(Config{}, false)
-	var c *ui.Context
-	recorded := func() bool {
-		activeMu.RLock()
-		defer activeMu.RUnlock()
-		_, ok := active[c]
-		return ok
-	}
-	tt := ui.NewTester(func() {
-		c = ui.Current()
-		ui.DynamicOn(shown.Get, func(on bool) {
-			if on {
-				ProvideLive(func() *Theme { return th })
-			}
-		})
-	}, 200, 200)
-	tt.Frame()
-	if !recorded() {
-		t.Fatal("the window's theme is not recorded while its content shows it")
-	}
-	shown.Set(false)
-	tt.Frame()
-	if recorded() {
-		t.Fatal("the window's theme stayed recorded after its content went")
-	}
-	noUntracked(t, tt)
+	tear.Check(t, func(t *tear.T) {
+		shown, th := ui.NewSignal(true), New(Config{}, false)
+		var c *ui.Context
+		recorded := func() bool {
+			activeMu.RLock()
+			defer activeMu.RUnlock()
+			_, ok := active[c]
+			return ok
+		}
+		tt := ui.NewTester(func() {
+			c = ui.Current()
+			ui.DynamicOn(shown.Get, func(on bool) {
+				if on {
+					ProvideLive(func() *Theme { return th })
+				}
+			})
+		}, 200, 200)
+		tt.Frame()
+		if !recorded() {
+			t.Fatal("the window's theme is not recorded while its content shows it")
+		}
+		shown.Set(false)
+		tt.Frame()
+		if recorded() {
+			t.Fatal("the window's theme stayed recorded after its content went")
+		}
+		noUntracked(t, tt)
+	})
 }
 
 func TestFocusHoverAndRadiusSpringsFollowGeneratedTheme(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		mode, w := rapid.SampledFrom([]Mode{Light, Dark}).Draw(t, "mode"), rapid.Float32Range(180, 320).Draw(t, "width")
+	tear.Check(t, func(t *tear.T) {
+		mode, w := tear.SampledFrom([]Mode{Light, Dark}).Draw(t, "mode"), tear.Float32Range(180, 320).Draw(t, "width")
 		selected, th := ui.NewSignal(false), New(Config{Mode: mode}, false)
 		tt := ui.NewTester(func() {
 			Provide(th)
@@ -102,9 +104,9 @@ func TestFocusHoverAndRadiusSpringsFollowGeneratedTheme(t *testing.T) {
 // A row that a list makes later follows the window's theme, whichever parts
 // of the window came and went before.
 func TestAThemeOutlivesTheOtherPartsOfTheWindow(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		th := New(Config{Seed: style.RGB(rapid.Byte().Draw(t, "r"), rapid.Byte().Draw(t, "g"), rapid.Byte().Draw(t, "b")), Mode: Dark}, false)
-		parts := make([]*ui.Signal[int], rapid.IntRange(1, 4).Draw(t, "parts"))
+	tear.Check(t, func(t *tear.T) {
+		th := New(Config{Seed: style.RGB(tear.Byte().Draw(t, "r"), tear.Byte().Draw(t, "g"), tear.Byte().Draw(t, "b")), Mode: Dark}, false)
+		parts := make([]*ui.Signal[int], tear.IntRange(1, 4).Draw(t, "parts"))
 		for i := range parts {
 			parts[i] = ui.NewSignal(1)
 		}
@@ -128,9 +130,9 @@ func TestAThemeOutlivesTheOtherPartsOfTheWindow(t *testing.T) {
 			}
 		}, 200, 200)
 		tt.Frame()
-		for range rapid.IntRange(0, 12).Draw(t, "changes") {
-			part := rapid.SampledFrom(parts).Draw(t, "part")
-			if rapid.Bool().Draw(t, "goes") {
+		for range tear.IntRange(0, 12).Draw(t, "changes") {
+			part := tear.SampledFrom(parts).Draw(t, "part")
+			if tear.Bool().Draw(t, "goes") {
 				part.Set(0)
 			} else {
 				part.Set(part.Peek() + 1)

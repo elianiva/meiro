@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/settings"
 	"github.com/elianiva/meiro/youtube"
 )
 
-func resetAIFilterApp(t *rapid.T, a *app, r *resolved) {
+func resetAIFilterApp(t *tear.T, a *app, r *resolved) {
 	resetFakes()
 	t.Cleanup(resetFakes)
 	a.player.Stop()
@@ -36,31 +36,33 @@ func resetAIFilterApp(t *rapid.T, a *app, r *resolved) {
 }
 
 func TestExcludeAIGeneratedSettingIsSearchableAndSaved(t *testing.T) {
-	a := newTestApp(t)
-	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 900)
-	if err := tt.Click("Search settings"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("artificial intelligence")
-	mustShow(t, tt, "Exclude AI-generated songs")
-	if err := tt.Click("Exclude AI-generated songs"); err != nil {
-		t.Fatal(err)
-	}
-	a.saver.Wait()
-	if !a.settings.ExcludeAIGenerated || !settings.Load(a.saver.Path).ExcludeAIGenerated {
-		t.Fatal("the switch did not enable and save the AI filter")
-	}
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
+		a.router.Push("/settings")
+		tt := newTester(t, a.view, 1000, 900)
+		if err := tt.Click("Search settings"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type("artificial intelligence")
+		mustShow(t, tt, "Exclude AI-generated songs")
+		if err := tt.Click("Exclude AI-generated songs"); err != nil {
+			t.Fatal(err)
+		}
+		a.saver.Wait()
+		if !a.settings.ExcludeAIGenerated || !settings.Load(a.saver.Path).ExcludeAIGenerated {
+			t.Fatal("the switch did not enable and save the AI filter")
+		}
+	})
 }
 
 func TestExcludedSongsAreSkippedBeforeAudio(t *testing.T) {
 	a, r := playbackApp(t)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIFilterApp(t, a, r)
-		n, exclude := rapid.IntRange(2, 5).Draw(t, "tracks"), rapid.Bool().Draw(t, "exclude")
+		n, exclude := tear.IntRange(2, 5).Draw(t, "tracks"), tear.Bool().Draw(t, "exclude")
 		items := tracks("s0", "s1", "s2", "s3", "s4")[:n]
-		marked := append([]bool{true}, rapid.SliceOfN(rapid.Bool(), n-2, n-2).Draw(t, "marked")...)
+		marked := append([]bool{true}, tear.SliceOfN(tear.Bool(), n-2, n-2).Draw(t, "marked")...)
 		marked = append(marked, false)
 		for i, it := range items {
 			if marked[i] {
@@ -82,9 +84,9 @@ func TestExcludedSongsAreSkippedBeforeAudio(t *testing.T) {
 
 func TestAIFilterWaitsForTheNextTrackBeforeAnotherEnd(t *testing.T) {
 	a, r := tonesApp(t, 2)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIFilterApp(t, a, r)
-		n := rapid.IntRange(3, 5).Draw(t, "tracks")
+		n := tear.IntRange(3, 5).Draw(t, "tracks")
 		items := tracks("w0", "w1", "w2", "w3", "w4")[:n]
 		markFakeAI(items[1].VideoID)
 		a.settings.ExcludeAIGenerated = true
@@ -113,9 +115,9 @@ func TestAIFilterWaitsForTheNextTrackBeforeAnotherEnd(t *testing.T) {
 
 func TestEnablingAIFilterCancelsAnExcludedPreload(t *testing.T) {
 	a, r := tonesApp(t, 5)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIFilterApp(t, a, r)
-		pending := rapid.Bool().Draw(t, "pending")
+		pending := tear.Bool().Draw(t, "pending")
 		items := tracks("cur", "pre-marked", "after")
 		a.rememberAIDisclosure("pre-marked", youtube.AIAlteredOrGenerated)
 		a.play(items[0], items)
@@ -140,9 +142,9 @@ func TestEnablingAIFilterCancelsAnExcludedPreload(t *testing.T) {
 
 func TestAIFilterDropsASupersededLookup(t *testing.T) {
 	a, r := playbackApp(t)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIFilterApp(t, a, r)
-		n := rapid.IntRange(1, 4).Draw(t, "tracks")
+		n := tear.IntRange(1, 4).Draw(t, "tracks")
 		items := tracks("p0", "p1", "p2", "p3")[:n]
 		a.settings.ExcludeAIGenerated = true
 		drain := deferredRunner(a)
@@ -152,7 +154,7 @@ func TestAIFilterDropsASupersededLookup(t *testing.T) {
 		}
 		next := 0
 		if n > 1 {
-			next = rapid.IntRange(1, n-1).Draw(t, "next")
+			next = tear.IntRange(1, n-1).Draw(t, "next")
 			a.play(items[next], items[next:])
 		} else {
 			a.trackEnded()
@@ -171,12 +173,12 @@ func TestAFailedDisclosureRequestStillPlaysTheTrack(t *testing.T) {
 	a, r := playbackApp(t)
 	sw := &switchable{}
 	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: sw}})
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIFilterApp(t, a, r)
-		failure := rapid.SampledFrom([]string{"server", "offline", "empty"}).Draw(t, "failure")
+		failure := tear.SampledFrom([]string{"server", "offline", "empty"}).Draw(t, "failure")
 		sw.set(failure)
-		n := rapid.IntRange(1, 4).Draw(t, "tracks")
-		index := rapid.IntRange(0, n-1).Draw(t, "index")
+		n := tear.IntRange(1, 4).Draw(t, "tracks")
+		index := tear.IntRange(0, n-1).Draw(t, "index")
 		items := tracks("f0", "f1", "f2", "f3")[:n]
 		a.settings.ExcludeAIGenerated = true
 		a.playFrom(items[index], items, index, youtube.UpNextOptions{}, "")
@@ -191,9 +193,9 @@ func TestOnlyNewRecommendationBatchesAreBounded(t *testing.T) {
 	a, r := playbackApp(t)
 	music := &aiQueueMusic{}
 	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: music}})
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIFilterApp(t, a, r)
-		aiCount, humanBatch := rapid.IntRange(1, 6).Draw(t, "source"), rapid.IntRange(0, 3).Draw(t, "human batch")
+		aiCount, humanBatch := tear.IntRange(1, 6).Draw(t, "source"), tear.IntRange(0, 3).Draw(t, "human batch")
 		items := tracks("b0", "b1", "b2", "b3", "b4", "b5")[:aiCount]
 		for _, it := range items {
 			markFakeAI(it.VideoID)
@@ -214,9 +216,9 @@ func TestOnlyNewRecommendationBatchesAreBounded(t *testing.T) {
 
 func TestAIFilterScansTheQueuePastFourMarkedSongs(t *testing.T) {
 	a, r := playbackApp(t)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIFilterApp(t, a, r)
-		aiCount, human, repeat := rapid.IntRange(4, 8).Draw(t, "marked"), rapid.Bool().Draw(t, "human"), rapid.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
+		aiCount, human, repeat := tear.IntRange(4, 8).Draw(t, "marked"), tear.Bool().Draw(t, "human"), tear.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
 		items := tracks("m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7")[:aiCount]
 		for _, it := range items {
 			markFakeAI(it.VideoID)
@@ -262,14 +264,14 @@ func (m *aiAsks) RoundTrip(request *http.Request) (*http.Response, error) {
 	return fakeMusic{}.RoundTrip(request)
 }
 
-func aiAheadApp(t *testing.T) (*app, *resolved, *aiAsks) {
+func aiAheadApp(t testing.TB) (*app, *resolved, *aiAsks) {
 	a, r := tonesApp(t, 60)
 	asks := &aiAsks{}
 	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: asks}})
 	return a, r, asks
 }
 
-func resetAIAhead(t *rapid.T, a *app, r *resolved, asks *aiAsks) {
+func resetAIAhead(t *tear.T, a *app, r *resolved, asks *aiAsks) {
 	resetAIFilterApp(t, a, r)
 	a.stream.stop()
 	a.settings.ExcludeAIGenerated = true
@@ -281,10 +283,10 @@ func resetAIAhead(t *rapid.T, a *app, r *resolved, asks *aiAsks) {
 
 func TestTheNextSongIsCheckedWhileOnePlays(t *testing.T) {
 	a, r, asks := aiAheadApp(t)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIAhead(t, a, r, asks)
-		marked := append([]bool{false}, rapid.SliceOfN(rapid.Bool(), 1, 6).Draw(t, "marked")...)
-		loop := rapid.Bool().Draw(t, "repeat queue")
+		marked := append([]bool{false}, tear.SliceOfN(tear.Bool(), 1, 6).Draw(t, "marked")...)
+		loop := tear.Bool().Draw(t, "repeat queue")
 		items := tracks("n0", "n1", "n2", "n3", "n4", "n5", "n6")[:len(marked)]
 		wantAsks := map[string]int{}
 		want := -1
@@ -343,9 +345,9 @@ func TestTheNextSongIsCheckedWhileOnePlays(t *testing.T) {
 
 func TestNextWaitsForTheLookupThatIsOut(t *testing.T) {
 	a, r, asks := aiAheadApp(t)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIAhead(t, a, r, asks)
-		answer := rapid.SampledFrom([]string{"marked", "clean", "failed"}).Draw(t, "answer")
+		answer := tear.SampledFrom([]string{"marked", "clean", "failed"}).Draw(t, "answer")
 		items := tracks("o0", "o1", "o2")
 		if answer == "marked" {
 			markFakeAI("o1")
@@ -392,9 +394,9 @@ func TestNextWaitsForTheLookupThatIsOut(t *testing.T) {
 
 func TestAFailedLookupAheadIsNotRepeatedUntilTheSongStarts(t *testing.T) {
 	a, r, asks := aiAheadApp(t)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIAhead(t, a, r, asks)
-		polls, recovers := rapid.IntRange(1, 5).Draw(t, "polls"), rapid.Bool().Draw(t, "recovers")
+		polls, recovers := tear.IntRange(1, 5).Draw(t, "polls"), tear.Bool().Draw(t, "recovers")
 		items := tracks("q0", "q1", "q2")
 		markFakeAI("q1")
 		asks.hold = func(id string) error {
@@ -423,19 +425,19 @@ func TestAFailedLookupAheadIsNotRepeatedUntilTheSongStarts(t *testing.T) {
 
 func TestNoMarkedSongIsFetchedWhateverTheListenerDoes(t *testing.T) {
 	a, r, asks := aiAheadApp(t)
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		resetAIAhead(t, a, r, asks)
 		fresh := 0
 		song := func() youtube.MusicItem {
 			item := tracks(fmt.Sprintf("r%d", fresh))[0]
 			fresh++
-			if rapid.Bool().Draw(t, "marked") {
+			if tear.Bool().Draw(t, "marked") {
 				markFakeAI(item.VideoID)
 			}
 			return item
 		}
 		var items []youtube.MusicItem
-		for range rapid.IntRange(1, 6).Draw(t, "songs") {
+		for range tear.IntRange(1, 6).Draw(t, "songs") {
 			items = append(items, song())
 		}
 		var pending []func()
@@ -447,10 +449,10 @@ func TestNoMarkedSongIsFetchedWhateverTheListenerDoes(t *testing.T) {
 				first()
 			}
 		}
-		index := func() int { return rapid.IntRange(0, a.queue.len()-1).Draw(t, "index") }
+		index := func() int { return tear.IntRange(0, a.queue.len()-1).Draw(t, "index") }
 		a.play(items[0], items)
-		for range rapid.IntRange(5, 40).Draw(t, "steps") {
-			step := rapid.SampledFrom([]string{"work", "work", "finish work", "finish work", "poll", "poll", "hand over", "next", "hand over", "choose", "play next", "remove", "move", "shuffle", "repeat"}).Draw(t, "step")
+		for range tear.IntRange(5, 40).Draw(t, "steps") {
+			step := tear.SampledFrom([]string{"work", "work", "finish work", "finish work", "poll", "poll", "hand over", "next", "hand over", "choose", "play next", "remove", "move", "shuffle", "repeat"}).Draw(t, "step")
 			switch step {
 			case "work":
 				work()

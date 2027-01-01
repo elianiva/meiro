@@ -25,4 +25,5 @@ go_test(
         "rpc_test.go",
     ],
     embed = [":discordrpc"],
+    deps = ["//internal/tear"],
 )

@@ -4,14 +4,14 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestListenQualifiesAtItsThreshold(t *testing.T) {
 	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	rapid.Check(t, func(t *rapid.T) {
-		total := time.Duration(rapid.OneOf(rapid.SampledFrom([]int{0, 30, 31, 180, 480, 481}), rapid.IntRange(0, 600)).Draw(t, "total")) * time.Second
-		l := NewListen(Track{Artist: "A", Title: "T"}, rapid.Bool().Draw(t, "chosen"))
+	tear.Check(t, func(t *tear.T) {
+		total := time.Duration(tear.OneOf(tear.SampledFrom([]int{0, 30, 31, 180, 480, 481}), tear.IntRange(0, 600)).Draw(t, "total")) * time.Second
+		l := NewListen(Track{Artist: "A", Title: "T"}, tear.Bool().Draw(t, "chosen"))
 		qualified := 0
 		for i := 1; i <= 600; i++ {
 			if e := l.Observe(start.Add(time.Duration(i)*time.Second), time.Duration(i)*time.Second, total); e == Qualified {
@@ -38,10 +38,10 @@ func TestListenQualifiesAtItsThreshold(t *testing.T) {
 func TestListenCreditsOnlyForwardPlayback(t *testing.T) {
 	const step = 250 * time.Millisecond
 	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	rapid.Check(t, func(t *rapid.T) {
-		total := time.Duration(rapid.SampledFrom([]int{0, 30, 60, 180, 480}).Draw(t, "total")) * time.Second
-		l := NewListen(Track{Title: "T"}, rapid.Bool().Draw(t, "chosen"))
-		if rapid.Bool().Draw(t, "named") {
+	tear.Check(t, func(t *tear.T) {
+		total := time.Duration(tear.SampledFrom([]int{0, 30, 60, 180, 480}).Draw(t, "total")) * time.Second
+		l := NewListen(Track{Title: "T"}, tear.Bool().Draw(t, "chosen"))
+		if tear.Bool().Draw(t, "named") {
 			l.Track = Track{Artist: "A", Title: "T"}
 		}
 		now, pos := start, time.Duration(0)
@@ -74,43 +74,43 @@ func TestListenCreditsOnlyForwardPlayback(t *testing.T) {
 				t.Fatalf("event = %v, want %v (listened %s of %s)", e, want, listened, total)
 			}
 		}
-		t.Repeat(map[string]func(*rapid.T){
-			"play": func(t *rapid.T) {
-				for range rapid.IntRange(1, 8).Draw(t, "steps") {
+		t.Repeat(map[string]func(*tear.T){
+			"play": func(t *tear.T) {
+				for range tear.IntRange(1, 8).Draw(t, "steps") {
 					now, pos = now.Add(step), pos+step
 					observe(step)
 				}
 			},
-			"wait": func(t *rapid.T) {
-				now = now.Add(time.Duration(rapid.IntRange(3, 60).Draw(t, "wait")) * time.Second)
+			"wait": func(t *tear.T) {
+				now = now.Add(time.Duration(tear.IntRange(3, 60).Draw(t, "wait")) * time.Second)
 				linked = false
-				if rapid.Bool().Draw(t, "break") {
+				if tear.Bool().Draw(t, "break") {
 					l.Break()
 				}
 			},
-			"stall": func(t *rapid.T) {
-				for range rapid.IntRange(1, 8).Draw(t, "steps") {
+			"stall": func(t *tear.T) {
+				for range tear.IntRange(1, 8).Draw(t, "steps") {
 					now = now.Add(step)
 					observe(0)
 				}
 			},
-			"seek": func(t *rapid.T) {
-				pos = time.Duration(rapid.IntRange(0, 300).Draw(t, "to")) * time.Second
+			"seek": func(t *tear.T) {
+				pos = time.Duration(tear.IntRange(0, 300).Draw(t, "to")) * time.Second
 				l.Break()
 				linked = false
 			},
-			"jump": func(t *rapid.T) {
-				pos += time.Duration(rapid.IntRange(1, 60).Draw(t, "jump")) * time.Second
+			"jump": func(t *tear.T) {
+				pos += time.Duration(tear.IntRange(1, 60).Draw(t, "jump")) * time.Second
 				linked = false
 			},
-			"name": func(t *rapid.T) {
+			"name": func(t *tear.T) {
 				if l.Track.Valid() {
 					t.Skip()
 				}
 				l.Track = Track{Artist: "A", Title: "T"}
 			},
-			"learn": func(t *rapid.T) {
-				total = time.Duration(rapid.SampledFrom([]int{30, 60, 180, 480}).Draw(t, "total")) * time.Second
+			"learn": func(t *tear.T) {
+				total = time.Duration(tear.SampledFrom([]int{30, 60, 180, 480}).Draw(t, "total")) * time.Second
 			},
 		})
 	})

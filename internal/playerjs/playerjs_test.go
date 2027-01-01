@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 // fakeYouTube serves the iframe API, which names the current player, and the
@@ -57,13 +57,13 @@ func (f *fakeYouTube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // addRuntime puts a stand-in JavaScript runtime on PATH. It checks that it was
 // given the player, then answers with a rewrite whose n reverses its input and
 // whose sig upper-cases it. Each run adds a line to the returned file.
-func addRuntime(t *testing.T, names ...string) string {
+func addRuntime(t testing.TB, names ...string) string {
 	t.Helper()
 	return addRuntimeFor(t, `_result.n = n => n.split("").reverse().join(""); _result.sig = s => { if (s === "bad") throw "no solutions"; return s.toUpperCase(); };`, names...)
 }
 
 // addRuntimeFor is addRuntime with another rewrite, which has no single quotes.
-func addRuntimeFor(t *testing.T, rewrite string, names ...string) string {
+func addRuntimeFor(t testing.TB, rewrite string, names ...string) string {
 	t.Helper()
 	answer, err := json.Marshal(map[string]any{"type": "result", "responses": []any{}, "preprocessed_player": rewrite})
 	if err != nil {
@@ -89,7 +89,7 @@ printf '%s\n' '` + string(answer) + `'
 	return runs
 }
 
-func countRuns(t rapid.TB, runs string) int {
+func countRuns(t tear.TB, runs string) int {
 	t.Helper()
 	data, err := os.ReadFile(runs)
 	if os.IsNotExist(err) {
@@ -115,7 +115,7 @@ func expire(s *Solver) {
 }
 
 // challenge draws a challenge the way YouTube writes them: URL-safe base64.
-var challenge = rapid.StringMatching(`[A-Za-z0-9_-]{1,40}`)
+var challenge = tear.StringMatching(`[A-Za-z0-9_-]{1,40}`)
 
 func TestAPlayerIsRewrittenOncePerVersion(t *testing.T) {
 	runs := addRuntime(t, "node")
@@ -134,7 +134,7 @@ func TestAPlayerIsRewrittenOncePerVersion(t *testing.T) {
 	if player.SignatureTimestamp() != 20795 {
 		t.Fatalf("signature timestamp %d, want 20795", player.SignatureTimestamp())
 	}
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		in := challenge.Draw(t, "challenge")
 		reversed := []rune(in)
 		slices.Reverse(reversed)
@@ -181,7 +181,7 @@ func TestAPlayerIsRewrittenOncePerVersion(t *testing.T) {
 func TestThePlayerAtHandPlaysWhileTheNextOneIsPrepared(t *testing.T) {
 	const old, next = "1a2b3c4d", "5e6f7a8b"
 	runs := addRuntime(t, "node")
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		dir, err := os.MkdirTemp("", "playerjs")
 		if err != nil {
 			t.Fatal(err)
@@ -199,19 +199,19 @@ func TestThePlayerAtHandPlaysWhileTheNextOneIsPrepared(t *testing.T) {
 		if err := solver.Prepare(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if rapid.Bool().Draw(t, "unusable") {
+		if tear.Bool().Draw(t, "unusable") {
 			// A version between them whose rewrite does not run must not push out the old one.
 			if err := save(dir, "0f0f0f0f-20795.js", "(("); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if rapid.Bool().Draw(t, "relaunched") {
+		if tear.Bool().Draw(t, "relaunched") {
 			solver = New(server.URL)
 			solver.UseDir(dir)
 		}
 		expire(solver)
 
-		changed, broken := rapid.Bool().Draw(t, "changed"), rapid.Bool().Draw(t, "broken")
+		changed, broken := tear.Bool().Draw(t, "changed"), tear.Bool().Draw(t, "broken")
 		youtube.mu.Lock()
 		youtube.hold, youtube.broken = hold, broken
 		if changed {
@@ -222,12 +222,12 @@ func TestThePlayerAtHandPlaysWhileTheNextOneIsPrepared(t *testing.T) {
 		ran := countRuns(t, runs)
 
 		var used *Player
-		for range rapid.IntRange(1, 4).Draw(t, "songs") {
+		for range tear.IntRange(1, 4).Draw(t, "songs") {
 			if used, err = solver.Player(ctx); err != nil || used.Hash() != old {
 				t.Fatalf("during the check, got player %v, %v; want the one at hand", used, err)
 			}
 		}
-		doubted := rapid.Bool().Draw(t, "doubted")
+		doubted := tear.Bool().Draw(t, "doubted")
 		waited := make(chan string, 1)
 		if doubted {
 			solver.Doubt(old)
@@ -311,10 +311,10 @@ func TestATrimmedPlayerAnswersLikeTheWholeOne(t *testing.T) {
 	if err != nil || strings.Contains(string(trimmed), "NEVER CALLED") {
 		t.Fatalf("the trimmed player is %q, %v; want no function that never runs", trimmed, err)
 	}
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		solver := New(server.URL)
 		solver.UseDir(dir)
-		if rapid.Bool().Draw(t, "prepared") {
+		if tear.Bool().Draw(t, "prepared") {
 			if err := solver.Prepare(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -323,7 +323,7 @@ func TestATrimmedPlayerAnswersLikeTheWholeOne(t *testing.T) {
 		if err != nil || player.SignatureTimestamp() != 20795 {
 			t.Fatalf("got player %v, %v", player, err)
 		}
-		for _, in := range rapid.SliceOfN(rapid.StringMatching(`(zz)?[A-Za-z0-9_-]{1,40}`), 1, 6).Draw(t, "challenges") {
+		for _, in := range tear.SliceOfN(tear.StringMatching(`(zz)?[A-Za-z0-9_-]{1,40}`), 1, 6).Draw(t, "challenges") {
 			reversed := []rune(in)
 			slices.Reverse(reversed)
 			wantN, wantSig := string(reversed), strings.ToUpper(in)
@@ -343,23 +343,27 @@ func TestATrimmedPlayerAnswersLikeTheWholeOne(t *testing.T) {
 }
 
 func TestQuickJSRewritesThePlayerWithoutNode(t *testing.T) {
-	runs := addRuntime(t, "qjs")
-	server := httptest.NewServer(&fakeYouTube{hash: "1a2b3c4d"})
-	t.Cleanup(server.Close)
-	player, err := New(server.URL).Player(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, err := player.N("abc"); n != "cba" || err != nil || countRuns(t, runs) != 1 {
-		t.Errorf("N = %q, %v after %d QuickJS runs; want cba after one", n, err, countRuns(t, runs))
-	}
+	tear.Check(t, func(t *tear.T) {
+		runs := addRuntime(t, "qjs")
+		server := httptest.NewServer(&fakeYouTube{hash: "1a2b3c4d"})
+		t.Cleanup(server.Close)
+		player, err := New(server.URL).Player(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := player.N("abc"); n != "cba" || err != nil || countRuns(t, runs) != 1 {
+			t.Errorf("N = %q, %v after %d QuickJS runs; want cba after one", n, err, countRuns(t, runs))
+		}
+	})
 }
 
 func TestNoRuntimeIsReported(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	server := httptest.NewServer(&fakeYouTube{hash: "1a2b3c4d"})
-	t.Cleanup(server.Close)
-	if _, err := New(server.URL).Player(context.Background()); err == nil || !strings.Contains(err.Error(), ErrNoRuntime.Error()) {
-		t.Errorf("without Node.js or QuickJS, Player returned %v; want %v", err, ErrNoRuntime)
-	}
+	tear.Check(t, func(t *tear.T) {
+		t.Setenv("PATH", t.TempDir())
+		server := httptest.NewServer(&fakeYouTube{hash: "1a2b3c4d"})
+		t.Cleanup(server.Close)
+		if _, err := New(server.URL).Player(context.Background()); err == nil || !strings.Contains(err.Error(), ErrNoRuntime.Error()) {
+			t.Errorf("without Node.js or QuickJS, Player returned %v; want %v", err, ErrNoRuntime)
+		}
+	})
 }

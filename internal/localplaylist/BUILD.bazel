@@ -16,7 +16,7 @@ go_test(
     srcs = ["localplaylist_test.go"],
     embed = [":localplaylist"],
     deps = [
+        "//internal/tear",
         "//youtube",
-        "@net_pgregory_rapid//:rapid",
     ],
 )

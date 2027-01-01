@@ -1,0 +1,16 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "tear",
+    testonly = True,
+    srcs = [
+        "check.go",
+        "gen.go",
+        "host.go",
+    ],
+    # Every test that imports this package gets the pinned CLI with it.
+    data = ["@tear//:cli"],
+    importpath = "github.com/elianiva/meiro/internal/tear",
+    visibility = ["//:__subpackages__"],
+    x_defs = {"bazelCLI": "$(rlocationpath @tear//:cli)"},
+)

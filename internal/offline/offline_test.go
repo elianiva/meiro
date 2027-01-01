@@ -8,20 +8,20 @@ import (
 	"slices"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/youtube"
 )
 
 func TestRemoveCollectionKeepsWantedSongs(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		ids := rapid.SliceOfNDistinct(rapid.StringN(1, 3, 4), 1, 4, rapid.ID).Draw(t, "songs")
-		single, keep := rapid.SliceOf(rapid.SampledFrom(ids)).Draw(t, "single"), rapid.SliceOf(rapid.SampledFrom(ids)).Draw(t, "keep")
+	tear.Check(t, func(t *tear.T) {
+		ids := tear.SliceOfNDistinct(tear.StringN(1, 3, 4), 1, 4, tear.ID).Draw(t, "songs")
+		single, keep := tear.SliceOf(tear.SampledFrom(ids)).Draw(t, "single"), tear.SliceOf(tear.SampledFrom(ids)).Draw(t, "keep")
 		var lib Library
 		for _, id := range slices.Backward(ids) {
 			lib.Add(Song{Item: youtube.MusicItem{VideoID: id, Title: id}, File: id, Single: slices.Contains(single, id)})
 		}
-		repeats := rapid.SliceOf(rapid.SampledFrom(ids)).Draw(t, "repeats")
+		repeats := tear.SliceOf(tear.SampledFrom(ids)).Draw(t, "repeats")
 		lib.Collections = []Collection{{Item: youtube.MusicItem{BrowseID: "VLPLkeep"}, Tracks: keep}, {Item: youtube.MusicItem{BrowseID: "VLPLdrop"}, Tracks: slices.Concat(ids, repeats)}}
 		saving := lib // a Writer may still be encoding it
 		stays := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !slices.Contains(keep, id) && !slices.Contains(single, id) })
@@ -41,9 +41,9 @@ func TestRemoveCollectionKeepsWantedSongs(t *testing.T) {
 }
 
 func TestReadKeepsListedSongsAndSweepsUnlistedAudio(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
-		dir, keys := t.TempDir(), rapid.SliceOfNDistinct(rapid.StringMatching(`[0-9a-f]{64}`), 2, 2, rapid.ID).Draw(rt, "keys")
-		vid, listed, unlisted := rapid.StringN(1, 4, 8).Draw(rt, "vid"), keys[0]+".webm", keys[1]+".m4a"
+	tear.Check(t, func(rt *tear.T) {
+		dir, keys := t.TempDir(), tear.SliceOfNDistinct(tear.StringMatching(`[0-9a-f]{64}`), 2, 2, tear.ID).Draw(rt, "keys")
+		vid, listed, unlisted := tear.StringN(1, 4, 8).Draw(rt, "vid"), keys[0]+".webm", keys[1]+".m4a"
 		for _, name := range []string{listed, unlisted, "notes.txt"} {
 			if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
 				rt.Fatal(err)
@@ -61,12 +61,12 @@ func TestReadKeepsListedSongsAndSweepsUnlistedAudio(t *testing.T) {
 }
 
 func TestADamagedIndexNeverCostsTheAudio(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		dir, err := os.MkdirTemp(t.TempDir(), "")
 		if err != nil {
 			rt.Fatal(err)
 		}
-		keys := rapid.SliceOfNDistinct(rapid.StringMatching(`[0-9a-f]{64}`), 2, 5, rapid.ID).Draw(rt, "keys")
+		keys := tear.SliceOfNDistinct(tear.StringMatching(`[0-9a-f]{64}`), 2, 5, tear.ID).Draw(rt, "keys")
 		var lib Library
 		for _, key := range keys[1:] {
 			lib.Add(Song{Item: youtube.MusicItem{VideoID: key[:11], Title: key}, File: key + ".webm"})
@@ -79,9 +79,9 @@ func TestADamagedIndexNeverCostsTheAudio(t *testing.T) {
 		if err != nil {
 			rt.Fatal(err)
 		}
-		cut := rapid.IntRange(0, len(damaged)-1).Draw(rt, "cut")
-		unreadable := rapid.Bool().Draw(rt, "unreadable")
-		if damaged = damaged[:cut]; rapid.Bool().Draw(rt, "zeros") {
+		cut := tear.IntRange(0, len(damaged)-1).Draw(rt, "cut")
+		unreadable := tear.Bool().Draw(rt, "unreadable")
+		if damaged = damaged[:cut]; tear.Bool().Draw(rt, "zeros") {
 			damaged = make([]byte, cut)
 		}
 		if err := os.WriteFile(index, damaged, 0o600); err != nil {
@@ -97,9 +97,9 @@ func TestADamagedIndexNeverCostsTheAudio(t *testing.T) {
 				rt.Fatal(err)
 			}
 		}
-		for range rapid.IntRange(2, 4).Draw(rt, "launches") {
+		for range tear.IntRange(2, 4).Draw(rt, "launches") {
 			read := Read(dir)
-			if rapid.Bool().Draw(rt, "save") {
+			if tear.Bool().Draw(rt, "save") {
 				read.Add(Song{Item: youtube.MusicItem{VideoID: "new"}, File: keys[0] + ".webm"})
 				if err := Write(dir, read); err != nil {
 					rt.Fatal(err)
@@ -122,8 +122,8 @@ func TestADamagedIndexNeverCostsTheAudio(t *testing.T) {
 }
 
 func TestChangingTracksLeavesASaveInProgressAlone(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		tracks := rapid.SliceOfN(rapid.StringN(1, 4, 8), 1, 4).Draw(t, "tracks")
+	tear.Check(t, func(t *tear.T) {
+		tracks := tear.SliceOfN(tear.StringN(1, 4, 8), 1, 4).Draw(t, "tracks")
 		lib := Library{Collections: []Collection{{Item: youtube.MusicItem{BrowseID: "VLPLa"}, Tracks: slices.Clone(tracks)}}}
 		saving := lib
 		if !lib.SetCollectionTracks("VLPLa", append(slices.Clone(tracks), "added")) {

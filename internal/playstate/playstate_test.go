@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/youtube"
 )
 
-func expect(t rapid.TB, ok bool, format string, args ...any) {
+func expect(t tear.TB, ok bool, format string, args ...any) {
 	if !ok {
 		t.Fatalf(format, args...)
 	}
@@ -23,28 +23,28 @@ func expect(t rapid.TB, ok bool, format string, args ...any) {
 func TestWriterAndLoadRoundTripWindowedQueuesWithUnknownDurationsAndPosition(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "playback.json")
 	empty := func(p string) bool { s := Load(p); return s.Empty() }
-	rapid.Check(t, func(t *rapid.T) {
-		items := rapid.SliceOfNDistinct(rapid.Custom(func(t *rapid.T) youtube.MusicItem {
-			return youtube.MusicItem{VideoID: fmt.Sprintf("v%d", rapid.IntRange(0, 999).Draw(t, "id")), Title: rapid.String().Draw(t, "title"), Duration: rapid.SampledFrom([]string{"", "live", "?"}).Draw(t, "duration"), Byline: rapid.Ptr(rapid.Just(youtube.TrackByline{Parts: []youtube.BylinePart{{Text: "Band", BrowseID: "UCband"}, {Text: " • "}, {Text: "Record", BrowseID: "MPREb_x"}}}), true).Draw(t, "byline")}
+	tear.Check(t, func(t *tear.T) {
+		items := tear.SliceOfNDistinct(tear.Custom(func(t *tear.T) youtube.MusicItem {
+			return youtube.MusicItem{VideoID: fmt.Sprintf("v%d", tear.IntRange(0, 999).Draw(t, "id")), Title: tear.String().Draw(t, "title"), Duration: tear.SampledFrom([]string{"", "live", "?"}).Draw(t, "duration"), Byline: tear.Ptr(tear.Just(youtube.TrackByline{Parts: []youtube.BylinePart{{Text: "Band", BrowseID: "UCband"}, {Text: " • "}, {Text: "Record", BrowseID: "MPREb_x"}}}), true).Draw(t, "byline")}
 		}), 1, 60, func(i youtube.MusicItem) string { return i.VideoID }).Draw(t, "items")
-		index := rapid.IntRange(0, len(items)-1).Draw(t, "index")
+		index := tear.IntRange(0, len(items)-1).Draw(t, "index")
 		start := max(index-MaxHistoryItems, 0)
-		s := State{Items: items, Index: index, RecStart: rapid.IntRange(0, len(items)-1).Draw(t, "rec"), Source: rapid.String().Draw(t, "source"), Position: time.Duration(rapid.Int64Range(0, int64(time.Hour)).Draw(t, "position"))}
-		s.PlayNext = rapid.SampledFrom([]string{"", items[start].VideoID}).Draw(t, "next")
+		s := State{Items: items, Index: index, RecStart: tear.IntRange(0, len(items)-1).Draw(t, "rec"), Source: tear.String().Draw(t, "source"), Position: time.Duration(tear.Int64Range(0, int64(time.Hour)).Draw(t, "position"))}
+		s.PlayNext = tear.SampledFrom([]string{"", items[start].VideoID}).Draw(t, "next")
 		w := Writer{Path: path}
 		w.Save(s)
 		w.Wait()
 		got := Load(path)
 		expect(t, reflect.DeepEqual(got.Items, items[start:]) && got.Index == index-start && got.RecStart == max(s.RecStart-start, 0) && got.PlayNext == s.PlayNext && got.Source == s.Source && got.Position == s.Position, "loaded %+v, want %+v", got, s)
-		expect(t, os.WriteFile(path, []byte("not json "+rapid.String().Draw(t, "garbage")), 0o600) == nil && empty(path), "garbage state restored")
+		expect(t, os.WriteFile(path, []byte("not json "+tear.String().Draw(t, "garbage")), 0o600) == nil && empty(path), "garbage state restored")
 		expect(t, empty(path+".missing"), "missing state restored")
 	})
 }
 
 func TestRestoreDropsGeneratedUpcomingVideosAndKeepsTheSavedIndex(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		items := rapid.SliceOfN(rapid.Map(rapid.SampledFrom([]string{"a", "b", "c", ""}), func(id string) youtube.MusicItem { return youtube.MusicItem{VideoID: id} }), 1, 5).Draw(t, "items")
-		index := rapid.IntRange(-1, len(items)+1).Draw(t, "index")
+	tear.Check(t, func(t *tear.T) {
+		items := tear.SliceOfN(tear.Map(tear.SampledFrom([]string{"a", "b", "c", ""}), func(id string) youtube.MusicItem { return youtube.MusicItem{VideoID: id} }), 1, 5).Draw(t, "items")
+		index := tear.IntRange(-1, len(items)+1).Draw(t, "index")
 		got := State{Items: items, Index: index, RecStart: -1}.sanitize()
 		if index < 0 || index >= len(items) || items[index].VideoID == "" {
 			expect(t, got.Empty(), "invalid current track restored %+v", got)
@@ -67,7 +67,7 @@ func TestAPositionAppliesOnlyToTheQueueItWasSavedFor(t *testing.T) {
 		own, moved           time.Duration // the position in the queue's file and in the other
 		queueSave, movedSave int           // the save of the queue that each file belongs to
 	}
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		_ = os.Remove(path)
 		_ = os.RemoveAll(beside)
 		w := Writer{Path: path}
@@ -83,18 +83,18 @@ func TestAPositionAppliesOnlyToTheQueueItWasSavedFor(t *testing.T) {
 			now.position, _ = os.ReadFile(beside)
 			versions = append(versions, now)
 		}
-		for i := range rapid.IntRange(2, 8).Draw(t, "saves") {
-			position := time.Duration(rapid.Int64Range(1, int64(time.Hour)).Draw(t, "position"))
-			if i == 0 || rapid.Bool().Draw(t, "queue changed") {
+		for i := range tear.IntRange(2, 8).Draw(t, "saves") {
+			position := time.Duration(tear.Int64Range(1, int64(time.Hour)).Draw(t, "position"))
+			if i == 0 || tear.Bool().Draw(t, "queue changed") {
 				// Queues of the same songs, so only the stamp tells them apart.
-				now.index, now.own, now.queueSave = rapid.IntRange(0, 2).Draw(t, "index"), position, i
+				now.index, now.own, now.queueSave = tear.IntRange(0, 2).Draw(t, "index"), position, i
 				waiting = 0
 				w.Save(State{Items: []youtube.MusicItem{{VideoID: "a"}, {VideoID: "a"}, {VideoID: "b"}}, RecStart: -1, Index: now.index, Position: position})
 			} else {
 				w.SavePosition(position)
 				waiting = position
 			}
-			if !rapid.Bool().Draw(t, "saved again before the write") {
+			if !tear.Bool().Draw(t, "saved again before the write") {
 				write()
 			}
 		}
@@ -107,10 +107,10 @@ func TestAPositionAppliesOnlyToTheQueueItWasSavedFor(t *testing.T) {
 		got := Load(path)
 		expect(t, len(got.Items) == 3 && got.Index == now.index && got.Position == want, "loaded %d at %v, want %d at %v", got.Index, got.Position, now.index, want)
 
-		queue := rapid.SampledFrom(versions).Draw(t, "queue file")
-		other := rapid.SampledFrom(versions).Draw(t, "position file")
+		queue := tear.SampledFrom(versions).Draw(t, "queue file")
+		other := tear.SampledFrom(versions).Draw(t, "position file")
 		data, want := other.position, queue.own
-		damage := rapid.SampledFrom([]string{"none", "truncated", "missing", "a folder"}).Draw(t, "damage")
+		damage := tear.SampledFrom([]string{"none", "truncated", "missing", "a folder"}).Draw(t, "damage")
 		if data == nil {
 			damage = "missing"
 		}
@@ -122,7 +122,7 @@ func TestAPositionAppliesOnlyToTheQueueItWasSavedFor(t *testing.T) {
 			}
 			expect(t, os.WriteFile(beside, data, 0o400) == nil, "writing the position")
 		case "truncated":
-			data = data[:rapid.IntRange(0, len(data)-1).Draw(t, "length")]
+			data = data[:tear.IntRange(0, len(data)-1).Draw(t, "length")]
 			expect(t, os.WriteFile(beside, data, 0o600) == nil, "writing the position")
 		case "a folder":
 			expect(t, os.Mkdir(beside, 0o700) == nil, "making the folder")
@@ -136,7 +136,7 @@ func TestAQueueThatCouldNotBeWrittenIsWrittenWithTheNextPosition(t *testing.T) {
 	root := t.TempDir()
 	folder := filepath.Join(root, "folder")
 	path := filepath.Join(folder, "playback.json")
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		_ = os.RemoveAll(folder)
 		_ = os.RemoveAll(folder + ".away")
 		w := Writer{Path: path}
@@ -152,7 +152,7 @@ func TestAQueueThatCouldNotBeWrittenIsWrittenWithTheNextPosition(t *testing.T) {
 			w.SavePosition(position)
 			w.Wait()
 		}
-		for range rapid.IntRange(0, 3).Draw(t, "refused positions") {
+		for range tear.IntRange(0, 3).Draw(t, "refused positions") {
 			move()
 		}
 		expect(t, os.Remove(folder) == nil && os.Rename(folder+".away", folder) == nil, "freeing the folder")

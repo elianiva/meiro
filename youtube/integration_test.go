@@ -9,16 +9,16 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestBrowseHeadingUsesThePagesOwnCover(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		shape := rapid.SampledFrom([]string{"nested", "header", "empty"}).Draw(t, "shape")
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
-		title := rapid.StringMatching(`[A-Za-z0-9 ]{0,8}`).Draw(t, "title")
+	tear.Check(t, func(t *tear.T) {
+		shape := tear.SampledFrom([]string{"nested", "header", "empty"}).Draw(t, "shape")
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+		title := tear.StringMatching(`[A-Za-z0-9 ]{0,8}`).Draw(t, "title")
 		coverURL, smallURL, portraitURL, relatedURL, trackURL := "https://img.test/cover"+suffix, "https://img.test/small"+suffix, "https://img.test/portrait"+suffix, "https://img.test/related"+suffix, "https://img.test/track"+suffix
-		includeHeader, includeTitle, includeCover, hasPortrait := rapid.Bool().Draw(t, "header"), rapid.Bool().Draw(t, "title"), rapid.Bool().Draw(t, "cover"), rapid.Bool().Draw(t, "portrait")
+		includeHeader, includeTitle, includeCover, hasPortrait := tear.Bool().Draw(t, "header"), tear.Bool().Draw(t, "title"), tear.Bool().Draw(t, "cover"), tear.Bool().Draw(t, "portrait")
 		titleField, coverField, portraitField := "", "", ""
 		if includeTitle {
 			titleField = fmt.Sprintf(`,"title":{"runs":[{"text":%q}]}`, title)
@@ -34,7 +34,7 @@ func TestBrowseHeadingUsesThePagesOwnCover(t *testing.T) {
 		if includeHeader {
 			header = fmt.Sprintf(`{"musicResponsiveHeaderRenderer":{%s}}`, fields)
 		}
-		key := rapid.SampledFrom([]string{"musicDetailHeaderRenderer", "musicImmersiveHeaderRenderer", "musicResponsiveHeaderRenderer"}).Draw(t, "renderer")
+		key := tear.SampledFrom([]string{"musicDetailHeaderRenderer", "musicImmersiveHeaderRenderer", "musicResponsiveHeaderRenderer"}).Draw(t, "renderer")
 		nested := fmt.Sprintf(`{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[%s]}}}}],"secondaryContents":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{"contents":[{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":%q},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Album track"}]}}}],"thumbnail":{"thumbnails":[{"url":%q}]}}}]}},{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"Related"}]},"thumbnail":{"thumbnails":[{"url":%q}]}}}]}}}}}`, header, "track"+suffix, trackURL, relatedURL)
 		body := map[string]string{"nested": nested, "header": fmt.Sprintf(`{"header":{%q:{%s}}}`, key, fields), "empty": `{}`}[shape]
 		got := browseResult(decodeResponse([]byte(body)))
@@ -57,12 +57,12 @@ func TestBrowseHeadingUsesThePagesOwnCover(t *testing.T) {
 }
 
 func TestGetAlbumCreditsTracksWithTheHeaderArtists(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
 		albumID, title := "MPREb_"+suffix, "Album "+suffix
 		type artist struct{ name, id string }
 		artists := []artist{{"First " + suffix, "UCfirst" + suffix}}
-		if rapid.Bool().Draw(t, "duet") {
+		if tear.Bool().Draw(t, "duet") {
 			artists = append(artists, artist{"Second " + suffix, "UCsecond" + suffix})
 		}
 		var runs []string
@@ -73,11 +73,11 @@ func TestGetAlbumCreditsTracksWithTheHeaderArtists(t *testing.T) {
 			runs = append(runs, fmt.Sprintf(`{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}`, a.name, a.id))
 		}
 		field := `"straplineTextOne":{"runs":[` + strings.Join(runs, ",") + `]}`
-		if rapid.Bool().Draw(t, "inSubtitle") {
+		if tear.Bool().Draw(t, "inSubtitle") {
 			field = `"subtitle":{"runs":[{"text":"Album"},{"text":" • "},` + strings.Join(runs, ",") + `,{"text":" • "},{"text":"2024"}]}`
 		}
 		header := fmt.Sprintf(`{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":%q}]},%s}}`, title, field)
-		own := rapid.SliceOfN(rapid.Bool(), 1, 4).Draw(t, "ownCredits")
+		own := tear.SliceOfN(tear.Bool(), 1, 4).Draw(t, "ownCredits")
 		var rows []string
 		for i, credited := range own {
 			second := ""
@@ -88,7 +88,7 @@ func TestGetAlbumCreditsTracksWithTheHeaderArtists(t *testing.T) {
 		}
 		shelf := `{"musicShelfRenderer":{"contents":[` + strings.Join(rows, ",") + `]}}`
 		body := `{"header":` + header + `,"contents":` + shelf + `}`
-		if rapid.Bool().Draw(t, "nested") {
+		if tear.Bool().Draw(t, "nested") {
 			body = `{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[` + header + `]}}}}],"secondaryContents":{"sectionListRenderer":{"contents":[` + shelf + `]}}}}}`
 		}
 		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -138,17 +138,17 @@ func TestGetAlbumCreditsTracksWithTheHeaderArtists(t *testing.T) {
 }
 
 func TestGetHistoryReadsShelvesAndPlays(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
 		var shelves, wantTitles, want []string
-		for s := range rapid.IntRange(1, 3).Draw(t, "sections") {
+		for s := range tear.IntRange(1, 3).Draw(t, "sections") {
 			sectionTitle := fmt.Sprintf("Shelf %d %s", s, suffix)
 			want = append(want, fmt.Sprintf("%d|section|%s", s, sectionTitle))
 			var rows []string
-			for i := range rapid.IntRange(0, 3).Draw(t, "plays") {
+			for i := range tear.IntRange(0, 3).Draw(t, "plays") {
 				video, title := fmt.Sprintf("v%d_%d%s", s, i, suffix), fmt.Sprintf("Song %d %d", s, i)
 				artist, album := fmt.Sprintf("Artist %d", i), fmt.Sprintf("Album %d", s)
-				duration := fmt.Sprintf("%d:%02d", rapid.IntRange(0, 9).Draw(t, "minutes"), rapid.IntRange(0, 59).Draw(t, "seconds"))
+				duration := fmt.Sprintf("%d:%02d", tear.IntRange(0, 9).Draw(t, "minutes"), tear.IntRange(0, 59).Draw(t, "seconds"))
 				thumb := "https://img.test/" + video
 				rows = append(rows, fmt.Sprintf(`{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":%q},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q},{"text":" • "},{"text":%q}]}}}],"thumbnail":{"thumbnails":[{"url":%q}]},"fixedColumns":[{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":%q}]}}}]}}`, video, title, artist, album, thumb, duration))
 				want = append(want, fmt.Sprintf("%d|%s|%s|%s|%s|%s", s, video, title, artist+" • "+album, duration, thumb))
@@ -181,8 +181,8 @@ func TestGetHistoryReadsShelvesAndPlays(t *testing.T) {
 }
 
 func TestContinueBrowseReusesIssuedVisitorData(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
 		visitorData, token, sectionTitle, itemTitle, video := "visitor-"+suffix, "cont-"+suffix, "More "+suffix, "More Ambient "+suffix, "vid"+suffix
 		var headers, paths, reqBody []string
 		bodies := [2]string{fmt.Sprintf(`{"responseContext":{"visitorData":%q},"contents":{"sectionListRenderer":{"contents":[]}}}`, visitorData), fmt.Sprintf(`{"continuationContents":{"sectionListContinuation":{"contents":[{"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":%q}]}}},"contents":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":%q}]},"subtitle":{"runs":[{"text":"Someone"}]},"navigationEndpoint":{"watchEndpoint":{"videoId":%q}}}}]}}]}}}`, sectionTitle, itemTitle, video)}
@@ -205,8 +205,8 @@ func TestContinueBrowseReusesIssuedVisitorData(t *testing.T) {
 }
 
 func TestBrowseReadsTheTokenYouTubeAppendsWithItsItems(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,6}`).Draw(t, "suffix")
 		video, title, token := "v"+suffix, "Track "+suffix, "more-"+suffix
 		page := fmt.Sprintf(`{"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":%q},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q}]}}}]}},{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":%q,"request":"CONTINUATION_REQUEST_TYPE_BROWSE"}}}}]}}]}`, video, title, token)
 		result := browseResult(decodeResponse([]byte(page)))
@@ -221,8 +221,8 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestUnreachableIsToldFromABadAnswer(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		status, body := rapid.IntRange(400, 599).Draw(t, "status"), rapid.SampledFrom([]string{"boom", "<html>error</html>", ""}).Draw(t, "body")
+	tear.Check(t, func(t *tear.T) {
+		status, body := tear.IntRange(400, 599).Draw(t, "status"), tear.SampledFrom([]string{"boom", "<html>error</html>", ""}).Draw(t, "body")
 		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		})}})

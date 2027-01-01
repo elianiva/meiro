@@ -8,21 +8,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/youtube"
 )
-
-type likeRapidTB struct {
-	testing.TB
-	rt *rapid.T
-}
-
-func (b likeRapidTB) Cleanup(f func())                  { b.rt.Cleanup(f) }
-func (b likeRapidTB) Helper()                           { b.rt.Helper() }
-func (b likeRapidTB) Fatal(args ...any)                 { b.rt.Fatal(args...) }
-func (b likeRapidTB) Fatalf(format string, args ...any) { b.rt.Fatalf(format, args...) }
-func (b likeRapidTB) Errorf(format string, args ...any) { b.rt.Errorf(format, args...) }
 
 func likeApp(t testing.TB, signedIn bool) *app {
 	a := newTestApp(t)
@@ -87,11 +76,10 @@ func TestRatingControlsToggleBackToTheirStart(t *testing.T) {
 	for _, surface := range []string{"menu", "heart", "mini"} {
 		apps[surface], testers[surface] = likeSurfaceApp(t, true, surface)
 	}
-	rapid.Check(t, func(rt *rapid.T) {
-		bt := likeRapidTB{t, rt}
-		surface := rapid.SampledFrom([]string{"menu", "heart", "mini"}).Draw(rt, "surface")
-		start := rapid.SampledFrom(likeRated).Draw(rt, "start")
-		first := rapid.SampledFrom(likeRated[2:]).Draw(rt, "first")
+	tear.Check(t, func(rt *tear.T) {
+		surface := tear.SampledFrom([]string{"menu", "heart", "mini"}).Draw(rt, "surface")
+		start := tear.SampledFrom(likeRated).Draw(rt, "start")
+		first := tear.SampledFrom(likeRated[2:]).Draw(rt, "first")
 		a, tt := apps[surface], testers[surface]
 		resetFakes()
 		a.menu.close()
@@ -110,7 +98,7 @@ func TestRatingControlsToggleBackToTheirStart(t *testing.T) {
 			}
 			switch {
 			case surface == "menu":
-				openTrackMenu(bt, tt, "Album Track One")
+				openTrackMenu(rt, tt, "Album Track One")
 			case label == "Remove dislike":
 				label = "Remove dislike from Album Track One"
 			default:
@@ -138,10 +126,9 @@ func TestARejectedRatingChangeIsTakenBack(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a, tt := likeSurfaceApp(t, true, "menu")
 	run := a.run
-	rapid.Check(t, func(rt *rapid.T) {
-		bt := likeRapidTB{t, rt}
-		start := rapid.SampledFrom(likeRated).Draw(rt, "start")
-		rating := rapid.SampledFrom(likeRated[2:]).Draw(rt, "rating")
+	tear.Check(t, func(rt *tear.T) {
+		start := tear.SampledFrom(likeRated).Draw(rt, "start")
+		rating := tear.SampledFrom(likeRated[2:]).Draw(rt, "rating")
 		resetFakes()
 		refuseWrites.Store(true)
 		a.menu.close()
@@ -150,7 +137,7 @@ func TestARejectedRatingChangeIsTakenBack(t *testing.T) {
 		tt.Frame()
 		var held []func()
 		a.run = func(work func()) { held = append(held, work) }
-		openTrackMenu(bt, tt, "Album Track One")
+		openTrackMenu(rt, tt, "Album Track One")
 		label := likeActions[rating][0]
 		if start == rating {
 			label = likeActions[rating][1]
@@ -163,7 +150,7 @@ func TestARejectedRatingChangeIsTakenBack(t *testing.T) {
 		}
 		item := func() youtube.LikeStatus { return a.page.Peek().feed.sections[0].Items[0].Like }
 		must(rt, item() == after, "%s left %v before the write answered, want %v", label, item(), after)
-		openTrackMenu(bt, tt, "Album Track One")
+		openTrackMenu(rt, tt, "Album Track One")
 		label = likeActions[rating][0]
 		if after == rating {
 			label = likeActions[rating][1]
@@ -186,8 +173,8 @@ func TestThePlayerHeartShowsWhatYouTubeReported(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a, tt := likeSurfaceApp(t, true, "heart")
 	a.settings.AutoPlay = true
-	rapid.Check(t, func(rt *rapid.T) {
-		i := rapid.IntRange(0, 2).Draw(rt, "reported")
+	tear.Check(t, func(rt *tear.T) {
+		i := tear.IntRange(0, 2).Draw(rt, "reported")
 		resetFakes()
 		fakeLikeState.Store(likeReported[i])
 		want := likeStatuses[i]
@@ -208,10 +195,10 @@ func TestDislikingTheCurrentSongSkipsToTheNext(t *testing.T) {
 	t.Cleanup(resetFakes)
 	a, _ := playbackApp(t)
 	a.account.session.Set(signedInApp(t).account.session.Peek())
-	rapid.Check(t, func(rt *rapid.T) {
-		ids := rapid.SliceOfNDistinct(rapid.StringMatching(`[a-z]{1,3}`), 3, 5, func(s string) string { return s }).Draw(rt, "queue")
+	tear.Check(t, func(rt *tear.T) {
+		ids := tear.SliceOfNDistinct(tear.StringMatching(`[a-z]{1,3}`), 3, 5, func(s string) string { return s }).Draw(rt, "queue")
 		q := tracks(ids...)
-		other := rapid.IntRange(2, len(q)-1).Draw(rt, "other")
+		other := tear.IntRange(2, len(q)-1).Draw(rt, "other")
 		a.play(q[0], q)
 		a.toggleRating(q[other], youtube.Disliked)
 		must(rt, a.current.Peek().VideoID == q[0].VideoID, "disliking %q moved playback to %q", q[other].VideoID, a.current.Peek().VideoID)
@@ -221,18 +208,17 @@ func TestDislikingTheCurrentSongSkipsToTheNext(t *testing.T) {
 }
 
 func TestRatingsSurviveARestartAndSigningInAgain(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
-		bt := likeRapidTB{t, rt}
-		n := rapid.IntRange(2, 4).Draw(rt, "tracks")
+	tear.Check(t, func(rt *tear.T) {
+		n := tear.IntRange(2, 4).Draw(rt, "tracks")
 		ids := []string{"a", "b", "c", "d"}[:n]
-		mask := rapid.IntRange(1, 1<<n-1).Draw(rt, "disliked")
+		mask := tear.IntRange(1, 1<<n-1).Draw(rt, "disliked")
 		want := make([]youtube.LikeStatus, n)
 		byBit := []youtube.LikeStatus{youtube.LikeUnknown, youtube.Disliked}
 		for i := range want {
 			want[i] = byBit[(mask>>i)&1]
 		}
-		path := filepath.Join(bt.TempDir(), "playback.json")
-		first := likeApp(bt, false)
+		path := filepath.Join(rt.TempDir(), "playback.json")
+		first := likeApp(rt, false)
 		first.playSave.writer.Path = path
 		q := tracks(ids...)
 		first.current.Set(q[0])
@@ -242,7 +228,7 @@ func TestRatingsSurviveARestartAndSigningInAgain(t *testing.T) {
 		}
 		first.persistPlayback()
 		first.playSave.writer.Wait()
-		second := likeApp(bt, false)
+		second := likeApp(rt, false)
 		second.restorePlayback(path)
 		statuses := func() (out []youtube.LikeStatus) {
 			for _, item := range second.queue.items() {
@@ -251,8 +237,8 @@ func TestRatingsSurviveARestartAndSigningInAgain(t *testing.T) {
 			return out
 		}
 		must(rt, second.current.Peek().Like == want[0] && slices.Equal(statuses(), want), "restored ratings %v (current %v), want %v", statuses(), second.current.Peek().Like, want)
-		firstSignIn := likeApp(bt, true).account.session.Peek()
-		secondSignIn := likeApp(bt, true).account.session.Peek()
+		firstSignIn := likeApp(rt, true).account.session.Peek()
+		secondSignIn := likeApp(rt, true).account.session.Peek()
 		second.useSession(firstSignIn, sessionSource{})
 		must(rt, slices.Equal(statuses(), want) && second.current.Peek().Like == want[0], "signing in again forgot restored ratings: %v want %v", statuses(), want)
 		second.useSession(secondSignIn, sessionSource{})
@@ -268,16 +254,15 @@ func TestASignedOutUserHasNoLikeControls(t *testing.T) {
 	for _, surface := range []string{"menu", "player", "mini"} {
 		apps[surface], testers[surface] = likeSurfaceApp(t, false, surface)
 	}
-	rapid.Check(t, func(rt *rapid.T) {
-		bt := likeRapidTB{t, rt}
-		surface := rapid.SampledFrom([]string{"menu", "player", "mini"}).Draw(rt, "surface")
+	tear.Check(t, func(rt *tear.T) {
+		surface := tear.SampledFrom([]string{"menu", "player", "mini"}).Draw(rt, "surface")
 		a, tt := apps[surface], testers[surface]
 		resetFakes()
 		a.menu.close()
 		tt.Advance(5 * time.Second)
 		tt.Frame()
 		if surface == "menu" {
-			openTrackMenu(bt, tt, "Album Track One")
+			openTrackMenu(rt, tt, "Album Track One")
 			for _, label := range []string{"Like", "Unlike", "Dislike", "Remove dislike"} {
 				must(rt, !tt.HasText(label), "a signed-out menu offers %q: %q", label, tt.Texts())
 			}
@@ -295,40 +280,42 @@ func TestASignedOutUserHasNoLikeControls(t *testing.T) {
 }
 
 func TestStartingPlaybackSkipsDislikedSongs(t *testing.T) {
-	resetFakes()
-	t.Cleanup(resetFakes)
-	a, _ := playbackApp(t)
-	a.settings.AutoSkipDisliked = true
-	q := tracks("first", "second", "third")
-	q[0].Like = youtube.Disliked
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		t.Cleanup(resetFakes)
+		a, _ := playbackApp(t)
+		a.settings.AutoSkipDisliked = true
+		q := tracks("first", "second", "third")
+		q[0].Like = youtube.Disliked
 
-	a.playShelf(row{queue: q})
-	if got := a.queue.current().VideoID; got != "second" {
-		t.Fatalf("a shelf started with %q instead of the first song that is not disliked", got)
-	}
-
-	for range 100 {
-		seed, ok := a.pickSeed(q)
-		if !ok || seed.VideoID == "first" {
-			t.Fatalf("a radio seed was %q (ok %v), a disliked song", seed.VideoID, ok)
+		a.playShelf(row{queue: q})
+		if got := a.queue.current().VideoID; got != "second" {
+			t.Fatalf("a shelf started with %q instead of the first song that is not disliked", got)
 		}
-		start, shuffled := drawFirst(q, a.startable)
-		if start < 1 || shuffled[0].VideoID == "first" || len(shuffled) != len(q) {
-			t.Fatalf("a shuffle started with %q from index %d", shuffled[0].VideoID, start)
+
+		for range 100 {
+			seed, ok := a.pickSeed(q)
+			if !ok || seed.VideoID == "first" {
+				t.Fatalf("a radio seed was %q (ok %v), a disliked song", seed.VideoID, ok)
+			}
+			start, shuffled := drawFirst(q, a.startable)
+			if start < 1 || shuffled[0].VideoID == "first" || len(shuffled) != len(q) {
+				t.Fatalf("a shuffle started with %q from index %d", shuffled[0].VideoID, start)
+			}
 		}
-	}
 
-	all := tracks("x", "y")
-	all[0].Like, all[1].Like = youtube.Disliked, youtube.Disliked
-	if _, ok := a.pickSeed(all); ok {
-		t.Fatal("a seed was drawn although every song is disliked")
-	}
-	if start, _ := drawFirst(all, a.startable); start != -1 || a.firstStartable(all) != -1 {
-		t.Fatal("a start was chosen although every song is disliked")
-	}
+		all := tracks("x", "y")
+		all[0].Like, all[1].Like = youtube.Disliked, youtube.Disliked
+		if _, ok := a.pickSeed(all); ok {
+			t.Fatal("a seed was drawn although every song is disliked")
+		}
+		if start, _ := drawFirst(all, a.startable); start != -1 || a.firstStartable(all) != -1 {
+			t.Fatal("a start was chosen although every song is disliked")
+		}
 
-	a.settings.AutoSkipDisliked = false
-	if got := a.firstStartable(q); got != 0 {
-		t.Fatalf("with Auto-skip off the first song is %d, not 0", got)
-	}
+		a.settings.AutoSkipDisliked = false
+		if got := a.firstStartable(q); got != 0 {
+			t.Fatalf("with Auto-skip off the first song is %d, not 0", got)
+		}
+	})
 }

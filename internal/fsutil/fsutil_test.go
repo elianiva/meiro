@@ -6,15 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestWriterKeepsTheLastSaveMadeDuringAWrite(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		delay := rapid.SampledFrom([]time.Duration{0, time.Hour}).Draw(t, "delay")
-		saves := rapid.IntRange(0, 5).Draw(t, "saves")
+	tear.Check(t, func(t *tear.T) {
+		delay := tear.SampledFrom([]time.Duration{0, time.Hour}).Draw(t, "delay")
+		saves := tear.IntRange(0, 5).Draw(t, "saves")
 		var failure error
-		if rapid.Bool().Draw(t, "fails") {
+		if tear.Bool().Draw(t, "fails") {
 			failure = errors.New("disk full")
 		}
 		var w Writer

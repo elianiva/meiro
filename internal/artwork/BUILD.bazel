@@ -26,4 +26,5 @@ go_test(
         "purge_test.go",
     ],
     embed = [":artwork"],
+    deps = ["//internal/tear"],
 )

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/settings"
 )
@@ -18,10 +18,10 @@ func zoomWindow(t testing.TB, a *app, w, h float32) (*ui.Tester, func() ui.Size)
 }
 
 func TestZoomShortcutsScaleWithinClampedBounds(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		w, h := float32(rapid.IntRange(600, 1600).Draw(t, "w")), float32(rapid.IntRange(400, 1000).Draw(t, "h"))
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		w, h := float32(tear.IntRange(600, 1600).Draw(t, "w")), float32(tear.IntRange(400, 1000).Draw(t, "h"))
 		a := newTestApp(r)
-		a.settings.Zoom = rapid.SampledFrom([]int{settings.MinZoom, settings.DefaultZoom, settings.MaxZoom}).Draw(t, "zoom")
+		a.settings.Zoom = tear.SampledFrom([]int{settings.MinZoom, settings.DefaultZoom, settings.MaxZoom}).Draw(t, "zoom")
 		tt, size := zoomWindow(r, a, w, h)
 		tt.Frame()
 		want := a.settings.Zoom
@@ -31,7 +31,7 @@ func TestZoomShortcutsScaleWithinClampedBounds(tb *testing.T) {
 				t.Fatalf("at %d%%: settings %d%%, content %vx%v", want, a.settings.Zoom, sz.Width, sz.Height)
 			}
 		}
-		for _, key := range rapid.Permutation([]string{"in", "out", "reset"}).Draw(t, "keys") {
+		for _, key := range tear.Permutation([]string{"in", "out", "reset"}).Draw(t, "keys") {
 			switch key {
 			case "in":
 				tt.Key(ui.Cmd, ui.KeyEqual)
@@ -49,7 +49,7 @@ func TestZoomShortcutsScaleWithinClampedBounds(tb *testing.T) {
 }
 
 func TestSettingsZoomButtonsStepTheSameScale(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		a := newTestApp(r)
 		a.router.Push("/settings")
 		tt := newTester(r, a.view, 1000, 1600)
@@ -59,7 +59,7 @@ func TestSettingsZoomButtonsStepTheSameScale(tb *testing.T) {
 		if !tt.HasText(strconv.Itoa(want) + "%") {
 			t.Fatalf("no zoom control: %q", tt.Texts())
 		}
-		for _, label := range rapid.SliceOfN(rapid.SampledFrom([]string{"Zoom in", "Zoom out"}), 1, 3).Draw(t, "clicks") {
+		for _, label := range tear.SliceOfN(tear.SampledFrom([]string{"Zoom in", "Zoom out"}), 1, 3).Draw(t, "clicks") {
 			r.must(tt.Click(label) == nil, "no %s", label)
 			want = min(max(want+map[string]int{"Zoom in": settings.ZoomStep, "Zoom out": -settings.ZoomStep}[label], settings.MinZoom), settings.MaxZoom)
 			if a.settings.Zoom != want || !tt.HasText(strconv.Itoa(want)+"%") {
@@ -74,8 +74,8 @@ func TestPageStartsBelowLinuxWindowButtons(tb *testing.T) {
 	if height < 40 || titleBarHeight("windows") != 0 {
 		tb.Fatalf("title bar heights: linux %v, windows %v", titleBarHeight("linux"), titleBarHeight("windows"))
 	}
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		w, h := float32(rapid.IntRange(640, 1600).Draw(t, "w")), float32(rapid.IntRange(480, 1000).Draw(t, "h"))
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		w, h := float32(tear.IntRange(640, 1600).Draw(t, "w")), float32(tear.IntRange(480, 1000).Draw(t, "h"))
 		tt, _ := zoomWindow(r, newTestApp(r), w, h)
 		tt.SetTitleBar(ui.TitleBar{Height: height, Right: 105, Bottom: height})
 		account, ok := tt.Find("Account")

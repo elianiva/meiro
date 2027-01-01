@@ -567,11 +567,6 @@
           "version": "v0.51.0"
         },
         {
-          "importpath": "pgregory.net/rapid",
-          "sha256": "e24c45f61329f3030d3d6e1fcd213935796cc9d418a1bb474e53fdf5bd4f65f4",
-          "version": "v1.3.0"
-        },
-        {
           "importpath": "github.com/ProtonMail/go-crypto",
           "sha256": "ed1f85c71a923884ce7d473567633be6029daa68cc80f277ff15278756943635",
           "version": "v1.5.2"

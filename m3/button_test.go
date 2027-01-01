@@ -4,15 +4,15 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestButtonMemoryKeepsOnlyWhatCanBeRecalled(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		memory.m, memory.sweep = nil, 0
-		now, step := time.Unix(1e9, 0), time.Duration(rapid.IntRange(1, 40).Draw(t, "ms"))*time.Millisecond
+		now, step := time.Unix(1e9, 0), time.Duration(tear.IntRange(1, 40).Draw(t, "ms"))*time.Millisecond
 		recent := int(rememberFor/step) + 1
-		for i := range rapid.IntRange(1, 3000).Draw(t, "buttons") {
+		for i := range tear.IntRange(1, 3000).Draw(t, "buttons") {
 			now = now.Add(step)
 			remember("radius", i, float32(i), now)
 			for back := range min(recent, i+1) {

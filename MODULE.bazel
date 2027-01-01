@@ -43,7 +43,6 @@ use_repo(
     "com_github_go_macos_objc",
     "com_github_godbus_dbus_v5",
     "com_github_microsoft_go_winio",
-    "net_pgregory_rapid",
     "org_golang_x_image",
     "org_golang_x_sys",
 )
@@ -60,3 +59,8 @@ golangci_lint_repo(name = "golangci_lint")
 gofumpt_repo = use_repo_rule("//tools:gofumpt.bzl", "gofumpt")
 
 gofumpt_repo(name = "gofumpt")
+
+# The Go tests run on the Tear CLI, a pinned release binary like the two above.
+tear_repo = use_repo_rule("//tools:tear.bzl", "tear")
+
+tear_repo(name = "tear")

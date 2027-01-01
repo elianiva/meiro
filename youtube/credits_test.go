@@ -7,16 +7,16 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestCreditsComeFromLinkedArtistAndAlbumRuns(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		runs, artists, album := []string{}, []string{}, ""
-		for range rapid.IntRange(0, 6).Draw(t, "runs") {
-			kind := rapid.SampledFrom([]string{"artist", "album", "unlinked", "other"}).Draw(t, "kind")
-			text := rapid.StringMatching(`[A-Za-z0-9 &•]{0,8}`).Draw(t, "text")
-			id := map[string]string{"artist": "UC" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "album": "MPR" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "other": "VL" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "unlinked": ""}[kind]
+		for range tear.IntRange(0, 6).Draw(t, "runs") {
+			kind := tear.SampledFrom([]string{"artist", "album", "unlinked", "other"}).Draw(t, "kind")
+			text := tear.StringMatching(`[A-Za-z0-9 &•]{0,8}`).Draw(t, "text")
+			id := map[string]string{"artist": "UC" + tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "album": "MPR" + tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "other": "VL" + tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "unlinked": ""}[kind]
 			endpoint := ""
 			if id != "" {
 				endpoint = fmt.Sprintf(`,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}`, id)
@@ -43,12 +43,12 @@ func TestCreditsComeFromLinkedArtistAndAlbumRuns(t *testing.T) {
 }
 
 func TestPanelBylineKeepsLinkedPartsAndPrimaryArtist(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		runs, artists, wantParts, album, firstArtistID := []string{}, []string{}, []BylinePart{}, "", ""
-		for range rapid.IntRange(0, 6).Draw(t, "runs") {
-			kind := rapid.SampledFrom([]string{"artist", "album", "unlinked", "other"}).Draw(t, "kind")
-			text := rapid.StringMatching(`[A-Za-z0-9 &•]{0,8}`).Draw(t, "text")
-			id := map[string]string{"artist": "UC" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "album": "MPR" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "other": "VL" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "unlinked": ""}[kind]
+		for range tear.IntRange(0, 6).Draw(t, "runs") {
+			kind := tear.SampledFrom([]string{"artist", "album", "unlinked", "other"}).Draw(t, "kind")
+			text := tear.StringMatching(`[A-Za-z0-9 &•]{0,8}`).Draw(t, "text")
+			id := map[string]string{"artist": "UC" + tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "album": "MPR" + tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "other": "VL" + tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "id"), "unlinked": ""}[kind]
 			endpoint := ""
 			if id != "" {
 				endpoint = fmt.Sprintf(`,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}`, id)
@@ -72,7 +72,7 @@ func TestPanelBylineKeepsLinkedPartsAndPrimaryArtist(t *testing.T) {
 				wantParts = append(wantParts, BylinePart{Text: text, BrowseID: browseID})
 			}
 		}
-		video := "vid" + rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "video")
+		video := "vid" + tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "video")
 		page := fmt.Sprintf(`{"videoId":%q,"title":{"runs":[{"text":"Title"}]},"longBylineText":{"runs":[%s]}}`, video, strings.Join(runs, ","))
 		item, _ := parseMusicRenderer("playlistPanelVideoRenderer", decodeResponse([]byte(page)).(*jsonObject))
 		wantAlbum := album
@@ -100,18 +100,18 @@ func TestPanelBylineKeepsLinkedPartsAndPrimaryArtist(t *testing.T) {
 }
 
 func TestFlexColumnsKeepSeparateArtistAndAlbumPartsAndRoundTrip(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
 		artistName, artistID, albumName, albumID := "Artist"+suffix, "UC"+suffix, "Album"+suffix, "MPR"+suffix
 		prefix := ""
-		if rapid.Bool().Draw(t, "prefix") {
+		if tear.Bool().Draw(t, "prefix") {
 			prefix = `{"text":"Song • "},`
 		}
 		cols := []string{
 			`{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Title"}]}}}`,
 			fmt.Sprintf(`{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[%s{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}]}}}`, prefix, artistName, artistID),
 		}
-		wantParts, hasAlbum := []BylinePart{{Text: artistName, BrowseID: artistID}}, rapid.Bool().Draw(t, "album")
+		wantParts, hasAlbum := []BylinePart{{Text: artistName, BrowseID: artistID}}, tear.Bool().Draw(t, "album")
 		album := ""
 		if hasAlbum {
 			cols = append(cols, fmt.Sprintf(`{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}]}}}`, albumName, albumID))
@@ -130,8 +130,8 @@ func TestFlexColumnsKeepSeparateArtistAndAlbumPartsAndRoundTrip(t *testing.T) {
 }
 
 func TestCardBylineStripsDurationAndLinksOnlyCredits(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
 		title, video, band, bandID, plays := "Title"+suffix, "song"+suffix, "Band"+suffix, "UC"+suffix, "496M plays"
 		page := fmt.Sprintf(`{"title":{"runs":[{"text":%q,"navigationEndpoint":{"watchEndpoint":{"videoId":%q}}}]},"subtitle":{"runs":[{"text":"Song • "},{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}},{"text":" • "},{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}},{"text":" • 3:42"}]}}`, title, video, band, bandID, plays, "VL"+suffix)
 		item, ok := parseMusicCardShelf(decodeResponse([]byte(page)).(*jsonObject))
@@ -142,8 +142,8 @@ func TestCardBylineStripsDurationAndLinksOnlyCredits(t *testing.T) {
 }
 
 func TestRowSubtitleCreditsOnlyPlayableItems(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		kind, album, suffix := rapid.SampledFrom([]ItemKind{KindVideo, KindMusicItem}).Draw(t, "kind"), rapid.Bool().Draw(t, "album"), rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
+	tear.Check(t, func(t *tear.T) {
+		kind, album, suffix := tear.SampledFrom([]ItemKind{KindVideo, KindMusicItem}).Draw(t, "kind"), tear.Bool().Draw(t, "album"), tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix")
 		source := fmt.Sprintf(`"navigationEndpoint":{"watchEndpoint":{"videoId":%q}}`, "vid"+suffix)
 		if album {
 			source = fmt.Sprintf(`"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}`, "MPR"+suffix)
@@ -161,8 +161,8 @@ func TestRowSubtitleCreditsOnlyPlayableItems(t *testing.T) {
 }
 
 func TestLegacyPlayerBylineLinksOnlyUnambiguousCredit(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix, mode := rapid.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix"), rapid.SampledFrom([]string{"plain", "first", "ambiguous"}).Draw(t, "mode")
+	tear.Check(t, func(t *tear.T) {
+		suffix, mode := tear.StringMatching(`[A-Za-z0-9]{1,5}`).Draw(t, "suffix"), tear.SampledFrom([]string{"plain", "first", "ambiguous"}).Draw(t, "mode")
 		band, id := "Band"+suffix, "UC"+suffix
 		subtitle := map[string]string{"plain": "Song • " + band + " • 2020", "first": band + " • 2020", "ambiguous": "Song • " + band + " • " + band}[mode]
 		want := map[string][]BylinePart{"plain": {{Text: band, BrowseID: id}, {Text: " • "}, {Text: "2020"}}, "first": {{Text: band, BrowseID: id}, {Text: " • "}, {Text: "2020"}}, "ambiguous": {{Text: subtitle}}}[mode]

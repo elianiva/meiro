@@ -17,7 +17,7 @@ go_test(
     embed = [":danklyrics"],
     deps = [
         "//internal/lyrics",
+        "//internal/tear",
         "@com_github_duxlabs_dev_dux_go//lyrics",
-        "@net_pgregory_rapid//:rapid",
     ],
 )

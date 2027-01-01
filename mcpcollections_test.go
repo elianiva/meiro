@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/cookies"
 	"github.com/elianiva/meiro/internal/mcpcontrol"
@@ -25,7 +25,7 @@ func mcpLibraryResponse(body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}
 }
 
-func setMCPLibraryTransport(t rapid.TB, a *app, route func(*http.Request, map[string]any) *http.Response) {
+func setMCPLibraryTransport(t tear.TB, a *app, route func(*http.Request, map[string]any) *http.Response) {
 	auth, err := youtube.NewCookieAuth("SAPISID=test", youtube.CookieOptions{})
 	must(t, err == nil, "%v", err)
 	a.account.session.Peek().client = youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -43,14 +43,14 @@ func setMCPLibraryTransport(t rapid.TB, a *app, route func(*http.Request, map[st
 	})}})
 }
 
-func mcpLibraryApp(r *rootUIRapidTB, route func(*http.Request, map[string]any) *http.Response) *app {
+func mcpLibraryApp(r *rootUITrialTB, route func(*http.Request, map[string]any) *http.Response) *app {
 	a := signedInApp(r)
 	a.settings.MCPControl = true
 	setMCPLibraryTransport(r, a, route)
 	return a
 }
 
-func mcpLibraryCall(t *rapid.T, a *app, name, args string) (map[string]any, error) {
+func mcpLibraryCall(t *tear.T, a *app, name, args string) (map[string]any, error) {
 	value, err := a.mcpCall(t.Context(), name, json.RawMessage(args))
 	if err != nil {
 		must(t, value == nil, "failed call returned account data")
@@ -79,19 +79,19 @@ func TestMCPLibraryInputValidation(t *testing.T) {
 		"playlist_add":      {`{"playlist_id":"PLok"}`, `{"playlist_id":"PLok","video_ids":[null]}`, `{"playlist_id":"PLok","video_ids":["aaaaaaaaaaa","aaaaaaaaaaa"]}`, `{"playlist_id":"MPRok","video_ids":["aaaaaaaaaaa"]}`},
 		"library_save":      {`{"collection_id":null}`, `{"collection_id":"PLok","saved":true}`},
 	}
-	rootUICheck(t, func(rt *rapid.T, _ *rootUIRapidTB) {
-		tool := rapid.SampledFrom(slices.Sorted(maps.Keys(bad))).Draw(rt, "tool")
-		args := rapid.SampledFrom(bad[tool]).Draw(rt, "bad")
+	rootUICheck(t, func(rt *tear.T, _ *rootUITrialTB) {
+		tool := tear.SampledFrom(slices.Sorted(maps.Keys(bad))).Draw(rt, "tool")
+		args := tear.SampledFrom(bad[tool]).Draw(rt, "bad")
 		_, err := readMCPLibraryInput(tool, json.RawMessage(args))
 		must(rt, err != nil, "%s accepted %s", tool, args)
 	})
 }
 
 func TestMCPPlaylistCreatePrivate(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		suffix := rapid.StringOfN(rapid.RuneFrom(mcpTestAlphabet), 1, 12, -1).Draw(rt, "suffix")
-		title := "T" + rapid.StringOfN(rapid.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz ")), 0, 19, -1).Draw(rt, "title")
-		videos := make([]string, rapid.SampledFrom([]int{1, 2, 5, 50}).Draw(rt, "n"))
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		suffix := tear.StringOfN(tear.RuneFrom(mcpTestAlphabet), 1, 12, -1).Draw(rt, "suffix")
+		title := "T" + tear.StringOfN(tear.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz ")), 0, 19, -1).Draw(rt, "title")
+		videos := make([]string, tear.SampledFrom([]int{1, 2, 5, 50}).Draw(rt, "n"))
 		for i := range videos {
 			videos[i] = fmt.Sprintf("%011d", i)
 		}
@@ -110,14 +110,14 @@ func TestMCPPlaylistCreatePrivate(t *testing.T) {
 }
 
 func TestMCPPlaylistAdd(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		n := rapid.SampledFrom([]int{1, 2, 5, 25}).Draw(rt, "n")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		n := tear.SampledFrom([]int{1, 2, 5, 25}).Draw(rt, "n")
 		var first, second, missing, all []string
 		buckets := [3]*[]string{&first, &second, &missing}
 		for i := range n {
 			id := fmt.Sprintf("%011d", i)
 			all = append(all, id)
-			b := rapid.IntRange(0, 2).Draw(rt, fmt.Sprintf("place%d", i))
+			b := tear.IntRange(0, 2).Draw(rt, fmt.Sprintf("place%d", i))
 			*buckets[b] = append(*buckets[b], id)
 		}
 		row := func(id string) string {
@@ -175,16 +175,16 @@ func TestMCPPlaylistAdd(t *testing.T) {
 }
 
 func TestMCPPlaylistBatch(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		scenario := rapid.SampledFrom([]string{"verified", "missing", "partial", "unknown", "unmatched", "refused", "timeout"}).Draw(rt, "scenario")
-		n := rapid.IntRange(1, 4).Draw(rt, "n")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		scenario := tear.SampledFrom([]string{"verified", "missing", "partial", "unknown", "unmatched", "refused", "timeout"}).Draw(rt, "scenario")
+		n := tear.IntRange(1, 4).Draw(rt, "n")
 		ids := make([]string, n)
 		for i := range ids {
 			ids[i] = fmt.Sprintf("%011d", i)
 		}
 		var mask []bool
 		if scenario == "verified" {
-			mask = rapid.SliceOfN(rapid.Bool(), n, n).Draw(rt, "mask")
+			mask = tear.SliceOfN(tear.Bool(), n, n).Draw(rt, "mask")
 		}
 		browses, writes := 0, 0
 		plain := map[string]string{"missing": `{"status":"STATUS_SUCCEEDED","playlistEditResults":[]}`, "partial": `{"status":"STATUS_PARTIALLY_SUCCEEDED","playlistEditResults":[]}`, "unknown": `{"status":"UNRECOGNIZED_SUCCEEDED"}`, "unmatched": `{"status":"STATUS_SUCCEEDED","playlistEditResults":[{}]}`}
@@ -239,8 +239,8 @@ func TestMCPPlaylistBatch(t *testing.T) {
 }
 
 func TestMCPLibraryLongThrottleRecovery(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		retry, calls := rapid.IntRange(301, 900).Draw(rt, "retry"), 0
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		retry, calls := tear.IntRange(301, 900).Draw(rt, "retry"), 0
 		a := mcpLibraryApp(r, func(_ *http.Request, _ map[string]any) *http.Response {
 			calls++
 			if calls == 1 {
@@ -261,10 +261,10 @@ func TestMCPLibraryLongThrottleRecovery(t *testing.T) {
 }
 
 func TestMCPLibrarySave(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		scenario := rapid.SampledFrom([]string{"save", "already", "mismatch", "wrong-album", "refusal", "unverified"}).Draw(rt, "scenario")
-		album, vl := rapid.Bool().Draw(rt, "album"), rapid.Bool().Draw(rt, "vl")
-		suffix := rapid.StringOfN(rapid.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz0123456789")), 1, 10, -1).Draw(rt, "suffix")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		scenario := tear.SampledFrom([]string{"save", "already", "mismatch", "wrong-album", "refusal", "unverified"}).Draw(rt, "scenario")
+		album, vl := tear.Bool().Draw(rt, "album"), tear.Bool().Draw(rt, "vl")
+		suffix := tear.StringOfN(tear.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz0123456789")), 1, 10, -1).Draw(rt, "suffix")
 		prefix, targetPrefix := "PL", "PL"
 		if album {
 			prefix, targetPrefix = "MPR", "OLAK5uy_"
@@ -305,7 +305,7 @@ func TestMCPLibrarySave(t *testing.T) {
 	})
 }
 
-func mcpPaginate(rt *rapid.T, a *app, tool, idKey string, base map[string]any, limit int) []string {
+func mcpPaginate(rt *tear.T, a *app, tool, idKey string, base map[string]any, limit int) []string {
 	cursor, got := "", []string{}
 	for step := 0; ; step++ {
 		must(rt, step <= 60, "pagination did not finish")
@@ -334,18 +334,18 @@ func mcpPaginate(rt *rapid.T, a *app, tool, idKey string, base map[string]any, l
 }
 
 func TestMCPLibraryPagination(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		kind, limit := rapid.SampledFrom([]string{"playlists", "albums", "all"}).Draw(rt, "kind"), rapid.IntRange(1, 4).Draw(rt, "limit")
-		base := make([]string, rapid.IntRange(1, 8).Draw(rt, "base"))
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		kind, limit := tear.SampledFrom([]string{"playlists", "albums", "all"}).Draw(rt, "kind"), tear.IntRange(1, 4).Draw(rt, "limit")
+		base := make([]string, tear.IntRange(1, 8).Draw(rt, "base"))
 		for i := range base {
-			base[i] = fmt.Sprintf("%s%d", rapid.SampledFrom([]string{"MPR", "PL"}).Draw(rt, fmt.Sprintf("prefix%d", i)), i)
+			base[i] = fmt.Sprintf("%s%d", tear.SampledFrom([]string{"MPR", "PL"}).Draw(rt, fmt.Sprintf("prefix%d", i)), i)
 		}
-		pageCount := rapid.IntRange(1, 4).Draw(rt, "pages")
+		pageCount := tear.IntRange(1, 4).Draw(rt, "pages")
 		pages := make([][]string, pageCount)
 		var expected []string
 		for p := range pages {
-			for range rapid.IntRange(0, 3).Draw(rt, fmt.Sprintf("rows%d", p)) {
-				id := base[rapid.IntRange(0, len(base)-1).Draw(rt, "pick")]
+			for range tear.IntRange(0, 3).Draw(rt, fmt.Sprintf("rows%d", p)) {
+				id := base[tear.IntRange(0, len(base)-1).Draw(rt, "pick")]
 				pages[p] = append(pages[p], id)
 				idKind := "playlists"
 				if strings.HasPrefix(id, "MPR") {
@@ -378,13 +378,13 @@ func TestMCPLibraryPagination(t *testing.T) {
 }
 
 func TestMCPCollectionTrackPagination(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		limit, pageCount := rapid.IntRange(1, 4).Draw(rt, "limit"), rapid.IntRange(1, 4).Draw(rt, "pages")
-		pages, styles := make([][]string, pageCount), rapid.SliceOfN(rapid.Bool(), pageCount, pageCount).Draw(rt, "styles")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		limit, pageCount := tear.IntRange(1, 4).Draw(rt, "limit"), tear.IntRange(1, 4).Draw(rt, "pages")
+		pages, styles := make([][]string, pageCount), tear.SliceOfN(tear.Bool(), pageCount, pageCount).Draw(rt, "styles")
 		var expected []string
 		for p := range pages {
-			for range rapid.IntRange(0, 3).Draw(rt, fmt.Sprintf("rows%d", p)) {
-				id := fmt.Sprintf("%011d", rapid.IntRange(0, 4).Draw(rt, fmt.Sprintf("id%d_%d", p, len(pages[p]))))
+			for range tear.IntRange(0, 3).Draw(rt, fmt.Sprintf("rows%d", p)) {
+				id := fmt.Sprintf("%011d", tear.IntRange(0, 4).Draw(rt, fmt.Sprintf("id%d_%d", p, len(pages[p]))))
 				pages[p] = append(pages[p], id)
 				expected = append(expected, id)
 			}
@@ -431,12 +431,12 @@ func TestMCPCollectionTrackPagination(t *testing.T) {
 }
 
 func TestMCPLibraryCursors(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, _ *rootUIRapidTB) {
-		now := time.Unix(rapid.Int64Range(1, 1_000_000).Draw(rt, "now"), 0)
+	rootUICheck(t, func(rt *tear.T, _ *rootUITrialTB) {
+		now := time.Unix(tear.Int64Range(1, 1_000_000).Draw(rt, "now"), 0)
 		first, other := &session{accountIndex: 1}, &session{accountIndex: 2}
-		next := rapid.StringOfN(rapid.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz")), 1, 20, -1).Draw(rt, "cursor")
-		limit := rapid.IntRange(1, 50).Draw(rt, "limit")
-		tool, kind := rapid.SampledFrom([]string{"library_list", "collection_tracks"}).Draw(rt, "tool"), rapid.SampledFrom([]string{"playlists", "albums", "all"}).Draw(rt, "kind")
+		next := tear.StringOfN(tear.RuneFrom([]rune("abcdefghijklmnopqrstuvwxyz")), 1, 20, -1).Draw(rt, "cursor")
+		limit := tear.IntRange(1, 50).Draw(rt, "limit")
+		tool, kind := tear.SampledFrom([]string{"library_list", "collection_tracks"}).Draw(rt, "tool"), tear.SampledFrom([]string{"playlists", "albums", "all"}).Draw(rt, "kind")
 		collection := ""
 		if tool == "collection_tracks" {
 			collection = "PLexample"
@@ -444,7 +444,7 @@ func TestMCPLibraryCursors(t *testing.T) {
 		input := mcpLibraryInput{tool: tool, Kind: kind, Limit: limit, Cursor: &next, collectionArgument: collection}
 		scan := &mcpLibraryCursor{tool: tool, kind: kind, limit: limit, argument: collection, session: first, expires: now.Add(mcpCursorTTL), seenTokens: map[string]bool{}, seenIDs: map[string]bool{}}
 		state := mcpLibraryState{cursors: map[string]*mcpLibraryCursor{next: scan}}
-		mutation := rapid.SampledFrom([]string{"busy", "session", "tool", "kind", "limit", "argument", "expired", "full", "valid"}).Draw(rt, "mutation")
+		mutation := tear.SampledFrom([]string{"busy", "session", "tool", "kind", "limit", "argument", "expired", "full", "valid"}).Draw(rt, "mutation")
 		use := first
 		mutate := map[string]func(){
 			"busy": func() { scan.busy = true }, "session": func() { use = other },
@@ -475,9 +475,9 @@ func TestMCPLibraryCursors(t *testing.T) {
 
 func TestMCPLibraryAccessChangesAndSessionRecheck(t *testing.T) {
 	cases := [][2]string{{"before", "revoke"}, {"before", "sign out"}, {"preflight", "revoke"}, {"preflight", "sign out"}, {"preflight", "channel"}, {"post", "revoke"}, {"post", "sign out"}, {"post", "channel"}}
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
-		if rapid.Bool().Draw(rt, "access") {
-			c := rapid.SampledFrom(cases).Draw(rt, "case")
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
+		if tear.Bool().Draw(rt, "access") {
+			c := tear.SampledFrom(cases).Draw(rt, "case")
 			var a *app
 			update := map[string]func(){
 				"revoke": func() { a.reloadSettings([]byte(`{"mcpControl":false}`)) }, "sign out": func() { a.signOut() },
@@ -516,7 +516,7 @@ func TestMCPLibraryAccessChangesAndSessionRecheck(t *testing.T) {
 			must(rt, (err == nil) == (c[1] == "channel"), "library access after %s: %v", c[1], err)
 			return
 		}
-		renew := rapid.Bool().Draw(rt, "renew")
+		renew := tear.Bool().Draw(rt, "renew")
 		browseCalls, checks, imports := 0, 0, 0
 		a := mcpLibraryApp(r, func(_ *http.Request, _ map[string]any) *http.Response {
 			browseCalls++
@@ -556,16 +556,16 @@ func TestMCPLibraryAccessChangesAndSessionRecheck(t *testing.T) {
 }
 
 func TestMCPLibrarySharedWriteBudget(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
 		allowed := func(times []time.Time, at time.Time, count int, gap time.Duration) bool {
 			recent := slices.DeleteFunc(slices.Clone(times), func(t0 time.Time) bool { return at.Sub(t0) >= time.Minute })
 			return len(recent) < count && (gap == 0 || len(recent) == 0 || at.Sub(recent[len(recent)-1]) >= gap)
 		}
-		gaps := rapid.SliceOfN(rapid.IntRange(0, 20), 1, 8).Draw(rt, "gaps")
-		tools := rapid.SliceOfN(rapid.SampledFrom([]string{"playlist_add", "library_save", "playlist_create"}), len(gaps), len(gaps)).Draw(rt, "tools")
+		gaps := tear.SliceOfN(tear.IntRange(0, 20), 1, 8).Draw(rt, "gaps")
+		tools := tear.SliceOfN(tear.SampledFrom([]string{"playlist_add", "library_save", "playlist_create"}), len(gaps), len(gaps)).Draw(rt, "tools")
 		var state mcpLibraryState
 		var shared, add, save, create []time.Time
-		at := time.Unix(rapid.Int64Range(1, 1_000_000).Draw(rt, "now"), 0)
+		at := time.Unix(tear.Int64Range(1, 1_000_000).Draw(rt, "now"), 0)
 		for i, gap := range gaps {
 			at = at.Add(time.Duration(gap) * time.Second)
 			tool := tools[i]
@@ -592,7 +592,7 @@ func TestMCPLibrarySharedWriteBudget(t *testing.T) {
 }
 
 func TestMCPLibraryConcurrentWritesAndSignedOutGate(t *testing.T) {
-	rootUICheck(t, func(rt *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(t, func(rt *tear.T, r *rootUITrialTB) {
 		calls := 0
 		a := mcpLibraryApp(r, func(_ *http.Request, _ map[string]any) *http.Response {
 			calls++

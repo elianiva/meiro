@@ -11,13 +11,13 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestParseLoudnessReadsMetadataOrRejects(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		status, kind := rapid.SampledFrom([]string{"OK", "UNPLAYABLE", ""}).Draw(t, "status"), rapid.SampledFrom([]string{"full", "missing", "malformed"}).Draw(t, "kind")
-		loud, perceptual := rapid.OneOf(rapid.Just(0), rapid.IntRange(1, 60), rapid.IntRange(-60, -1)).Draw(t, "loud"), rapid.OneOf(rapid.Just(0), rapid.IntRange(1, 60), rapid.IntRange(-60, -1)).Draw(t, "perceptual")
+	tear.Check(t, func(t *tear.T) {
+		status, kind := tear.SampledFrom([]string{"OK", "UNPLAYABLE", ""}).Draw(t, "status"), tear.SampledFrom([]string{"full", "missing", "malformed"}).Draw(t, "kind")
+		loud, perceptual := tear.OneOf(tear.Just(0), tear.IntRange(1, 60), tear.IntRange(-60, -1)).Draw(t, "loud"), tear.OneOf(tear.Just(0), tear.IntRange(1, 60), tear.IntRange(-60, -1)).Draw(t, "perceptual")
 		body := map[string]string{"full": fmt.Sprintf(`{"playabilityStatus":{"status":%q},"playerConfig":{"audioConfig":{"loudnessDb":%d,"perceptualLoudnessDb":%d}}}`, status, loud, perceptual), "missing": fmt.Sprintf(`{"playabilityStatus":{"status":%q}}`, status), "malformed": `not json`}[kind]
 		got, err := parseLoudness([]byte(body))
 		if kind != "full" {
@@ -45,24 +45,24 @@ func xtags(value string) string {
 }
 
 func TestParseAudioStreamPrefersTheOriginalOpusTrack(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		status := rapid.SampledFrom([]string{"OK", "OK", "OK", "LOGIN_REQUIRED"}).Draw(t, "status")
+	tear.Check(t, func(t *tear.T) {
+		status := tear.SampledFrom([]string{"OK", "OK", "OK", "LOGIN_REQUIRED"}).Draw(t, "status")
 		type drawn struct {
 			url, mime, acont   string
 			bitrate, ms, track int
 		}
 		var formats []string
 		var playable []drawn
-		for i := range rapid.IntRange(0, 6).Draw(t, "formats") {
+		for i := range tear.IntRange(0, 6).Draw(t, "formats") {
 			f := drawn{
 				url:     fmt.Sprintf("https://v/%d", i),
-				mime:    rapid.SampledFrom([]string{"audio/webm; codecs=\"opus\"", "audio/mp4; codecs=\"mp4a.40.2\"", "video/mp4"}).Draw(t, "mime"),
-				acont:   rapid.SampledFrom([]string{"", "original", "dubbed-auto"}).Draw(t, "acont"),
-				bitrate: rapid.IntRange(0, 300000).Draw(t, "bitrate"),
-				ms:      rapid.IntRange(1, 600000).Draw(t, "ms"),
-				track:   rapid.IntRange(0, 2).Draw(t, "track"),
+				mime:    tear.SampledFrom([]string{"audio/webm; codecs=\"opus\"", "audio/mp4; codecs=\"mp4a.40.2\"", "video/mp4"}).Draw(t, "mime"),
+				acont:   tear.SampledFrom([]string{"", "original", "dubbed-auto"}).Draw(t, "acont"),
+				bitrate: tear.IntRange(0, 300000).Draw(t, "bitrate"),
+				ms:      tear.IntRange(1, 600000).Draw(t, "ms"),
+				track:   tear.IntRange(0, 2).Draw(t, "track"),
 			}
-			urlPresent, drc := rapid.IntRange(0, 3).Draw(t, "url") > 0, rapid.IntRange(0, 3).Draw(t, "drc") == 0
+			urlPresent, drc := tear.IntRange(0, 3).Draw(t, "url") > 0, tear.IntRange(0, 3).Draw(t, "drc") == 0
 			fields := fmt.Sprintf(`"mimeType":%q,"bitrate":%d,"isDrc":%t,"approxDurationMs":"%d"`, f.mime, f.bitrate, drc, f.ms)
 			if urlPresent {
 				fields += fmt.Sprintf(`,"url":%q`, f.url)
@@ -118,9 +118,9 @@ func TestParseAudioStreamPrefersTheOriginalOpusTrack(t *testing.T) {
 }
 
 func TestAudioStreamAsksVisionOSAndProbesMedia(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		suffix := rapid.StringMatching(`[A-Za-z0-9]{1,8}`).Draw(t, "suffix")
-		video, visitor, media, refuse := "vid-"+suffix, "V"+suffix, "https://media.test/m"+suffix, rapid.Bool().Draw(t, "refuse")
+	tear.Check(t, func(t *tear.T) {
+		suffix := tear.StringMatching(`[A-Za-z0-9]{1,8}`).Draw(t, "suffix")
+		video, visitor, media, refuse := "vid-"+suffix, "V"+suffix, "https://media.test/m"+suffix, tear.Bool().Draw(t, "refuse")
 		calls, playerBody, playerVisitor, probeRange := []string{}, "", "", ""
 		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			calls = append(calls, r.URL.Path)
@@ -163,10 +163,10 @@ func (shoutBack) N(v string) (string, error) {
 }
 
 func TestTVAudioStreamSolvesTheSignatureAndN(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		sig, n := rapid.StringMatching(`[a-z0-9]{1,20}`).Draw(t, "sig"), rapid.StringMatching(`[A-Za-z0-9_-]{1,20}`).Draw(t, "n")
-		param, sts := rapid.SampledFrom([]string{"", "sig", "lsig"}).Draw(t, "sp"), rapid.IntRange(10000, 99999).Draw(t, "sts")
-		ciphered := rapid.Bool().Draw(t, "ciphered")
+	tear.Check(t, func(t *tear.T) {
+		sig, n := tear.StringMatching(`[a-z0-9]{1,20}`).Draw(t, "sig"), tear.StringMatching(`[A-Za-z0-9_-]{1,20}`).Draw(t, "n")
+		param, sts := tear.SampledFrom([]string{"", "sig", "lsig"}).Draw(t, "sp"), tear.IntRange(10000, 99999).Draw(t, "sts")
+		ciphered := tear.Bool().Draw(t, "ciphered")
 		media := "https://media.test/m?id=1&n=" + url.QueryEscape(n)
 		format := fmt.Sprintf(`"url":%q`, media)
 		if ciphered {

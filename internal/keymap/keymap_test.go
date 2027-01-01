@@ -6,16 +6,16 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/egoist/mygo/ui"
 )
 
 func TestLabelsNameModifiersTheWayEachPlatformDoes(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		b := Binding{
-			Cmd:  rapid.Bool().Draw(t, "cmd"),
-			Mods: rapid.SampledFrom([]ui.Modifiers{0, ui.Ctrl, ui.Alt, ui.Shift, ui.Super, ui.Alt | ui.Super}).Draw(t, "mods"),
+			Cmd:  tear.Bool().Draw(t, "cmd"),
+			Mods: tear.SampledFrom([]ui.Modifiers{0, ui.Ctrl, ui.Alt, ui.Shift, ui.Super, ui.Alt | ui.Super}).Draw(t, "mods"),
 			Key:  ui.KeyK,
 		}
 		if b.Mods&ui.Super != 0 || b.Cmd {
@@ -37,16 +37,16 @@ func TestLabelsNameModifiersTheWayEachPlatformDoes(t *testing.T) {
 	})
 }
 
-func expect(t rapid.TB, ok bool, format string, args ...any) {
+func expect(t tear.TB, ok bool, format string, args ...any) {
 	if !ok {
 		t.Fatalf(format, args...)
 	}
 }
 
 func TestParseRoundTripsGeneratedBindings(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		idx := rapid.IntRange(0, len(keyNames)-1).Draw(t, "key")
-		b := Binding{Cmd: rapid.Bool().Draw(t, "cmd"), Mods: ui.Modifiers(rapid.IntRange(0, 15).Draw(t, "mods")) &^ ui.Cmd, Key: keyNames[idx].key}
+	tear.Check(t, func(t *tear.T) {
+		idx := tear.IntRange(0, len(keyNames)-1).Draw(t, "key")
+		b := Binding{Cmd: tear.Bool().Draw(t, "cmd"), Mods: ui.Modifiers(tear.IntRange(0, 15).Draw(t, "mods")) &^ ui.Cmd, Key: keyNames[idx].key}
 		got, ok := Parse(b.String())
 		expect(t, ok && got == b, "%s parsed as %+v, %v; want %+v", b.String(), got, ok, b)
 		got, ok = Parse(strings.ToLower(b.String()))
@@ -57,30 +57,32 @@ func TestParseRoundTripsGeneratedBindings(t *testing.T) {
 }
 
 func TestDefaultBindingsAreUniqueAndBindable(t *testing.T) {
-	seen := map[Binding]Action{}
-	for _, info := range Actions {
-		expect(t, len(info.Defaults) > 0, "%s has no default", info.Action)
-		for _, b := range info.Defaults {
-			expect(t, Known(b.Key), "%s: key %d has no name", info.Action, b.Key)
-			expect(t, info.Group != "Playback" || (b.Key != ui.KeyLeft && b.Key != ui.KeyRight && b.Key != ui.KeyUp && b.Key != ui.KeyDown), "%s uses an arrow key: %s", info.Action, b)
-			other, dup := seen[b]
-			expect(t, !dup, "%s and %s share %s", info.Action, other, b)
-			seen[b] = info.Action
-			got, ok := Parse(b.String())
-			expect(t, ok && got == b, "%s default %s parsed as %+v, %v", info.Action, b, got, ok)
+	tear.Check(t, func(t *tear.T) {
+		seen := map[Binding]Action{}
+		for _, info := range Actions {
+			expect(t, len(info.Defaults) > 0, "%s has no default", info.Action)
+			for _, b := range info.Defaults {
+				expect(t, Known(b.Key), "%s: key %d has no name", info.Action, b.Key)
+				expect(t, info.Group != "Playback" || (b.Key != ui.KeyLeft && b.Key != ui.KeyRight && b.Key != ui.KeyUp && b.Key != ui.KeyDown), "%s uses an arrow key: %s", info.Action, b)
+				other, dup := seen[b]
+				expect(t, !dup, "%s and %s share %s", info.Action, other, b)
+				seen[b] = info.Action
+				got, ok := Parse(b.String())
+				expect(t, ok && got == b, "%s default %s parsed as %+v, %v", info.Action, b, got, ok)
+			}
 		}
-	}
+	})
 }
 
 func TestHintPartsNeverRepeatsTheHeldModifier(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		goos := rapid.SampledFrom([]string{"darwin", "linux", "windows"}).Draw(t, "goos")
+	tear.Check(t, func(t *tear.T) {
+		goos := tear.SampledFrom([]string{"darwin", "linux", "windows"}).Draw(t, "goos")
 		mask := ui.Cmd | ui.Ctrl
 		if goos == "darwin" {
 			mask = ui.Cmd | ui.Super
 		}
-		idx := rapid.IntRange(0, len(keyNames)-1).Draw(t, "key")
-		b := Binding{Cmd: rapid.Bool().Draw(t, "cmd"), Mods: ui.Modifiers(rapid.IntRange(0, 15).Draw(t, "mods")) &^ mask, Key: keyNames[idx].key}
+		idx := tear.IntRange(0, len(keyNames)-1).Draw(t, "key")
+		b := Binding{Cmd: tear.Bool().Draw(t, "cmd"), Mods: ui.Modifiers(tear.IntRange(0, 15).Draw(t, "mods")) &^ mask, Key: keyNames[idx].key}
 		got := b.HintParts(goos)
 		if !b.Cmd {
 			expect(t, got == nil, "%s on %s has hints %v", b, goos, got)
@@ -100,10 +102,10 @@ func TestHintPartsNeverRepeatsTheHeldModifier(t *testing.T) {
 }
 
 func TestOverridesReplaceDefaultsAndConflict(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		idx := rapid.IntRange(0, len(Actions)-1).Draw(t, "action")
+	tear.Check(t, func(t *tear.T) {
+		idx := tear.IntRange(0, len(Actions)-1).Draw(t, "action")
 		info, other := Actions[idx], Actions[(idx+1)%len(Actions)]
-		b := Binding{Cmd: true, Mods: ui.Alt, Key: keyNames[rapid.IntRange(0, len(keyNames)-1).Draw(t, "key")].key}
+		b := Binding{Cmd: true, Mods: ui.Alt, Key: keyNames[tear.IntRange(0, len(keyNames)-1).Draw(t, "key")].key}
 		m := New(map[string]string{string(info.Action): b.String(), string(other.Action): "nonsense"})
 		got := m.Bindings(info.Action)
 		expect(t, len(got) == 1 && got[0] == b, "override %q left %+v", b.String(), got)

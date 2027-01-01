@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestTheSliderHandleKeepsItsWidthAsItMoves(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		handleWidth := func(img *image.RGBA) int {
 			bg, y, n := img.RGBAAt(0, 0), img.Rect.Dy()/2-8, 0
 			for x := 2; x < img.Rect.Dx()-2; x++ {
@@ -19,7 +19,7 @@ func TestTheSliderHandleKeepsItsWidthAsItMoves(t *testing.T) {
 			}
 			return n
 		}
-		pos, scale := rapid.SliceOfN(rapid.Float64Range(0, 200), 1, 8).Draw(t, "positions"), rapid.Float32Range(0.75, 2).Draw(t, "scale")
+		pos, scale := tear.SliceOfN(tear.Float64Range(0, 200), 1, 8).Draw(t, "positions"), tear.Float32Range(0.75, 2).Draw(t, "scale")
 		value := ui.NewSignal(pos[0])
 		tt := ui.NewTester(func() { Provide(New(Config{}, false)); Slider(value, 0, 200, SliderSpec{Label: "seek", Key: "seek"}) }, 400, 80)
 		tt.SetScale(scale)

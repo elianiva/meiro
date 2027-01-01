@@ -21,7 +21,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/artwork"
 	"github.com/elianiva/meiro/internal/audio"
@@ -32,7 +32,7 @@ import (
 )
 
 type integrationUI struct {
-	t  rapid.TB
+	t  tear.TB
 	tt *ui.Tester
 }
 
@@ -157,15 +157,15 @@ func (m integrationsPlaylistMusic) RoundTrip(request *http.Request) (*http.Respo
 }
 
 func TestDiscordPresence(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	tear.Check(tb, func(t *tear.T) {
 		item := youtube.MusicItem{
-			VideoID: rapid.StringN(1, 8, 8).Draw(t, "id"), Title: rapid.StringN(1, 10, 10).Draw(t, "title"), Subtitle: rapid.StringN(0, 12, 12).Draw(t, "subtitle"),
-			Artist: rapid.SampledFrom([]string{"", "Artist", "Solo"}).Draw(t, "artist"), Artists: rapid.SampledFrom([]string{"", "Artist, Guest", "A & B"}).Draw(t, "artists"),
-			Thumbnail: rapid.SampledFrom([]string{"", "https://img.test/cover.jpg"}).Draw(t, "thumb"), Kind: rapid.SampledFrom([]youtube.ItemKind{youtube.KindTrack, youtube.KindEpisode}).Draw(t, "kind"),
+			VideoID: tear.StringN(1, 8, 8).Draw(t, "id"), Title: tear.StringN(1, 10, 10).Draw(t, "title"), Subtitle: tear.StringN(0, 12, 12).Draw(t, "subtitle"),
+			Artist: tear.SampledFrom([]string{"", "Artist", "Solo"}).Draw(t, "artist"), Artists: tear.SampledFrom([]string{"", "Artist, Guest", "A & B"}).Draw(t, "artists"),
+			Thumbnail: tear.SampledFrom([]string{"", "https://img.test/cover.jpg"}).Draw(t, "thumb"), Kind: tear.SampledFrom([]youtube.ItemKind{youtube.KindTrack, youtube.KindEpisode}).Draw(t, "kind"),
 		}
-		pos := time.Duration(rapid.IntRange(0, 3600).Draw(t, "pos")) * time.Second
-		dur := time.Duration(rapid.IntRange(1, 5000).Draw(t, "dur")) * time.Second
-		seek := uint64(rapid.IntRange(0, 100).Draw(t, "seek"))
+		pos := time.Duration(tear.IntRange(0, 3600).Draw(t, "pos")) * time.Second
+		dur := time.Duration(tear.IntRange(1, 5000).Draw(t, "dur")) * time.Second
+		seek := uint64(tear.IntRange(0, 100).Draw(t, "seek"))
 		got := discordPresenceState(item, pos, dur, seek)
 		wantArtist := item.Artists
 		if wantArtist == "" {
@@ -187,25 +187,25 @@ func TestMergeHistory(tb *testing.T) {
 	now := time.Date(2026, 3, 10, 15, 0, 0, 0, loc)
 	labels := []string{"Today", "Yesterday", "This week", "Last week", "Last month"}
 	offsets := []int{0, -1, -4, -9, -20}
-	rapid.Check(tb, func(t *rapid.T) {
+	tear.Check(tb, func(t *tear.T) {
 		remote := make([]remoteShelf, 0, len(labels)+1)
 		for s, label := range labels {
 			shelf := remoteShelf{title: label}
-			for j := range rapid.IntRange(1, 3).Draw(t, label) {
+			for j := range tear.IntRange(1, 3).Draw(t, label) {
 				shelf.items = append(shelf.items, youtube.MusicItem{VideoID: fmt.Sprintf("remote-%d-%d", s, j), Title: "Remote"})
 			}
 			remote = append(remote, shelf)
 		}
 		unknown := remoteShelf{title: "Something new"}
-		for j := range rapid.IntRange(1, 3).Draw(t, "unknown") {
+		for j := range tear.IntRange(1, 3).Draw(t, "unknown") {
 			unknown.items = append(unknown.items, youtube.MusicItem{VideoID: fmt.Sprintf("unknown-%d", j), Title: "Unknown"})
 		}
 		remote = append(remote, unknown)
 		var local, old []history.Entry
 		byShelf := make([][]history.Entry, len(labels))
-		for i := range rapid.IntRange(1, 6).Draw(t, "local") {
-			s := rapid.IntRange(0, len(labels)-1).Draw(t, "shelf")
-			at := now.AddDate(0, 0, offsets[s]).Add(-time.Duration(i*7+rapid.IntRange(0, 5).Draw(t, "minute")) * time.Minute)
+		for i := range tear.IntRange(1, 6).Draw(t, "local") {
+			s := tear.IntRange(0, len(labels)-1).Draw(t, "shelf")
+			at := now.AddDate(0, 0, offsets[s]).Add(-time.Duration(i*7+tear.IntRange(0, 5).Draw(t, "minute")) * time.Minute)
 			entry := history.Entry{VideoID: fmt.Sprintf("local-%d", i), Title: fmt.Sprintf("Local %d", i), PlayedAt: at}
 			local, byShelf[s] = append(local, entry), append(byShelf[s], entry)
 			if i == 0 {
@@ -254,9 +254,9 @@ func TestMergeHistory(tb *testing.T) {
 func TestHistoryBucket(tb *testing.T) {
 	loc := time.FixedZone("UTC+7", 7*60*60)
 	months := []string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
-	rapid.Check(tb, func(t *rapid.T) {
-		now := time.Date(2024+rapid.IntRange(0, 2).Draw(t, "year"), time.Month(rapid.IntRange(1, 12).Draw(t, "month")),
-			rapid.IntRange(1, 28).Draw(t, "day"), rapid.IntRange(0, 23).Draw(t, "hour"), 0, 0, 0, loc)
+	tear.Check(tb, func(t *tear.T) {
+		now := time.Date(2024+tear.IntRange(0, 2).Draw(t, "year"), time.Month(tear.IntRange(1, 12).Draw(t, "month")),
+			tear.IntRange(1, 28).Draw(t, "day"), tear.IntRange(0, 23).Draw(t, "hour"), 0, 0, 0, loc)
 		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 		type span struct {
 			start, end time.Time
@@ -298,13 +298,13 @@ func TestHistoryBucket(tb *testing.T) {
 		}
 		var label string
 		var want span
-		switch rapid.IntRange(0, 1).Draw(t, "kind") {
+		switch tear.IntRange(0, 1).Draw(t, "kind") {
 		case 0:
-			mi := rapid.IntRange(0, 11).Draw(t, "month")
-			year := 2023 + rapid.IntRange(0, 4).Draw(t, "year")
+			mi := tear.IntRange(0, 11).Draw(t, "month")
+			year := 2023 + tear.IntRange(0, 4).Draw(t, "year")
 			y := year
 			label = fmt.Sprintf("%s %d", months[mi], year)
-			switch rapid.IntRange(0, 2).Draw(t, "format") {
+			switch tear.IntRange(0, 2).Draw(t, "format") {
 			case 1:
 				label = fmt.Sprintf("%s %d", months[mi][:3], year)
 			case 2:
@@ -317,7 +317,7 @@ func TestHistoryBucket(tb *testing.T) {
 			want.start = time.Date(y, time.Month(mi+1), 1, 0, 0, 0, 0, loc)
 			want.end, want.ok = want.start.AddDate(0, 1, -1), true
 		default:
-			label = rapid.StringMatching(`[0-9!?#@ ]{0,10}`).Draw(t, "garbage")
+			label = tear.StringMatching(`[0-9!?#@ ]{0,10}`).Draw(t, "garbage")
 		}
 		gotStart, gotEnd, gotOK := historyBucket(label, now)
 		if gotOK != want.ok || !gotStart.Equal(want.start) || !gotEnd.Equal(want.end) {
@@ -333,18 +333,18 @@ func TestSettingsSearch(tb *testing.T) {
 			cards = append(cards, row)
 		}
 	}
-	rapid.Check(tb, func(t *rapid.T) {
-		row := cards[rapid.IntRange(0, len(cards)-1).Draw(t, "row")]
-		part := row.search[rapid.IntRange(0, len(row.search)-1).Draw(t, "start"):]
-		query := part[:rapid.IntRange(1, min(6, len(part))).Draw(t, "size")]
-		if rapid.Bool().Draw(t, "upper") {
+	tear.Check(tb, func(t *tear.T) {
+		row := cards[tear.IntRange(0, len(cards)-1).Draw(t, "row")]
+		part := row.search[tear.IntRange(0, len(row.search)-1).Draw(t, "start"):]
+		query := part[:tear.IntRange(1, min(6, len(part))).Draw(t, "size")]
+		if tear.Bool().Draw(t, "upper") {
 			query = strings.ToUpper(query)
 		}
-		if rapid.Bool().Draw(t, "pad") {
+		if tear.Bool().Draw(t, "pad") {
 			query = " \t" + query + " "
 		}
-		if rapid.Bool().Draw(t, "garbage") {
-			query = rapid.OneOf(rapid.StringMatching(`[0-9]{1,6}`), rapid.SampledFrom([]string{"", "   "})).Draw(t, "query")
+		if tear.Bool().Draw(t, "garbage") {
+			query = tear.OneOf(tear.StringMatching(`[0-9]{1,6}`), tear.SampledFrom([]string{"", "   "})).Draw(t, "query")
 		}
 		needle := strings.ToLower(strings.TrimSpace(query))
 		var want []string
@@ -376,7 +376,7 @@ func TestSettingsSearch(tb *testing.T) {
 	})
 }
 
-func (r *rootUIRapidTB) openPlaylist(m integrationsPlaylistMusic) (*app, *ui.Tester) {
+func (r *rootUITrialTB) openPlaylist(m integrationsPlaylistMusic) (*app, *ui.Tester) {
 	a, _ := playbackApp(r)
 	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: m}})
 	a.router.Push("/playlist/VLPL_rapid")
@@ -400,10 +400,10 @@ func TestEveryPageDraws(tb *testing.T) {
 	}
 	a := newTestApp(tb)
 	tt := newTester(tb, a.view, 1000, 700)
-	rapid.Check(tb, func(t *rapid.T) {
-		page := pages[rapid.IntRange(0, len(pages)-1).Draw(t, "page")]
-		width := float32(rapid.IntRange(720, 1600).Draw(t, "width"))
-		height := float32(rapid.IntRange(480, 1200).Draw(t, "height"))
+	tear.Check(tb, func(t *tear.T) {
+		page := pages[tear.IntRange(0, len(pages)-1).Draw(t, "page")]
+		width := float32(tear.IntRange(720, 1600).Draw(t, "width"))
+		height := float32(tear.IntRange(480, 1200).Draw(t, "height"))
 		a.router.Push(page.path)
 		tt.Resize(width, height)
 		tt.Frame()
@@ -420,8 +420,8 @@ func TestHomeSongColumns(tb *testing.T) {
 	a.router.Push("/home")
 	tt := newTester(tb, a.view, 1200, 800)
 	tt.Frame()
-	rapid.Check(tb, func(t *rapid.T) {
-		n := rapid.IntRange(4, 12).Draw(t, "songs")
+	tear.Check(tb, func(t *tear.T) {
+		n := tear.IntRange(4, 12).Draw(t, "songs")
 		songs := make([]youtube.MusicItem, n)
 		for i := range songs {
 			songs[i] = youtube.MusicItem{Kind: youtube.KindTrack, VideoID: fmt.Sprintf("top-%d", i), Title: fmt.Sprintf("Top %d", i+1), Artist: "Someone"}
@@ -451,15 +451,15 @@ func TestHomeSongColumns(tb *testing.T) {
 }
 
 func TestHomeSpeedDialGrid(tb *testing.T) {
-	rapid.Check(tb, func(t *rapid.T) {
+	tear.Check(tb, func(t *tear.T) {
 		resetFakes()
 		tb.Cleanup(clearM3)
-		n := rapid.IntRange(4, 10).Draw(t, "dial tiles")
+		n := tear.IntRange(4, 10).Draw(t, "dial tiles")
 		dial := make([]youtube.MusicItem, n)
 		var dialSongs []string
 		for i := range dial {
 			title := fmt.Sprintf("Dial %d", i+1)
-			switch rapid.SampledFrom([]string{"track", "video", "playlist", "artist"}).Draw(t, "kind") {
+			switch tear.SampledFrom([]string{"track", "video", "playlist", "artist"}).Draw(t, "kind") {
 			case "track":
 				id := fmt.Sprintf("sd-track-%d", i)
 				dial[i] = youtube.MusicItem{Kind: youtube.KindTrack, ID: id, VideoID: id, Title: title}
@@ -532,19 +532,19 @@ func TestHomeSpeedDialGrid(tb *testing.T) {
 
 func TestPlaylistSorting(tb *testing.T) {
 	fields := []playlistSortField{playlistSortOriginal, playlistSortTitle, playlistSortArtist, playlistSortDuration}
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		n := rapid.IntRange(1, 8).Draw(t, "tracks")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		n := tear.IntRange(1, 8).Draw(t, "tracks")
 		tracks := make([]youtube.MusicItem, n)
 		artists := map[string]string{}
 		seconds := map[string]int{}
 		for i := range tracks {
-			title := rapid.SampledFrom([]string{"Alpha", "alpha", "Bravo", "Charlie", "Delta"}).Draw(t, "title")
-			artist := rapid.SampledFrom([]string{"Ada", "ada", "Bo", "Cy"}).Draw(t, "artist")
-			sec := rapid.IntRange(1, 4).Draw(t, "minute")*60 + rapid.IntRange(0, 3).Draw(t, "quarter")*15
+			title := tear.SampledFrom([]string{"Alpha", "alpha", "Bravo", "Charlie", "Delta"}).Draw(t, "title")
+			artist := tear.SampledFrom([]string{"Ada", "ada", "Bo", "Cy"}).Draw(t, "artist")
+			sec := tear.IntRange(1, 4).Draw(t, "minute")*60 + tear.IntRange(0, 3).Draw(t, "quarter")*15
 			tracks[i] = youtube.MusicItem{VideoID: fmt.Sprintf("rapid-%d", i), Title: title, Subtitle: artist, Duration: fmt.Sprintf("%d:%02d", sec/60, sec%60)}
 			artists[tracks[i].VideoID], seconds[tracks[i].VideoID] = artist, sec
 		}
-		actions := rapid.SliceOfN(rapid.IntRange(0, 4), 1, 4).Draw(t, "actions")
+		actions := tear.SliceOfN(tear.IntRange(0, 4), 1, 4).Draw(t, "actions")
 		a, tt := r.openPlaylist(integrationsPlaylistMusic{tracks: tracks, pageSize: n})
 		u := integrationUI{t, tt}
 		u.click("Sort: Original order")
@@ -613,27 +613,27 @@ func TestPlaylistSorting(tb *testing.T) {
 
 func TestPlaylistSearch(tb *testing.T) {
 	words := []string{"Ameiro", "Nova", "Meteorite", "Kaori"}
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		n := rapid.IntRange(1, 7).Draw(t, "tracks")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		n := tear.IntRange(1, 7).Draw(t, "tracks")
 		tracks := make([]youtube.MusicItem, n)
 		titleWords, artists, allTitles := make([]string, n), make([]string, n), make([]string, n)
 		for i := range tracks {
-			titleWords[i] = rapid.SampledFrom(words).Draw(t, "word")
-			artists[i] = rapid.SampledFrom([]string{"Nova", "Kaori", "Ada"}).Draw(t, "artist")
+			titleWords[i] = tear.SampledFrom(words).Draw(t, "word")
+			artists[i] = tear.SampledFrom([]string{"Nova", "Kaori", "Ada"}).Draw(t, "artist")
 			allTitles[i] = fmt.Sprintf("Track %d %s", i, titleWords[i])
 			tracks[i] = youtube.MusicItem{VideoID: fmt.Sprintf("rapid-%d", i), Title: allTitles[i], Subtitle: artists[i], Duration: "3:00"}
 		}
 		query := "zzz no match"
-		switch rapid.IntRange(0, 2).Draw(t, "query kind") {
+		switch tear.IntRange(0, 2).Draw(t, "query kind") {
 		case 0:
-			query = titleWords[rapid.IntRange(0, n-1).Draw(t, "word")]
+			query = titleWords[tear.IntRange(0, n-1).Draw(t, "word")]
 		case 1:
-			query = artists[rapid.IntRange(0, n-1).Draw(t, "artist")]
+			query = artists[tear.IntRange(0, n-1).Draw(t, "artist")]
 		}
-		if rapid.Bool().Draw(t, "upper") {
+		if tear.Bool().Draw(t, "upper") {
 			query = strings.ToUpper(query)
 		}
-		if rapid.Bool().Draw(t, "pad") {
+		if tear.Bool().Draw(t, "pad") {
 			query = "  " + query + " "
 		}
 		needle := strings.ToLower(strings.TrimSpace(query))
@@ -688,8 +688,8 @@ func TestPlaylistSearch(tb *testing.T) {
 }
 
 func TestPlaylistSuggestions(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		total, count := rapid.IntRange(1, 4).Draw(t, "tracks"), rapid.IntRange(1, 12).Draw(t, "suggestions")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		total, count := tear.IntRange(1, 4).Draw(t, "tracks"), tear.IntRange(1, 12).Draw(t, "suggestions")
 		tracks, suggestions := make([]youtube.MusicItem, total), make([]youtube.MusicItem, count)
 		for i := range tracks {
 			tracks[i] = youtube.MusicItem{VideoID: fmt.Sprintf("rapid-%d", i), Title: fmt.Sprintf("Track %d", i), Subtitle: "Someone"}
@@ -730,9 +730,9 @@ func TestPlaylistSuggestions(tb *testing.T) {
 }
 
 func TestPlaylistSuggestionsRetry(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		empty := rapid.Bool().Draw(t, "empty response instead of HTTP error")
-		title := fmt.Sprintf("New suggestion %d", rapid.IntRange(1, 100).Draw(t, "suggestion"))
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		empty := tear.Bool().Draw(t, "empty response instead of HTTP error")
+		title := fmt.Sprintf("New suggestion %d", tear.IntRange(1, 100).Draw(t, "suggestion"))
 		first := integrationsPlaylistMusic{
 			tracks:      []youtube.MusicItem{{VideoID: "track", Title: "Playlist track"}},
 			suggestions: []youtube.MusicItem{{VideoID: "first", Title: "Original suggestion"}},
@@ -800,8 +800,8 @@ func TestPlaylistSuggestionsRetry(tb *testing.T) {
 }
 
 func TestPlaylistPages(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		total, count := rapid.IntRange(1, 90).Draw(t, "tracks"), rapid.IntRange(0, 8).Draw(t, "suggestions")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		total, count := tear.IntRange(1, 90).Draw(t, "tracks"), tear.IntRange(0, 8).Draw(t, "suggestions")
 		tracks, suggestions := make([]youtube.MusicItem, total), make([]youtube.MusicItem, count)
 		for i := range tracks {
 			tracks[i] = youtube.MusicItem{VideoID: fmt.Sprintf("rapid-track-%d", i), Title: fmt.Sprintf("Rapid Track %d", i), Subtitle: "Someone"}
@@ -811,7 +811,7 @@ func TestPlaylistPages(tb *testing.T) {
 		}
 		a, _ := r.openPlaylist(integrationsPlaylistMusic{
 			tracks: tracks, suggestions: suggestions,
-			pageSize: rapid.IntRange(1, 25).Draw(t, "page size"),
+			pageSize: tear.IntRange(1, 25).Draw(t, "page size"),
 		})
 		r.must(slices.Equal(ids(a.page.Peek().playable), ids(tracks)) && len(a.page.Peek().feed.similar) == count,
 			"playable = %d items, similar = %d, want %d and %d", len(a.page.Peek().playable), len(a.page.Peek().feed.similar), total, count)
@@ -819,15 +819,15 @@ func TestPlaylistPages(tb *testing.T) {
 }
 
 func TestPlaylistDownloads(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		total := rapid.IntRange(1, 80).Draw(t, "tracks")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		total := tear.IntRange(1, 80).Draw(t, "tracks")
 		tracks := make([]youtube.MusicItem, total)
 		for i := range tracks {
 			tracks[i] = youtube.MusicItem{VideoID: fmt.Sprintf("rapid-track-%d", i), Title: fmt.Sprintf("Rapid Track %d", i), Subtitle: "Someone"}
 		}
 		a := newTestApp(r)
 		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: integrationsPlaylistMusic{
-			tracks: tracks, pageSize: rapid.IntRange(1, 20).Draw(t, "page size"),
+			tracks: tracks, pageSize: tear.IntRange(1, 20).Draw(t, "page size"),
 		}}})
 		got, token := []youtube.MusicItem(nil), ""
 		a.withCollectionTracks(youtube.MusicItem{PlaylistID: "PL_rapid", Title: "Rapid"}, "rapid-download", true, func(items []youtube.MusicItem, rest string) {
@@ -838,7 +838,7 @@ func TestPlaylistDownloads(tb *testing.T) {
 }
 
 func TestPlayingBeforePlaylistLoads(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
 		a, _ := playbackApp(r)
 		var pending []func()
@@ -856,9 +856,9 @@ func TestPlayingBeforePlaylistLoads(tb *testing.T) {
 			}
 			work()
 		}
-		id := rapid.SampledFrom([]string{"VLPL_paginated", "VLPL_page_token"}).Draw(t, "playlist")
-		replace := rapid.Bool().Draw(t, "replace")
-		pickNext := rapid.Bool().Draw(t, "pick next")
+		id := tear.SampledFrom([]string{"VLPL_paginated", "VLPL_page_token"}).Draw(t, "playlist")
+		replace := tear.Bool().Draw(t, "replace")
+		pickNext := tear.Bool().Draw(t, "pick next")
 		a.router.Push("/playlist/" + id)
 		tt := newTester(r, a.view, 1000, 700)
 		tt.Frame()
@@ -894,11 +894,11 @@ func TestPlayingBeforePlaylistLoads(tb *testing.T) {
 }
 
 func TestSearchSuggestionChoices(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
 		searches.Store(0)
-		start := rapid.SampledFrom([]string{"/search", "/explore"}).Draw(t, "page")
-		chooseSong := rapid.Bool().Draw(t, "song")
+		start := tear.SampledFrom([]string{"/search", "/explore"}).Draw(t, "page")
+		chooseSong := tear.Bool().Draw(t, "song")
 		a := newTestApp(r)
 		a.router.Push(start)
 		tt := newTester(r, a.view, 1000, 700)
@@ -923,398 +923,430 @@ func TestSearchSuggestionChoices(tb *testing.T) {
 }
 
 func TestAlbumCoverLoadsFromPlayerMetadata(t *testing.T) {
-	a, r := tonesApp(t, 600)
-	r.url = func(string, int) (string, error) { return r.file, nil }
-	a.thumbs.Close()
-	var art artFlag
-	a.thumbs = artwork.New(&http.Client{Transport: redArt{}}, art.loaded)
-	t.Cleanup(a.thumbs.Close)
-	a.router.Push("/playlist/VLPL_album_cover")
-	tt := newTester(t, a.view, 1440, 900)
-	u := integrationUI{t, tt}
-	u.click("Linked Track")
-	pollUntil(t, a, "playing", a.player.Playing)
-	tt.Frame()
-	u.click("Go to album: After Hours")
-	tt.Advance(time.Second)
-	u.must(a.router.Path() == "/album/MPREb_nested" && a.page.Peek().detail.title == "After Hours" && a.page.Peek().detail.art == "https://img.test/album.png" && tt.HasText("Album Track One"),
-		"album link lost its header or tracks: path %q, detail %+v, texts %q", a.router.Path(), a.page.Peek().detail, tt.Texts())
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		art.pump(a)
+	tear.Check(t, func(t *tear.T) {
+		a, r := tonesApp(t, 600)
+		r.url = func(string, int) (string, error) { return r.file, nil }
+		a.thumbs.Close()
+		var art artFlag
+		a.thumbs = artwork.New(&http.Client{Transport: redArt{}}, art.loaded)
+		t.Cleanup(a.thumbs.Close)
+		a.router.Push("/playlist/VLPL_album_cover")
+		tt := newTester(t, a.view, 1440, 900)
+		u := integrationUI{t, tt}
+		u.click("Linked Track")
+		pollUntil(t, a, "playing", a.player.Playing)
 		tt.Frame()
-		cover := u.find("More options for After Hours")
-		p := tt.Image().RGBAAt(int(cover.X+cover.W/2), int(cover.Y+cover.H/2))
-		if p.R > 180 && p.G < 30 && p.B < 30 {
-			return
+		u.click("Go to album: After Hours")
+		tt.Advance(time.Second)
+		u.must(a.router.Path() == "/album/MPREb_nested" && a.page.Peek().detail.title == "After Hours" && a.page.Peek().detail.art == "https://img.test/album.png" && tt.HasText("Album Track One"),
+			"album link lost its header or tracks: path %q, detail %+v, texts %q", a.router.Path(), a.page.Peek().detail, tt.Texts())
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			art.pump(a)
+			tt.Frame()
+			cover := u.find("More options for After Hours")
+			p := tt.Image().RGBAAt(int(cover.X+cover.W/2), int(cover.Y+cover.H/2))
+			if p.R > 180 && p.G < 30 && p.B < 30 {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("album artwork never replaced the placeholder")
+		t.Fatal("album artwork never replaced the placeholder")
+	})
 }
 
 func TestSettingsSearchUI(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	account := u.find("Account")
-	u.find(searchPlaceholder)
-	a.router.Push("/settings")
-	u.frames(3)
-	u.noFind(searchPlaceholder)
-	u.must(!hasLink(u.tt, "Account") || u.find("Account") != account, "Settings shows the account in its top bar")
-	u.find("Search settings")
-	u.text("Sign in")
-	u.click("Search settings")
-	tt.Advance(300 * time.Millisecond)
-	u.must(a.router.Path() == "/settings", "opening settings search navigated to %q", a.router.Path())
-	u.find("Close the search")
-	u.must(u.find("Search settings").W >= 300, "the expanded field is too narrow: %v", u.find("Search settings"))
-	tt.Type("Discord")
-	tt.Frame()
-	u.text("Discord Rich Presence")
-	u.noText("Normalize loudness")
-	tt.Type(" unmatched")
-	tt.Frame()
-	u.text("No settings found")
-	u.click("Clear search")
-	tt.Frame()
-	u.text("Sign in")
-	u.noText("No settings found")
-	u.must(a.settingsSearch.open.Peek(), "clearing the query closed Settings search")
-	u.click("Close the search")
-	tt.Advance(300 * time.Millisecond)
-	u.must(!a.settingsSearch.open.Peek() && a.settingsSearch.query.Peek() == "", "closing left settings search open with query %q", a.settingsSearch.query.Peek())
-	u.find("Search settings")
-	a.router.Push("/stats")
-	u.frames(3)
-	u.noFind("Search settings")
-	u.must(!hasLink(u.tt, "Account") || u.find("Account") != account, "Stats shows the account in its top bar")
-	a.router.Push("/home")
-	u.frames(3)
-	u.find(searchPlaceholder)
-	u.must(hasLink(u.tt, "Account") && u.find("Account") == account, "the home page account button moved")
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.router.Push("/home")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		account := u.find("Account")
+		u.find(searchPlaceholder)
+		a.router.Push("/settings")
+		u.frames(3)
+		u.noFind(searchPlaceholder)
+		u.must(!hasLink(u.tt, "Account") || u.find("Account") != account, "Settings shows the account in its top bar")
+		u.find("Search settings")
+		u.text("Sign in")
+		u.click("Search settings")
+		tt.Advance(300 * time.Millisecond)
+		u.must(a.router.Path() == "/settings", "opening settings search navigated to %q", a.router.Path())
+		u.find("Close the search")
+		u.must(u.find("Search settings").W >= 300, "the expanded field is too narrow: %v", u.find("Search settings"))
+		tt.Type("Discord")
+		tt.Frame()
+		u.text("Discord Rich Presence")
+		u.noText("Normalize loudness")
+		tt.Type(" unmatched")
+		tt.Frame()
+		u.text("No settings found")
+		u.click("Clear search")
+		tt.Frame()
+		u.text("Sign in")
+		u.noText("No settings found")
+		u.must(a.settingsSearch.open.Peek(), "clearing the query closed Settings search")
+		u.click("Close the search")
+		tt.Advance(300 * time.Millisecond)
+		u.must(!a.settingsSearch.open.Peek() && a.settingsSearch.query.Peek() == "", "closing left settings search open with query %q", a.settingsSearch.query.Peek())
+		u.find("Search settings")
+		a.router.Push("/stats")
+		u.frames(3)
+		u.noFind("Search settings")
+		u.must(!hasLink(u.tt, "Account") || u.find("Account") != account, "Stats shows the account in its top bar")
+		a.router.Push("/home")
+		u.frames(3)
+		u.find(searchPlaceholder)
+		u.must(hasLink(u.tt, "Account") && u.find("Account") == account, "the home page account button moved")
+	})
 }
 
 func TestHomeShowMoreAppendsContinuationSections(t *testing.T) {
-	resetFakes()
-	a := newTestApp(t)
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	a.page.Peek().feed.more = "home-more"
-	a.page.Peek().changed()
-	a.refresh()
-	tt.Frame()
-	u.click("Show more")
-	u.must(homeMoreRequests.Load() == 1 && len(a.page.Peek().feed.sections) == 2, "continuation requests = %d, sections = %d", homeMoreRequests.Load(), len(a.page.Peek().feed.sections))
-	if s := a.page.Peek().feed.sections[1]; s.Title != "More picks" || len(s.Items) != 1 || s.Items[0].Title != "More Ambient" {
-		t.Errorf("continuation section = %+v", s)
-	}
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		a := newTestApp(t)
+		a.router.Push("/home")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		a.page.Peek().feed.more = "home-more"
+		a.page.Peek().changed()
+		a.refresh()
+		tt.Frame()
+		u.click("Show more")
+		u.must(homeMoreRequests.Load() == 1 && len(a.page.Peek().feed.sections) == 2, "continuation requests = %d, sections = %d", homeMoreRequests.Load(), len(a.page.Peek().feed.sections))
+		if s := a.page.Peek().feed.sections[1]; s.Title != "More picks" || len(s.Items) != 1 || s.Items[0].Title != "More Ambient" {
+			t.Errorf("continuation section = %+v", s)
+		}
+	})
 }
 
 func TestRightClickingASuggestionOffersItsMenu(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/search")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	searches.Store(0)
-	u.click(searchPlaceholder)
-	tt.Type("yor")
-	answerSuggestions(t, a, tt)
-	mustShow(t, tt, "Suggested Song", "16M monthly audience")
-	u.rightClick("Suggested Song")
-	tt.Frame()
-	mustShow(t, tt, "Play next", "Add to queue", "Add to playlist", "Copy", "Suggested Song")
-	a.menu.close()
-	a.sync()
-	tt.Frame()
-	u.rightClick("16M monthly audience")
-	tt.Frame()
-	mustShow(t, tt, "Go to artist", "Copy link")
-	u.click("Copy link")
-	tt.Frame()
-	u.must(tt.Clipboard() == "https://music.youtube.com/browse/UCyorushika", "Copy link copied %q", tt.Clipboard())
-	u.must(!a.menu.open.Peek() && tt.HasText("16M monthly audience"), "the menu or panel closed wrongly: %q", tt.Texts())
-	route, _ := a.route()
-	u.must(searches.Load() == 0 && route.id == routeSearch && a.current.Peek().VideoID == "", "a right click searched %d, left for %v, played %q", searches.Load(), route.id, a.current.Peek().VideoID)
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.router.Push("/search")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		searches.Store(0)
+		u.click(searchPlaceholder)
+		tt.Type("yor")
+		answerSuggestions(t, a, tt)
+		mustShow(t, tt, "Suggested Song", "16M monthly audience")
+		u.rightClick("Suggested Song")
+		tt.Frame()
+		mustShow(t, tt, "Play next", "Add to queue", "Add to playlist", "Copy", "Suggested Song")
+		a.menu.close()
+		a.sync()
+		tt.Frame()
+		u.rightClick("16M monthly audience")
+		tt.Frame()
+		mustShow(t, tt, "Go to artist", "Copy link")
+		u.click("Copy link")
+		tt.Frame()
+		u.must(tt.Clipboard() == "https://music.youtube.com/browse/UCyorushika", "Copy link copied %q", tt.Clipboard())
+		u.must(!a.menu.open.Peek() && tt.HasText("16M monthly audience"), "the menu or panel closed wrongly: %q", tt.Texts())
+		route, _ := a.route()
+		u.must(searches.Load() == 0 && route.id == routeSearch && a.current.Peek().VideoID == "", "a right click searched %d, left for %v, played %q", searches.Load(), route.id, a.current.Peek().VideoID)
+	})
 }
 
 func TestASongsMenuCopiesItsTitleAndArtist(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/playlist/VLPL_metadata")
-	tt := newTester(t, a.view, 1180, 850)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.rightClick("Linked Track")
-	tt.Frame()
-	u.click("Copy")
-	tt.Frame()
-	mustShow(t, tt, "Copy title", "Copy artist")
-	u.click("Copy title")
-	tt.Frame()
-	u.must(tt.Clipboard() == "Linked Track" && !a.menu.open.Peek(), "Copy title copied %q, menu open %v", tt.Clipboard(), a.menu.open.Peek())
-	row := u.find("Linked Track")
-	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
-	tt.Frame()
-	u.click("More options for Linked Track")
-	tt.Frame()
-	u.click("Copy")
-	tt.Frame()
-	u.click("Copy artist")
-	tt.Frame()
-	u.must(tt.Clipboard() == "Aurora Vale, Guest Artist" && !a.menu.open.Peek(), "Copy artist copied %q, menu open %v", tt.Clipboard(), a.menu.open.Peek())
-	u.rightClick("Unlinked Track")
-	tt.Frame()
-	u.click("Copy")
-	tt.Frame()
-	u.text("Copy title")
-	u.noText("Copy artist")
-	a.menu.close()
-	a.sync()
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.router.Push("/playlist/VLPL_metadata")
+		tt := newTester(t, a.view, 1180, 850)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.rightClick("Linked Track")
+		tt.Frame()
+		u.click("Copy")
+		tt.Frame()
+		mustShow(t, tt, "Copy title", "Copy artist")
+		u.click("Copy title")
+		tt.Frame()
+		u.must(tt.Clipboard() == "Linked Track" && !a.menu.open.Peek(), "Copy title copied %q, menu open %v", tt.Clipboard(), a.menu.open.Peek())
+		row := u.find("Linked Track")
+		tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
+		tt.Frame()
+		u.click("More options for Linked Track")
+		tt.Frame()
+		u.click("Copy")
+		tt.Frame()
+		u.click("Copy artist")
+		tt.Frame()
+		u.must(tt.Clipboard() == "Aurora Vale, Guest Artist" && !a.menu.open.Peek(), "Copy artist copied %q, menu open %v", tt.Clipboard(), a.menu.open.Peek())
+		u.rightClick("Unlinked Track")
+		tt.Frame()
+		u.click("Copy")
+		tt.Frame()
+		u.text("Copy title")
+		u.noText("Copy artist")
+		a.menu.close()
+		a.sync()
+	})
 }
 
 func TestChoosingASuggestedSongStartsItsRadio(t *testing.T) {
 	for _, page := range []string{"/search", "/playlist/VLPL_songs"} {
 		t.Run(page, func(t *testing.T) {
-			resetFakes()
-			a, _ := playbackApp(t)
-			a.settings.AutoPlay = true
-			a.router.Push(page)
-			tt := newTester(t, a.view, 1000, 700)
-			u := integrationUI{t, tt}
-			if page != "/search" {
-				for i := 0; i < 20 && !tt.HasText("Meteorite"); i++ {
+			tear.Check(t, func(t *tear.T) {
+				resetFakes()
+				a, _ := playbackApp(t)
+				a.settings.AutoPlay = true
+				a.router.Push(page)
+				tt := newTester(t, a.view, 1000, 700)
+				u := integrationUI{t, tt}
+				if page != "/search" {
+					for i := 0; i < 20 && !tt.HasText("Meteorite"); i++ {
+						tt.Frame()
+					}
+					u.click("Meteorite")
 					tt.Frame()
+					u.must(a.current.Peek().VideoID == "song-two" && a.queue.source() == "Ameiro Playlist", "the playlist did not play: current %q, queue %v from %q", a.current.Peek().VideoID, ids(a.queue.items()), a.queue.source())
 				}
-				u.click("Meteorite")
+				u.click(searchPlaceholder)
+				tt.Type("pick")
+				answerSuggestions(t, a, tt)
+				mustShow(t, tt, "Pick One", "Pick Two")
+				u.click("Pick Two")
 				tt.Frame()
-				u.must(a.current.Peek().VideoID == "song-two" && a.queue.source() == "Ameiro Playlist", "the playlist did not play: current %q, queue %v from %q", a.current.Peek().VideoID, ids(a.queue.items()), a.queue.source())
-			}
-			u.click(searchPlaceholder)
-			tt.Type("pick")
-			answerSuggestions(t, a, tt)
-			mustShow(t, tt, "Pick One", "Pick Two")
-			u.click("Pick Two")
-			tt.Frame()
-			u.must(a.current.Peek().VideoID == "pick-two" && slices.Equal(ids(a.queue.items()), []string{"pick-two", "radio-one", "radio-two"}) && a.queue.index() == 0 && a.queue.recStart() == 1 && a.queue.source() == "Pick Two" && a.queue.playlistMore() == "",
-				"choosing the second suggestion: current %q, queue %v, index %d recStart %d source %q rest %q", a.current.Peek().VideoID, ids(a.queue.items()), a.queue.index(), a.queue.recStart(), a.queue.source(), a.queue.playlistMore())
-			asked, _ := pickNextAsked.Load().(string)
-			u.must(strings.Contains(asked, `"playlistId":"RDAMVMpick-two"`) && !strings.Contains(asked, `"playlistIndex"`) && !a.search.suggestOpen.Peek(), "recommendations asked with %s, suggestions open %v", asked, a.search.suggestOpen.Peek())
-			u.click(searchPlaceholder)
-			tt.Type(" again")
-			answerSuggestions(t, a, tt)
-			u.rightClick("Pick One")
-			tt.Frame()
-			u.click("Add to queue")
-			tt.Frame()
-			got := ids(a.queue.items())
-			u.must(slices.Contains(got, "pick-one") && slices.Contains(got, "radio-one") && a.current.Peek().VideoID == "pick-two", "Add to queue left queue %v playing %q", got, a.current.Peek().VideoID)
+				u.must(a.current.Peek().VideoID == "pick-two" && slices.Equal(ids(a.queue.items()), []string{"pick-two", "radio-one", "radio-two"}) && a.queue.index() == 0 && a.queue.recStart() == 1 && a.queue.source() == "Pick Two" && a.queue.playlistMore() == "",
+					"choosing the second suggestion: current %q, queue %v, index %d recStart %d source %q rest %q", a.current.Peek().VideoID, ids(a.queue.items()), a.queue.index(), a.queue.recStart(), a.queue.source(), a.queue.playlistMore())
+				asked, _ := pickNextAsked.Load().(string)
+				u.must(strings.Contains(asked, `"playlistId":"RDAMVMpick-two"`) && !strings.Contains(asked, `"playlistIndex"`) && !a.search.suggestOpen.Peek(), "recommendations asked with %s, suggestions open %v", asked, a.search.suggestOpen.Peek())
+				u.click(searchPlaceholder)
+				tt.Type(" again")
+				answerSuggestions(t, a, tt)
+				u.rightClick("Pick One")
+				tt.Frame()
+				u.click("Add to queue")
+				tt.Frame()
+				got := ids(a.queue.items())
+				u.must(slices.Contains(got, "pick-one") && slices.Contains(got, "radio-one") && a.current.Peek().VideoID == "pick-two", "Add to queue left queue %v playing %q", got, a.current.Peek().VideoID)
+			})
 		})
 	}
 }
 
 func TestSearchEpisodeTopResultPlays(t *testing.T) {
-	a, streams := playbackApp(t)
-	a.router.Push("/search")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click("Search songs, albums, artists, podcasts")
-	tt.Type("play episode result")
-	tt.Key(0, ui.KeyEnter)
-	answerSearch(t, a, tt)
-	mustShow(t, tt, "Find Me feat.Hina from miolly", "Play")
-	u.click("Play")
-	tt.Frame()
-	u.must(a.current.Peek().VideoID == "UZ83quirqLA", "the episode played video %q, want UZ83quirqLA", a.current.Peek().VideoID)
-	waitFor(t, func() bool { return streams.asked("UZ83quirqLA") })
+	tear.Check(t, func(t *tear.T) {
+		a, streams := playbackApp(t)
+		a.router.Push("/search")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.click("Search songs, albums, artists, podcasts")
+		tt.Type("play episode result")
+		tt.Key(0, ui.KeyEnter)
+		answerSearch(t, a, tt)
+		mustShow(t, tt, "Find Me feat.Hina from miolly", "Play")
+		u.click("Play")
+		tt.Frame()
+		u.must(a.current.Peek().VideoID == "UZ83quirqLA", "the episode played video %q, want UZ83quirqLA", a.current.Peek().VideoID)
+		waitFor(t, func() bool { return streams.asked("UZ83quirqLA") })
+	})
 }
 
 func TestSearchShowsYouTubesFilters(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/search")
-	a.runSearch("yor", "")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	answerSearch(t, a, tt)
-	searches.Store(0)
-	u.must(tt.HasText("Songs") && tt.HasText("Albums") && !tt.HasText("All"), "the filters are wrong: %q", tt.Texts())
-	u.click("Songs")
-	answerSearch(t, a, tt)
-	u.must(searches.Load() == 1 && strings.Contains(searchBody(), "EgWKAQIIAWoSEAUQAxAJ") && tt.HasText("Filtered Song") && a.search.params == "EgWKAQIIAWoSEAUQAxAJ", "the filter did not search for itself: %q", tt.Texts())
-	u.click("Clear filters")
-	answerSearch(t, a, tt)
-	u.must(tt.HasText("Search Result Song") && a.search.params == "" && searches.Load() == 2, "clearing the filter did not search again: %q", tt.Texts())
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.router.Push("/search")
+		a.runSearch("yor", "")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		answerSearch(t, a, tt)
+		searches.Store(0)
+		u.must(tt.HasText("Songs") && tt.HasText("Albums") && !tt.HasText("All"), "the filters are wrong: %q", tt.Texts())
+		u.click("Songs")
+		answerSearch(t, a, tt)
+		u.must(searches.Load() == 1 && strings.Contains(searchBody(), "EgWKAQIIAWoSEAUQAxAJ") && tt.HasText("Filtered Song") && a.search.params == "EgWKAQIIAWoSEAUQAxAJ", "the filter did not search for itself: %q", tt.Texts())
+		u.click("Clear filters")
+		answerSearch(t, a, tt)
+		u.must(tt.HasText("Search Result Song") && a.search.params == "" && searches.Load() == 2, "clearing the filter did not search again: %q", tt.Texts())
+	})
 }
 
 func TestSearchLoadsTheNextPage(t *testing.T) {
 	for _, remade := range []bool{false, true} {
 		t.Run(strconv.FormatBool(remade), func(t *testing.T) {
-			a := newTestApp(t)
-			a.router.Push("/search")
-			a.runSearch("yor", "")
-			searchesMore.Store(0)
-			tt := newTester(t, a.view, 1000, 700)
-			u := integrationUI{t, tt}
-			answerSearch(t, a, tt)
-			if remade {
-				a.router.Push("/explore")
-				tt.Frame()
+			tear.Check(t, func(t *tear.T) {
+				a := newTestApp(t)
 				a.router.Push("/search")
-				u.frames(5)
-				u.must(searchesMore.Load() > 0, "the search did not ask for the page after its results")
-				tt.Frame()
-				u.text("Later Song")
-				for _, r := range a.page.Peek().rows {
-					u.must(r.kind != rowMore, "a search offers the button that asks: %q", tt.Texts())
+				a.runSearch("yor", "")
+				searchesMore.Store(0)
+				tt := newTester(t, a.view, 1000, 700)
+				u := integrationUI{t, tt}
+				answerSearch(t, a, tt)
+				if remade {
+					a.router.Push("/explore")
+					tt.Frame()
+					a.router.Push("/search")
+					u.frames(5)
+					u.must(searchesMore.Load() > 0, "the search did not ask for the page after its results")
+					tt.Frame()
+					u.text("Later Song")
+					for _, r := range a.page.Peek().rows {
+						u.must(r.kind != rowMore, "a search offers the button that asks: %q", tt.Texts())
+					}
+					return
 				}
-				return
-			}
-			deadline := time.Now().Add(5 * time.Second)
-			for !tt.HasText("Later Song") {
-				if time.Now().After(deadline) {
-					t.Fatalf("the next page never arrived (asked %d times): %q", searchesMore.Load(), tt.Texts())
+				deadline := time.Now().Add(5 * time.Second)
+				for !tt.HasText("Later Song") {
+					if time.Now().After(deadline) {
+						t.Fatalf("the next page never arrived (asked %d times): %q", searchesMore.Load(), tt.Texts())
+					}
+					tt.Frame()
+					time.Sleep(5 * time.Millisecond)
 				}
-				tt.Frame()
-				time.Sleep(5 * time.Millisecond)
-			}
+			})
 		})
 	}
 }
 
 func TestRightClickingASearchResultOffersItsMenu(t *testing.T) {
-	a, _ := playbackApp(t)
-	a.router.Push("/search")
-	tt := newTester(t, a.view, 1180, 850)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click("Search songs, albums, artists, podcasts")
-	tt.Type("yor mixed")
-	tt.Key(0, ui.KeyEnter)
-	answerSearch(t, a, tt)
-	mustShow(t, tt, "Mixed Album", "Row Album", "Row Artist", "Row Playlist", "Row Song")
-	for _, c := range []struct{ result, offer string }{
-		{"Mixed Album", "Open album"}, {"Row Album", "Open album"}, {"Row Artist", "Go to artist"}, {"Row Playlist", "Open playlist"}, {"Row Song", "Add to queue"},
-	} {
-		u.noText(c.offer)
-		u.rightClick(c.result)
+	tear.Check(t, func(t *tear.T) {
+		a, _ := playbackApp(t)
+		a.router.Push("/search")
+		tt := newTester(t, a.view, 1180, 850)
+		u := integrationUI{t, tt}
 		tt.Frame()
-		u.must(tt.HasText(c.offer) && tt.HasText("Copy"), "right-clicking %q offered no %q: %q", c.result, c.offer, tt.Texts())
-		a.menu.close()
-		a.sync()
-		tt.Frame()
-	}
-	route, _ := a.route()
-	u.must(route.id == routeSearch && a.current.Peek().VideoID == "", "a right click left %q playing %q", route.id, a.current.Peek().VideoID)
+		u.click("Search songs, albums, artists, podcasts")
+		tt.Type("yor mixed")
+		tt.Key(0, ui.KeyEnter)
+		answerSearch(t, a, tt)
+		mustShow(t, tt, "Mixed Album", "Row Album", "Row Artist", "Row Playlist", "Row Song")
+		for _, c := range []struct{ result, offer string }{
+			{"Mixed Album", "Open album"}, {"Row Album", "Open album"}, {"Row Artist", "Go to artist"}, {"Row Playlist", "Open playlist"}, {"Row Song", "Add to queue"},
+		} {
+			u.noText(c.offer)
+			u.rightClick(c.result)
+			tt.Frame()
+			u.must(tt.HasText(c.offer) && tt.HasText("Copy"), "right-clicking %q offered no %q: %q", c.result, c.offer, tt.Texts())
+			a.menu.close()
+			a.sync()
+			tt.Frame()
+		}
+		route, _ := a.route()
+		u.must(route.id == routeSearch && a.current.Peek().VideoID == "", "a right click left %q playing %q", route.id, a.current.Peek().VideoID)
+	})
 }
 
 func TestTheHeroMenuOpensAgainAfterItCloses(t *testing.T) {
-	a, _ := playbackApp(t)
-	tt := open(t, a, "/playlist/VLPL_songs")
-	u := integrationUI{t, tt}
-	tt.Frame()
-	for round := range 2 {
-		u.rightClick("More options for Ameiro Playlist")
+	tear.Check(t, func(t *tear.T) {
+		a, _ := playbackApp(t)
+		tt := open(t, a, "/playlist/VLPL_songs")
+		u := integrationUI{t, tt}
 		tt.Frame()
-		u.must(a.menu.open.Peek() && tt.HasText("Delete playlist"), "right click %d opened no menu: %v %q", round+1, a.menu.opened("hero"), tt.Texts())
-		a.menu.close()
-		a.sync()
-		tt.Frame()
-	}
+		for round := range 2 {
+			u.rightClick("More options for Ameiro Playlist")
+			tt.Frame()
+			u.must(a.menu.open.Peek() && tt.HasText("Delete playlist"), "right click %d opened no menu: %v %q", round+1, a.menu.opened("hero"), tt.Texts())
+			a.menu.close()
+			a.sync()
+			tt.Frame()
+		}
+	})
 }
 
 func TestTheSongsToolbarStaysOnScreen(t *testing.T) {
-	a, _ := playbackApp(t)
-	a.router.Push("/playlist/VLPL_songs")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
+	tear.Check(t, func(t *tear.T) {
+		a, _ := playbackApp(t)
+		a.router.Push("/playlist/VLPL_songs")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
+			tt.Frame()
+		}
 		tt.Frame()
-	}
-	tt.Frame()
-	u.find("Sort: Original order")
-	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 900)
-	u.frames(3)
-	u.must(a.page.Peek().scroll.Y() != 0, "the list did not scroll")
-	sortControl := u.find("Sort: Original order")
-	u.must(sortControl.H != 0 && sortControl.Y >= 60 && sortControl.Y <= 200, "the songs toolbar is at %v, not at the top of the list", sortControl)
-	u.must(u.find("Similar songs").Y >= sortControl.Y, "the suggestions are above the pinned toolbar")
-	u.find("Search in this playlist")
+		u.find("Sort: Original order")
+		tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 900)
+		u.frames(3)
+		u.must(a.page.Peek().scroll.Y() != 0, "the list did not scroll")
+		sortControl := u.find("Sort: Original order")
+		u.must(sortControl.H != 0 && sortControl.Y >= 60 && sortControl.Y <= 200, "the songs toolbar is at %v, not at the top of the list", sortControl)
+		u.must(u.find("Similar songs").Y >= sortControl.Y, "the suggestions are above the pinned toolbar")
+		u.find("Search in this playlist")
+	})
 }
 
 func TestGlobalSearchKeepsItsPlaceAcrossPages(t *testing.T) {
-	a := newTestApp(t)
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	a.router.Push("/home")
-	u.frames(5)
-	home := u.find(searchPlaceholder)
-	a.router.Push("/playlist/VLPL_songs")
-	for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
-		tt.Frame()
-	}
-	u.frames(5)
-	u.must(home == u.find(searchPlaceholder), "the global search moved between pages: home %v, playlist %v", home, u.find(searchPlaceholder))
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		a.router.Push("/home")
+		u.frames(5)
+		home := u.find(searchPlaceholder)
+		a.router.Push("/playlist/VLPL_songs")
+		for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
+			tt.Frame()
+		}
+		u.frames(5)
+		u.must(home == u.find(searchPlaceholder), "the global search moved between pages: home %v, playlist %v", home, u.find(searchPlaceholder))
+	})
 }
 
 func TestPlaylistHeaderFollowsTheScroll(t *testing.T) {
-	a, _ := playbackApp(t)
-	a.router.Push("/playlist/VLPL_songs")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
+	tear.Check(t, func(t *tear.T) {
+		a, _ := playbackApp(t)
+		a.router.Push("/playlist/VLPL_songs")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		for i := 0; i < 20 && len(a.page.Peek().playable) == 0; i++ {
+			tt.Frame()
+		}
 		tt.Frame()
-	}
-	tt.Frame()
-	search := u.find(searchPlaceholder)
-	u.must(!a.detailCompact.Peek() && !tt.HasText("Play playlist"), "compact header showed before scrolling: %q", tt.Texts())
-	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 900)
-	tt.Advance(500 * time.Millisecond)
-	u.frames(5)
-	u.must(a.detailCompact.Peek() && tt.HasText("Play playlist") && tt.HasText("Shuffle playlist") && u.find(searchPlaceholder) == search, "compact header or global search wrong after scroll: %q", tt.Texts())
-	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, -2000)
-	tt.Advance(500 * time.Millisecond)
-	u.frames(5)
-	u.must(!a.detailCompact.Peek() && !tt.HasText("Play playlist") && u.find(searchPlaceholder) == search, "compact header did not leave at the top: %v, %q", a.detailCompact.Peek(), tt.Texts())
+		search := u.find(searchPlaceholder)
+		u.must(!a.detailCompact.Peek() && !tt.HasText("Play playlist"), "compact header showed before scrolling: %q", tt.Texts())
+		tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 900)
+		tt.Advance(500 * time.Millisecond)
+		u.frames(5)
+		u.must(a.detailCompact.Peek() && tt.HasText("Play playlist") && tt.HasText("Shuffle playlist") && u.find(searchPlaceholder) == search, "compact header or global search wrong after scroll: %q", tt.Texts())
+		tt.Scroll(ui.Point{X: 700, Y: 500}, 0, -2000)
+		tt.Advance(500 * time.Millisecond)
+		u.frames(5)
+		u.must(!a.detailCompact.Peek() && !tt.HasText("Play playlist") && u.find(searchPlaceholder) == search, "compact header did not leave at the top: %v, %q", a.detailCompact.Peek(), tt.Texts())
+	})
 }
 
 func TestBrowsingFromHomeIntoAnAlbum(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click("Deep Focus")
-	tt.Frame()
-	u.must(strings.HasPrefix(a.router.Path(), "/album/") && tt.HasText("Album Track One"), "the album did not open: %q at %q", tt.Texts(), a.router.Path())
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.router.Push("/home")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.click("Deep Focus")
+		tt.Frame()
+		u.must(strings.HasPrefix(a.router.Path(), "/album/") && tt.HasText("Album Track One"), "the album did not open: %q at %q", tt.Texts(), a.router.Path())
+	})
 }
 
 func TestAnAlbumCoverFliesFromItsCard(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Transition = ui.PageNone
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	card := u.find("Deep Focus")
-	u.click("Deep Focus")
-	tt.Advance(2 * time.Second)
-	u.frames(5)
-	rest := u.find("More options for Deep Focus")
-	a.router.Back()
-	tt.Advance(2 * time.Second)
-	u.frames(5)
-	u.click("Deep Focus")
-	flying := u.find("More options for Deep Focus")
-	u.must(flying.X >= card.X-30 && flying.X <= card.X+30, "the cover started at %v, not at its card's x=%.0f", flying, card.X)
-	tt.Advance(2 * time.Second)
-	u.frames(5)
-	landed := u.find("More options for Deep Focus")
-	u.must(landed.X-rest.X >= -2 && landed.X-rest.X <= 2 && landed.Y-rest.Y >= -2 && landed.Y-rest.Y <= 2, "the cover landed at %.0f,%.0f, not at %.0f,%.0f", landed.X, landed.Y, rest.X, rest.Y)
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.router.Transition = ui.PageNone
+		a.router.Push("/home")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		card := u.find("Deep Focus")
+		u.click("Deep Focus")
+		tt.Advance(2 * time.Second)
+		u.frames(5)
+		rest := u.find("More options for Deep Focus")
+		a.router.Back()
+		tt.Advance(2 * time.Second)
+		u.frames(5)
+		u.click("Deep Focus")
+		flying := u.find("More options for Deep Focus")
+		u.must(flying.X >= card.X-30 && flying.X <= card.X+30, "the cover started at %v, not at its card's x=%.0f", flying, card.X)
+		tt.Advance(2 * time.Second)
+		u.frames(5)
+		landed := u.find("More options for Deep Focus")
+		u.must(landed.X-rest.X >= -2 && landed.X-rest.X <= 2 && landed.Y-rest.Y >= -2 && landed.Y-rest.Y <= 2, "the cover landed at %.0f,%.0f, not at %.0f,%.0f", landed.X, landed.Y, rest.X, rest.Y)
+	})
 }
 
 // shelvesMusic serves a home page of shelves that scroll both ways, whose cards
@@ -1343,12 +1375,12 @@ func (m shelvesMusic) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 func TestCoversStayBelowTheBars(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		scroll := rapid.Float32Range(0, 260).Draw(t, "scroll")
-		sideways := rapid.SampledFrom([]float32{0, 300}).Draw(t, "sideways")
-		shelf := rapid.IntRange(0, 2).Draw(t, "shelf")
-		heroScroll := rapid.SampledFrom([]float32{0, 60}).Draw(t, "hero scroll")
-		openCard := rapid.Bool().Draw(t, "open a card")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		scroll := tear.Float32Range(0, 260).Draw(t, "scroll")
+		sideways := tear.SampledFrom([]float32{0, 300}).Draw(t, "sideways")
+		shelf := tear.IntRange(0, 2).Draw(t, "shelf")
+		heroScroll := tear.SampledFrom([]float32{0, 60}).Draw(t, "hero scroll")
+		openCard := tear.Bool().Draw(t, "open a card")
 
 		a, _ := playbackApp(r)
 		a.thumbs.Close()
@@ -1425,343 +1457,373 @@ func TestCoversStayBelowTheBars(tb *testing.T) {
 }
 
 func TestSearchSuggestionsReadAsAList(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/home")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click(searchPlaceholder)
-	tt.Type("yor")
-	answerSuggestions(t, a, tt)
-	field, ok := tt.AccessNamed(searchPlaceholder)
-	_, list := tt.AccessByRole(ui.RoleList, "Search suggestions")
-	u.must(ok && field.AutoComplete == ui.AutoCompleteList && list, "the search field completes with %v, found %v, list %v: %q", field.AutoComplete, ok, list, tt.Texts())
-	first, ok := tt.AccessByRole(ui.RoleListItem, "Yorushika")
-	u.must(ok && first.PosInSet == 1 && first.SetSize == 4 && !first.Focused, "the first suggestion is %+v, want 1 of 4 unfocused", first)
-	tt.Key(0, ui.KeyDown)
-	tt.Frame()
-	first, _ = tt.AccessByRole(ui.RoleListItem, "Yorushika")
-	u.must(first.Focused, "the first option is not active after Down: %+v", first)
-	tt.Key(0, ui.KeyDown)
-	tt.Frame()
-	second, ok := tt.AccessByRole(ui.RoleListItem, "Yorushika songs")
-	u.must(ok && second.Focused && second.PosInSet == 2, "the second option is %+v after another Down", second)
-	first, _ = tt.AccessByRole(ui.RoleListItem, "Yorushika")
-	u.must(!first.Focused, "the first option stayed active after the arrows moved")
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.router.Push("/home")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.click(searchPlaceholder)
+		tt.Type("yor")
+		answerSuggestions(t, a, tt)
+		field, ok := tt.AccessNamed(searchPlaceholder)
+		_, list := tt.AccessByRole(ui.RoleList, "Search suggestions")
+		u.must(ok && field.AutoComplete == ui.AutoCompleteList && list, "the search field completes with %v, found %v, list %v: %q", field.AutoComplete, ok, list, tt.Texts())
+		first, ok := tt.AccessByRole(ui.RoleListItem, "Yorushika")
+		u.must(ok && first.PosInSet == 1 && first.SetSize == 4 && !first.Focused, "the first suggestion is %+v, want 1 of 4 unfocused", first)
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+		first, _ = tt.AccessByRole(ui.RoleListItem, "Yorushika")
+		u.must(first.Focused, "the first option is not active after Down: %+v", first)
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+		second, ok := tt.AccessByRole(ui.RoleListItem, "Yorushika songs")
+		u.must(ok && second.Focused && second.PosInSet == 2, "the second option is %+v after another Down", second)
+		first, _ = tt.AccessByRole(ui.RoleListItem, "Yorushika")
+		u.must(!first.Focused, "the first option stayed active after the arrows moved")
+	})
 }
 
 func TestSettingsPersistAcrossRestarts(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	a := newTestApp(t)
-	a.saver.Path = path
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 1400)
-	u := integrationUI{t, tt}
-	u.click("Dark")
-	a.saver.Wait()
-	if got := settings.Load(path); got.Mode != "dark" {
-		t.Errorf("the mode came back as %q", got.Mode)
-	}
-	u.click("Rose")
-	a.saver.Wait()
-	if got := settings.Load(path); got.Mode != "dark" || got.Seed != "#d81b78" {
-		t.Errorf("settings came back as %+v", got)
-	}
+	tear.Check(t, func(t *tear.T) {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		a := newTestApp(t)
+		a.saver.Path = path
+		a.router.Push("/settings")
+		tt := newTester(t, a.view, 1000, 1400)
+		u := integrationUI{t, tt}
+		u.click("Dark")
+		a.saver.Wait()
+		if got := settings.Load(path); got.Mode != "dark" {
+			t.Errorf("the mode came back as %q", got.Mode)
+		}
+		u.click("Rose")
+		a.saver.Wait()
+		if got := settings.Load(path); got.Mode != "dark" || got.Seed != "#d81b78" {
+			t.Errorf("settings came back as %+v", got)
+		}
+	})
 }
 
 func TestMakingAPlaylistFromTheLibrary(t *testing.T) {
-	playlistCreates.Store(0)
-	a := signedInApp(t)
-	a.router.Push("/library")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click("New playlist")
-	tt.Frame()
-	a.newPlaylist.Peek().name.Set("Late night")
-	tt.Frame()
-	u.click("Create")
-	tt.Frame()
-	u.must(playlistCreates.Load() == 1 && a.newPlaylist.Peek() == nil, "playlist creates = %d, dialog %#v", playlistCreates.Load(), a.newPlaylist.Peek())
-	tt.Frame()
-	u.text("Created “Late night”")
+	tear.Check(t, func(t *tear.T) {
+		playlistCreates.Store(0)
+		a := signedInApp(t)
+		a.router.Push("/library")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.click("New playlist")
+		tt.Frame()
+		a.newPlaylist.Peek().name.Set("Late night")
+		tt.Frame()
+		u.click("Create")
+		tt.Frame()
+		u.must(playlistCreates.Load() == 1 && a.newPlaylist.Peek() == nil, "playlist creates = %d, dialog %#v", playlistCreates.Load(), a.newPlaylist.Peek())
+		tt.Frame()
+		u.text("Created “Late night”")
+	})
 }
 
 func TestMakingAPlaylistFromAnEmptyLibrary(t *testing.T) {
-	resetFakes()
-	emptyLibrary.Store(true)
-	t.Cleanup(resetFakes)
-	playlistCreates.Store(0)
-	a := signedInApp(t)
-	a.router.Push("/library")
-	tt := ui.NewTester(a.view, 1000, 700)
-	tt.Frame()
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		emptyLibrary.Store(true)
+		t.Cleanup(resetFakes)
+		playlistCreates.Store(0)
+		a := signedInApp(t)
+		a.router.Push("/library")
+		tt := ui.NewTester(a.view, 1000, 700)
+		tt.Frame()
 
-	if !tt.HasText("Your library is empty") {
-		t.Errorf("the empty library lost its message: %q", tt.Texts())
-	}
-	if err := tt.Click("New playlist"); err != nil {
-		t.Fatalf("an empty library offers no way to make a playlist: %v %q", err, tt.Texts())
-	}
-	tt.Frame()
-	a.newPlaylist.Peek().name.Set("First")
-	tt.Frame()
-	if err := tt.Click("Create"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if playlistCreates.Load() != 1 {
-		t.Fatalf("playlist creates = %d", playlistCreates.Load())
-	}
+		if !tt.HasText("Your library is empty") {
+			t.Errorf("the empty library lost its message: %q", tt.Texts())
+		}
+		if err := tt.Click("New playlist"); err != nil {
+			t.Fatalf("an empty library offers no way to make a playlist: %v %q", err, tt.Texts())
+		}
+		tt.Frame()
+		a.newPlaylist.Peek().name.Set("First")
+		tt.Frame()
+		if err := tt.Click("Create"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if playlistCreates.Load() != 1 {
+			t.Fatalf("playlist creates = %d", playlistCreates.Load())
+		}
+	})
 }
 
 func TestAddingASongToAPlaylist(t *testing.T) {
 	for _, duplicate := range []bool{false, true} {
 		t.Run(strconv.FormatBool(duplicate), func(t *testing.T) {
-			resetFakes()
-			t.Cleanup(resetFakes)
-			duplicateWrites.Store(duplicate)
-			a := signedInApp(t)
-			tt := newTester(t, a.view, 1180, 850)
-			u := integrationUI{t, tt}
-			card := u.find("Ambient One")
-			tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
-			tt.Frame()
-			u.click("More options for Ambient One")
-			tt.Frame()
-			u.click("Add to playlist")
-			tt.Frame()
-			u.click("Add to Hype")
-			tt.Frame()
-			write := written()
-			u.must(strings.HasSuffix(write.endpoint, "/browse/edit_playlist") && write.body["playlistId"] == "PLhype", "write = %#v", write)
-			if duplicate {
-				u.must(a.addToPlaylist.Peek() == nil && tt.HasText("“Ambient One” is already in “Hype”"), "the duplicate was not announced: %q", tt.Texts())
-			} else {
-				u.text("Added “Ambient One” to “Hype”")
-			}
+			tear.Check(t, func(t *tear.T) {
+				resetFakes()
+				t.Cleanup(resetFakes)
+				duplicateWrites.Store(duplicate)
+				a := signedInApp(t)
+				tt := newTester(t, a.view, 1180, 850)
+				u := integrationUI{t, tt}
+				card := u.find("Ambient One")
+				tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
+				tt.Frame()
+				u.click("More options for Ambient One")
+				tt.Frame()
+				u.click("Add to playlist")
+				tt.Frame()
+				u.click("Add to Hype")
+				tt.Frame()
+				write := written()
+				u.must(strings.HasSuffix(write.endpoint, "/browse/edit_playlist") && write.body["playlistId"] == "PLhype", "write = %#v", write)
+				if duplicate {
+					u.must(a.addToPlaylist.Peek() == nil && tt.HasText("“Ambient One” is already in “Hype”"), "the duplicate was not announced: %q", tt.Texts())
+				} else {
+					u.text("Added “Ambient One” to “Hype”")
+				}
+			})
 		})
 	}
 }
 
 func TestSessionRestoreAndSignOut(t *testing.T) {
-	a := newTestApp(t)
-	store := &memoryStore{cookie: "SAPISID=fresh"}
-	a.account.creds.store = store
-	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=fresh"}}})
-	}
-	a.restoreAccount()
-	if !a.signedIn() {
-		t.Fatalf("the saved session did not sign in; notice %q", a.notice)
-	}
-	a.signOut()
-	if a.signedIn() || store.cookie != "" {
-		t.Errorf("sign-out left signedIn=%v, saved cookie %q", a.signedIn(), store.cookie)
-	}
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		store := &memoryStore{cookie: "SAPISID=fresh"}
+		a.account.creds.store = store
+		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
+			return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=fresh"}}})
+		}
+		a.restoreAccount()
+		if !a.signedIn() {
+			t.Fatalf("the saved session did not sign in; notice %q", a.notice)
+		}
+		a.signOut()
+		if a.signedIn() || store.cookie != "" {
+			t.Errorf("sign-out left signedIn=%v, saved cookie %q", a.signedIn(), store.cookie)
+		}
+	})
 }
 
 func TestRefusedSessionStaysSignedOut(t *testing.T) {
-	a := newTestApp(t)
-	a.account.creds.store = &memoryStore{cookie: "SAPISID=stale"}
-	a.settings.SignInSource = "Browser"
-	a.account.sources = func() []cookies.Source {
-		return []cookies.Source{{Label: "Browser", Read: func(context.Context) (string, error) { return "SAPISID=stale", nil }}}
-	}
-	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=fresh"}}})
-	}
-	a.restoreAccount()
-	if a.signedIn() || !strings.Contains(a.notice, "session expired") {
-		t.Errorf("a refused session signedIn=%v notice=%q", a.signedIn(), a.notice)
-	}
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.account.creds.store = &memoryStore{cookie: "SAPISID=stale"}
+		a.settings.SignInSource = "Browser"
+		a.account.sources = func() []cookies.Source {
+			return []cookies.Source{{Label: "Browser", Read: func(context.Context) (string, error) { return "SAPISID=stale", nil }}}
+		}
+		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
+			return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=fresh"}}})
+		}
+		a.restoreAccount()
+		if a.signedIn() || !strings.Contains(a.notice, "session expired") {
+			t.Errorf("a refused session signedIn=%v notice=%q", a.signedIn(), a.notice)
+		}
+	})
 }
 
 func TestHistoryLoadMergesPendingPlays(t *testing.T) {
-	a := newTestApp(t)
-	a.historyPath = filepath.Join(t.TempDir(), "history.json")
-	t.Cleanup(a.historyWriter.Wait)
-	var finish func()
-	a.run = func(work func()) { finish = work }
-	a.loadHistory()
-	a.recordHistory(youtube.MusicItem{VideoID: "new", Title: "New"})
-	if err := os.WriteFile(a.historyPath, []byte(`[{"videoId":"old","playedAt":"2026-01-01T00:00:00Z"}]`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a.run = func(work func()) { work() }
-	finish()
-	if got := a.history.Peek(); len(got) != 2 || got[0].VideoID != "old" || got[1].VideoID != "new" {
-		t.Fatalf("history = %+v", got)
-	}
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.historyPath = filepath.Join(t.TempDir(), "history.json")
+		t.Cleanup(a.historyWriter.Wait)
+		var finish func()
+		a.run = func(work func()) { finish = work }
+		a.loadHistory()
+		a.recordHistory(youtube.MusicItem{VideoID: "new", Title: "New"})
+		if err := os.WriteFile(a.historyPath, []byte(`[{"videoId":"old","playedAt":"2026-01-01T00:00:00Z"}]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a.run = func(work func()) { work() }
+		finish()
+		if got := a.history.Peek(); len(got) != 2 || got[0].VideoID != "old" || got[1].VideoID != "new" {
+			t.Fatalf("history = %+v", got)
+		}
+	})
 }
 
 func TestClearHistoryFromSettings(t *testing.T) {
-	a := newTestApp(t)
-	a.historyPath = filepath.Join(t.TempDir(), "history.json")
-	a.loadHistory()
-	a.recordHistory(youtube.MusicItem{VideoID: "a", Title: "A", Subtitle: "X"})
-	a.recordHistory(youtube.MusicItem{VideoID: "b", Title: "B", Subtitle: "Y"})
-	a.historyWriter.Wait()
-	if got := history.Read(a.historyPath); len(got) != 2 {
-		t.Fatalf("saved %d plays, want 2", len(got))
-	}
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click("Search settings")
-	tt.Type("history")
-	tt.Frame()
-	u.text("2 plays are kept on this device")
-	u.click("Clear history")
-	u.must(len(a.history.Peek()) == 2, "the first click cleared the history without asking")
-	u.click("Keep")
-	u.click("Clear history")
-	u.click("Delete all plays")
-	a.historyWriter.Wait()
-	u.must(len(a.history.Peek()) == 0 && len(history.Read(a.historyPath)) == 0, "history left: %d in memory, %d on disk", len(a.history.Peek()), len(history.Read(a.historyPath)))
-	tt.Frame()
-	u.text("No plays are kept on this device.")
-	a.router.Push("/stats")
-	tt.Frame()
-	u.must(history.Summarize(a.history.Peek(), time.Now(), 14).Plays == 0, "the stats still count cleared plays")
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.historyPath = filepath.Join(t.TempDir(), "history.json")
+		a.loadHistory()
+		a.recordHistory(youtube.MusicItem{VideoID: "a", Title: "A", Subtitle: "X"})
+		a.recordHistory(youtube.MusicItem{VideoID: "b", Title: "B", Subtitle: "Y"})
+		a.historyWriter.Wait()
+		if got := history.Read(a.historyPath); len(got) != 2 {
+			t.Fatalf("saved %d plays, want 2", len(got))
+		}
+		a.router.Push("/settings")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.click("Search settings")
+		tt.Type("history")
+		tt.Frame()
+		u.text("2 plays are kept on this device")
+		u.click("Clear history")
+		u.must(len(a.history.Peek()) == 2, "the first click cleared the history without asking")
+		u.click("Keep")
+		u.click("Clear history")
+		u.click("Delete all plays")
+		a.historyWriter.Wait()
+		u.must(len(a.history.Peek()) == 0 && len(history.Read(a.historyPath)) == 0, "history left: %d in memory, %d on disk", len(a.history.Peek()), len(history.Read(a.historyPath)))
+		tt.Frame()
+		u.text("No plays are kept on this device.")
+		a.router.Push("/stats")
+		tt.Frame()
+		u.must(history.Summarize(a.history.Peek(), time.Now(), 14).Plays == 0, "the stats still count cleared plays")
+	})
 }
 
 func TestClearHistoryWhileItLoads(t *testing.T) {
-	a := newTestApp(t)
-	a.historyPath = filepath.Join(t.TempDir(), "history.json")
-	if err := os.WriteFile(a.historyPath, []byte(`[{"videoId":"old","playedAt":"2026-01-01T00:00:00Z"}]`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var finish func()
-	a.run = func(work func()) { finish = work }
-	a.loadHistory()
-	a.clearHistory()
-	a.run = func(work func()) { work() }
-	finish()
-	a.historyWriter.Wait()
-	if len(a.history.Peek()) != 0 || len(history.Read(a.historyPath)) != 0 {
-		t.Errorf("the read brought plays back: %d in memory, %d on disk", len(a.history.Peek()), len(history.Read(a.historyPath)))
-	}
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.historyPath = filepath.Join(t.TempDir(), "history.json")
+		if err := os.WriteFile(a.historyPath, []byte(`[{"videoId":"old","playedAt":"2026-01-01T00:00:00Z"}]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var finish func()
+		a.run = func(work func()) { finish = work }
+		a.loadHistory()
+		a.clearHistory()
+		a.run = func(work func()) { work() }
+		finish()
+		a.historyWriter.Wait()
+		if len(a.history.Peek()) != 0 || len(history.Read(a.historyPath)) != 0 {
+			t.Errorf("the read brought plays back: %d in memory, %d on disk", len(a.history.Peek()), len(history.Read(a.historyPath)))
+		}
+	})
 }
 
 func TestHistoryPageMergesAccountAndLocalPlays(t *testing.T) {
-	resetFakes()
-	a := signedInApp(t)
-	a.settings.AutoPlay = false
-	now := time.Now()
-	a.historyLoaded.Set(true)
-	a.history.Set([]history.Entry{
-		{VideoID: "shared-today", Title: "Shared Today", Artist: "Local Artist", PlayedAt: now.Add(-time.Minute)},
-		{VideoID: "local-yesterday", Title: "Local Yesterday", Artist: "Local Artist", PlayedAt: now.AddDate(0, 0, -1)},
-		{VideoID: "local-week", Title: "Local Week", Artist: "Local Artist", PlayedAt: now.AddDate(0, 0, -3)},
-	})
-	a.router.Push("/history")
-	tt := newTester(t, a.view, 1000, 900)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.must(historyLoads.Load() == 1, "the account history was read %d times, want 1", historyLoads.Load())
-	mustShow(t, tt, "Phone Today", "Shared Today", "Phone Yesterday", "Phone Week", "Phone Old", "Local Yesterday", "Local Week")
-	texts := tt.Texts()
-	at := func(s string) int { return slices.Index(texts, s) }
-	shared := 0
-	for _, item := range a.page.Peek().playable {
-		if item.VideoID == "shared-today" {
-			shared++
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		a := signedInApp(t)
+		a.settings.AutoPlay = false
+		now := time.Now()
+		a.historyLoaded.Set(true)
+		a.history.Set([]history.Entry{
+			{VideoID: "shared-today", Title: "Shared Today", Artist: "Local Artist", PlayedAt: now.Add(-time.Minute)},
+			{VideoID: "local-yesterday", Title: "Local Yesterday", Artist: "Local Artist", PlayedAt: now.AddDate(0, 0, -1)},
+			{VideoID: "local-week", Title: "Local Week", Artist: "Local Artist", PlayedAt: now.AddDate(0, 0, -3)},
+		})
+		a.router.Push("/history")
+		tt := newTester(t, a.view, 1000, 900)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.must(historyLoads.Load() == 1, "the account history was read %d times, want 1", historyLoads.Load())
+		mustShow(t, tt, "Phone Today", "Shared Today", "Phone Yesterday", "Phone Week", "Phone Old", "Local Yesterday", "Local Week")
+		texts := tt.Texts()
+		at := func(s string) int { return slices.Index(texts, s) }
+		shared := 0
+		for _, item := range a.page.Peek().playable {
+			if item.VideoID == "shared-today" {
+				shared++
+			}
 		}
-	}
-	u.must(shared == 1 && at("Today") < at("Shared Today") && at("Shared Today") < at("Phone Today") &&
-		at("Yesterday") < at("Local Yesterday") && at("Local Yesterday") < at("Phone Yesterday") &&
-		at("This week") < at("Local Week") && at("Local Week") < at("Phone Week"),
-		"local plays are not folded once before account plays: %d, %q", shared, texts)
-	firstRequest := make(chan string, 1)
-	a.streams = audio.NewURLs(func(_ context.Context, videoID string) (string, time.Duration, error) {
+		u.must(shared == 1 && at("Today") < at("Shared Today") && at("Shared Today") < at("Phone Today") &&
+			at("Yesterday") < at("Local Yesterday") && at("Local Yesterday") < at("Phone Yesterday") &&
+			at("This week") < at("Local Week") && at("Local Week") < at("Phone Week"),
+			"local plays are not folded once before account plays: %d, %q", shared, texts)
+		firstRequest := make(chan string, 1)
+		a.streams = audio.NewURLs(func(_ context.Context, videoID string) (string, time.Duration, error) {
+			select {
+			case firstRequest <- videoID:
+			default:
+			}
+			return "", 0, errors.New("no network in tests")
+		})
+		u.click("Phone Old")
+		tt.Frame()
 		select {
-		case firstRequest <- videoID:
+		case videoID := <-firstRequest:
+			u.must(videoID == "phone-old", "clicking the account play requested %q first, want phone-old", videoID)
 		default:
+			t.Fatal("clicking the account play did not request audio")
 		}
-		return "", 0, errors.New("no network in tests")
 	})
-	u.click("Phone Old")
-	tt.Frame()
-	select {
-	case videoID := <-firstRequest:
-		u.must(videoID == "phone-old", "clicking the account play requested %q first, want phone-old", videoID)
-	default:
-		t.Fatal("clicking the account play did not request audio")
-	}
 }
 
 func TestHistoryPageWithoutAccount(t *testing.T) {
-	resetFakes()
-	a := newTestApp(t)
-	a.historyLoaded.Set(true)
-	tt := open(t, a, "/history")
-	u := integrationUI{t, tt}
-	u.must(historyLoads.Load() == 0, "a signed-out app asked YouTube for history %d times", historyLoads.Load())
-	mustShow(t, tt, "History", "No listening history yet", "Songs you play in Meiro show up here.")
-	mustNotShow(t, tt, "Today", "Phone Today")
-	a.history.Set([]history.Entry{{VideoID: "local-today", Title: "Local Today", Artist: "Local Artist", PlayedAt: time.Now()}})
-	a.bumpHistory()
-	tt.Frame()
-	mustShow(t, tt, "Today", "Local Today")
-	mustNotShow(t, tt, "Phone Today", "This week")
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		a := newTestApp(t)
+		a.historyLoaded.Set(true)
+		tt := open(t, a, "/history")
+		u := integrationUI{t, tt}
+		u.must(historyLoads.Load() == 0, "a signed-out app asked YouTube for history %d times", historyLoads.Load())
+		mustShow(t, tt, "History", "No listening history yet", "Songs you play in Meiro show up here.")
+		mustNotShow(t, tt, "Today", "Phone Today")
+		a.history.Set([]history.Entry{{VideoID: "local-today", Title: "Local Today", Artist: "Local Artist", PlayedAt: time.Now()}})
+		a.bumpHistory()
+		tt.Frame()
+		mustShow(t, tt, "Today", "Local Today")
+		mustNotShow(t, tt, "Phone Today", "This week")
+	})
 }
 
 func TestHistoryPageKeepsLocalPlaysWhenYouTubeFails(t *testing.T) {
-	resetFakes()
-	historyFails.Store(true)
-	t.Cleanup(resetFakes)
-	a := signedInApp(t)
-	a.historyLoaded.Set(true)
-	a.history.Set([]history.Entry{{VideoID: "local-today", Title: "Local Today", Artist: "Local Artist", PlayedAt: time.Now()}})
-	tt := open(t, a, "/history")
-	u := integrationUI{t, tt}
-	u.must(historyLoads.Load() == 1, "the account history was read %d times, want 1", historyLoads.Load())
-	mustShow(t, tt, "Today", "Local Today")
-	mustNotShow(t, tt, "Retry", "Could not load this page", "Phone Today")
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		historyFails.Store(true)
+		t.Cleanup(resetFakes)
+		a := signedInApp(t)
+		a.historyLoaded.Set(true)
+		a.history.Set([]history.Entry{{VideoID: "local-today", Title: "Local Today", Artist: "Local Artist", PlayedAt: time.Now()}})
+		tt := open(t, a, "/history")
+		u := integrationUI{t, tt}
+		u.must(historyLoads.Load() == 1, "the account history was read %d times, want 1", historyLoads.Load())
+		mustShow(t, tt, "Today", "Local Today")
+		mustNotShow(t, tt, "Retry", "Could not load this page", "Phone Today")
+	})
 }
 
 func TestHistoryPageOffersRetryWhenOnlyYouTubeFails(t *testing.T) {
-	resetFakes()
-	historyFails.Store(true)
-	a := signedInApp(t)
-	a.historyLoaded.Set(true)
-	tt := open(t, a, "/history")
-	u := integrationUI{t, tt}
-	mustShow(t, tt, "Could not load this page", "Could not load your YouTube Music history.", "Retry")
-	historyFails.Store(false)
-	u.click("Retry")
-	tt.Frame()
-	mustShow(t, tt, "Phone Today")
-	mustNotShow(t, tt, "Retry", "Could not load this page")
-	u.must(historyLoads.Load() == 2, "the account history was read %d times, want 2", historyLoads.Load())
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		historyFails.Store(true)
+		a := signedInApp(t)
+		a.historyLoaded.Set(true)
+		tt := open(t, a, "/history")
+		u := integrationUI{t, tt}
+		mustShow(t, tt, "Could not load this page", "Could not load your YouTube Music history.", "Retry")
+		historyFails.Store(false)
+		u.click("Retry")
+		tt.Frame()
+		mustShow(t, tt, "Phone Today")
+		mustNotShow(t, tt, "Retry", "Could not load this page")
+		u.must(historyLoads.Load() == 2, "the account history was read %d times, want 2", historyLoads.Load())
+	})
 }
 
 func TestAboutLinks(t *testing.T) {
-	a := signedInApp(t)
-	var opened []string
-	a.openURL = func(link string) error { opened = append(opened, link); return nil }
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click("Search settings")
-	tt.Type("report problem")
-	tt.Frame()
-	u.click("Report a problem")
-	u.must(len(opened) == 1, "opened %d links, want 1", len(opened))
-	link, err := url.Parse(opened[0])
-	u.must(err == nil && link.Host == "github.com" && link.Path == "/elianiva/meiro/issues/new" && !strings.Contains(opened[0], "SAPISID"), "unexpected link %s (%v)", opened[0], err)
-	q := link.Query()
-	u.must(q.Get("template") == "bug_report.yml" && strings.HasPrefix(q.Get("os-version"), runtime.GOOS+" ") && strings.Contains(q.Get("tools"), "yt-dlp: ") && strings.Contains(q.Get("tools"), "ffmpeg: "), "form fields = %v", q)
-	u.click("Clear search")
-	tt.Frame()
-	u.click("Search settings")
-	tt.Type("ko-fi")
-	tt.Frame()
-	u.click("Open Ko-fi")
-	u.must(len(opened) == 2 && opened[1] == kofiURL, "opened %v, want %q", opened, kofiURL)
+	tear.Check(t, func(t *tear.T) {
+		a := signedInApp(t)
+		var opened []string
+		a.openURL = func(link string) error { opened = append(opened, link); return nil }
+		a.router.Push("/settings")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.click("Search settings")
+		tt.Type("report problem")
+		tt.Frame()
+		u.click("Report a problem")
+		u.must(len(opened) == 1, "opened %d links, want 1", len(opened))
+		link, err := url.Parse(opened[0])
+		u.must(err == nil && link.Host == "github.com" && link.Path == "/elianiva/meiro/issues/new" && !strings.Contains(opened[0], "SAPISID"), "unexpected link %s (%v)", opened[0], err)
+		q := link.Query()
+		u.must(q.Get("template") == "bug_report.yml" && strings.HasPrefix(q.Get("os-version"), runtime.GOOS+" ") && strings.Contains(q.Get("tools"), "yt-dlp: ") && strings.Contains(q.Get("tools"), "ffmpeg: "), "form fields = %v", q)
+		u.click("Clear search")
+		tt.Frame()
+		u.click("Search settings")
+		tt.Type("ko-fi")
+		tt.Frame()
+		u.click("Open Ko-fi")
+		u.must(len(opened) == 2 && opened[1] == kofiURL, "opened %v, want %q", opened, kofiURL)
+	})
 }
 
 type rejectingMusic struct{}
@@ -1771,163 +1833,179 @@ func (rejectingMusic) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 func TestRejectedSessionAsksToSignInAgain(t *testing.T) {
-	a := newTestApp(t)
-	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: rejectingMusic{}}})
-	}
-	auth, err := youtube.NewCookieAuth("SAPISID=stale", youtube.CookieOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.account.session.Set(&session{client: a.account.newClient(auth)})
-	a.router.Push("/library")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	tt.Frame()
-	u.must(!a.signedIn(), "a rejected session is still in use")
-	mustShow(t, tt, "Your session expired", "Sign in again to see your songs, albums and playlists.")
-	u.click("Sign in")
-	tt.Frame()
-	u.must(a.account.signIn.open.Peek(), "Sign in did not open the dialog")
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
+			return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: rejectingMusic{}}})
+		}
+		auth, err := youtube.NewCookieAuth("SAPISID=stale", youtube.CookieOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.account.session.Set(&session{client: a.account.newClient(auth)})
+		a.router.Push("/library")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		tt.Frame()
+		u.must(!a.signedIn(), "a rejected session is still in use")
+		mustShow(t, tt, "Your session expired", "Sign in again to see your songs, albums and playlists.")
+		u.click("Sign in")
+		tt.Frame()
+		u.must(a.account.signIn.open.Peek(), "Sign in did not open the dialog")
+	})
 }
 
 func TestFailedBrowserImportOffersPastingTheCookieHeader(t *testing.T) {
-	a := newTestApp(t)
-	a.account.sources = func() []cookies.Source {
-		return []cookies.Source{{Label: "Fakefox", Read: func(context.Context) (string, error) { return "", errors.New("no profile found") }}}
-	}
-	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=pasted"}}})
-	}
-	a.openSignIn()
-	tt := newTester(t, a.view, 1000, 900)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	mustNotShow(t, tt, "To paste it:", "Import from a browser")
-	u.click("Advanced")
-	tt.Frame()
-	u.text("To paste it:")
-	u.noText("Importing from Fakefox did not work. Paste the Cookie header instead.")
-	u.click("Import from a browser")
-	tt.Frame()
-	u.click("Fakefox")
-	tt.Frame()
-	mustShow(t, tt, "Importing from Fakefox did not work. Paste the Cookie header instead.", "no profile found")
-	a.account.signIn.cookie.Set("SAPISID=pasted; other=1")
-	a.submitSignIn()
-	tt.Frame()
-	u.must(a.signedIn() && !a.account.signIn.open.Peek(), "the pasted header did not sign in: signedIn=%v open=%v err=%q", a.signedIn(), a.account.signIn.open.Peek(), a.account.signIn.err.Peek())
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.account.sources = func() []cookies.Source {
+			return []cookies.Source{{Label: "Fakefox", Read: func(context.Context) (string, error) { return "", errors.New("no profile found") }}}
+		}
+		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
+			return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=pasted"}}})
+		}
+		a.openSignIn()
+		tt := newTester(t, a.view, 1000, 900)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		mustNotShow(t, tt, "To paste it:", "Import from a browser")
+		u.click("Advanced")
+		tt.Frame()
+		u.text("To paste it:")
+		u.noText("Importing from Fakefox did not work. Paste the Cookie header instead.")
+		u.click("Import from a browser")
+		tt.Frame()
+		u.click("Fakefox")
+		tt.Frame()
+		mustShow(t, tt, "Importing from Fakefox did not work. Paste the Cookie header instead.", "no profile found")
+		a.account.signIn.cookie.Set("SAPISID=pasted; other=1")
+		a.submitSignIn()
+		tt.Frame()
+		u.must(a.signedIn() && !a.account.signIn.open.Peek(), "the pasted header did not sign in: signedIn=%v open=%v err=%q", a.signedIn(), a.account.signIn.open.Peek(), a.account.signIn.err.Peek())
+	})
 }
 
 func TestSignInDialogScrollsInAShortWindow(t *testing.T) {
-	a := newTestApp(t)
-	a.openSignIn()
-	a.account.signIn.advanced.Set(true)
-	const height = 480
-	tt := newTester(t, a.view, 800, height)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	panel := u.find("dialog-panel")
-	u.must(panel.Y >= 0 && panel.Y+panel.H <= height, "the dialog is not inside the window: %+v", panel)
-	const note = "Meiro saves the session in a file in its data folder that only your user can read. Sign out to remove Meiro's saved copy."
-	if r, ok := tt.Find(note); ok && r.H > 0 && r.Y+r.H <= panel.Y+panel.H {
-		t.Fatal("the end of the dialog is already in view, so the window is not shorter than it")
-	}
-	cancel, ok := tt.Find("Cancel")
-	u.must(ok && (cancel.H == 0 || cancel.Y+cancel.H > panel.Y+panel.H), "Cancel is already inside the panel, at %+v; panel %+v", cancel, panel)
-	tt.Scroll(ui.Point{X: panel.X + panel.W/2, Y: panel.Y + panel.H/2}, 0, 4000)
-	tt.Frame()
-	end, ok := tt.Find(note)
-	u.must(ok && end.H != 0 && end.Y >= panel.Y && end.Y+end.H <= panel.Y+panel.H, "scrolling did not bring the end of the dialog into view: ok=%v %+v panel %+v", ok, end, panel)
-	u.click("Cancel")
-	u.must(!a.account.signIn.open.Peek(), "Cancel did not close the scrolled dialog")
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.openSignIn()
+		a.account.signIn.advanced.Set(true)
+		const height = 480
+		tt := newTester(t, a.view, 800, height)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		panel := u.find("dialog-panel")
+		u.must(panel.Y >= 0 && panel.Y+panel.H <= height, "the dialog is not inside the window: %+v", panel)
+		const note = "Meiro saves the session in a file in its data folder that only your user can read. Sign out to remove Meiro's saved copy."
+		if r, ok := tt.Find(note); ok && r.H > 0 && r.Y+r.H <= panel.Y+panel.H {
+			t.Fatal("the end of the dialog is already in view, so the window is not shorter than it")
+		}
+		cancel, ok := tt.Find("Cancel")
+		u.must(ok && (cancel.H == 0 || cancel.Y+cancel.H > panel.Y+panel.H), "Cancel is already inside the panel, at %+v; panel %+v", cancel, panel)
+		tt.Scroll(ui.Point{X: panel.X + panel.W/2, Y: panel.Y + panel.H/2}, 0, 4000)
+		tt.Frame()
+		end, ok := tt.Find(note)
+		u.must(ok && end.H != 0 && end.Y >= panel.Y && end.Y+end.H <= panel.Y+panel.H, "scrolling did not bring the end of the dialog into view: ok=%v %+v panel %+v", ok, end, panel)
+		u.click("Cancel")
+		u.must(!a.account.signIn.open.Peek(), "Cancel did not close the scrolled dialog")
+	})
 }
 
 func TestEscapeClosesTheDialogAndLeavesThePlayer(t *testing.T) {
-	a := newTestApp(t)
-	a.editCurrent(func(c *youtube.MusicItem) { c.VideoID = "vid-3" })
-	a.account.signIn.open.Set(true)
-	tt := newTester(t, a.view, 800, 700)
-	tt.Frame()
-	a.nowPlaying.open.Set(true)
-	tt.Frame()
-	tt.Key(0, ui.KeyEscape)
-	if a.account.signIn.open.Peek() || !a.nowPlaying.open.Peek() || a.nowPlaying.closing.Peek() {
-		t.Fatalf("Escape left dialog %v, player %v closing %v", a.account.signIn.open.Peek(), a.nowPlaying.open.Peek(), a.nowPlaying.closing.Peek())
-	}
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.editCurrent(func(c *youtube.MusicItem) { c.VideoID = "vid-3" })
+		a.account.signIn.open.Set(true)
+		tt := newTester(t, a.view, 800, 700)
+		tt.Frame()
+		a.nowPlaying.open.Set(true)
+		tt.Frame()
+		tt.Key(0, ui.KeyEscape)
+		if a.account.signIn.open.Peek() || !a.nowPlaying.open.Peek() || a.nowPlaying.closing.Peek() {
+			t.Fatalf("Escape left dialog %v, player %v closing %v", a.account.signIn.open.Peek(), a.nowPlaying.open.Peek(), a.nowPlaying.closing.Peek())
+		}
+	})
 }
 
 func TestEscapeClosesTheBrowserMenuBeforeTheDialog(t *testing.T) {
-	a := newTestApp(t)
-	a.account.sources = func() []cookies.Source { return []cookies.Source{{Label: "Fakefox"}} }
-	a.openSignIn()
-	a.account.signIn.advanced.Set(true)
-	tt := newTester(t, a.view, 800, 900)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click("Import from a browser")
-	tt.Frame()
-	u.text("Fakefox")
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	u.noText("Fakefox")
-	u.must(a.account.signIn.open.Peek(), "Escape closed the dialog with the menu")
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.account.sources = func() []cookies.Source { return []cookies.Source{{Label: "Fakefox"}} }
+		a.openSignIn()
+		a.account.signIn.advanced.Set(true)
+		tt := newTester(t, a.view, 800, 900)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.click("Import from a browser")
+		tt.Frame()
+		u.text("Fakefox")
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		u.noText("Fakefox")
+		u.must(a.account.signIn.open.Peek(), "Escape closed the dialog with the menu")
+	})
 }
 
 func TestSignInWithABrowserWindow(t *testing.T) {
-	a := newTestApp(t)
-	a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
-		return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=window"}}})
-	}
-	a.account.window = func(context.Context) (string, error) { return "", cookies.ErrWindowClosed }
-	a.settings.SignInSource = "Fakefox"
-	a.openSignIn()
-	tt := newTester(t, a.view, 1000, 900)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click("Sign in with a browser window")
-	tt.Frame()
-	u.must(!a.signedIn() && tt.HasText(cookies.ErrWindowClosed.Error()) && !tt.HasText("Importing from"), "a closed window did not say so: signedIn=%v %q", a.signedIn(), tt.Texts())
-	a.account.window = func(context.Context) (string, error) { return "SAPISID=window; SID=1", nil }
-	u.click("Sign in with a browser window")
-	tt.Frame()
-	u.must(a.signedIn() && !a.account.signIn.open.Peek() && a.settings.SignInSource == "", "the window did not sign in cleanly: signedIn=%v open=%v source=%q err=%q", a.signedIn(), a.account.signIn.open.Peek(), a.settings.SignInSource, a.account.signIn.err.Peek())
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.account.newClient = func(auth *youtube.CookieAuth) *youtube.Client {
+			return youtube.NewClient(youtube.Options{CookieAuth: auth, HTTPClient: &http.Client{Transport: refusingMusic{fresh: "SAPISID=window"}}})
+		}
+		a.account.window = func(context.Context) (string, error) { return "", cookies.ErrWindowClosed }
+		a.settings.SignInSource = "Fakefox"
+		a.openSignIn()
+		tt := newTester(t, a.view, 1000, 900)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.click("Sign in with a browser window")
+		tt.Frame()
+		u.must(!a.signedIn() && tt.HasText(cookies.ErrWindowClosed.Error()) && !tt.HasText("Importing from"), "a closed window did not say so: signedIn=%v %q", a.signedIn(), tt.Texts())
+		a.account.window = func(context.Context) (string, error) { return "SAPISID=window; SID=1", nil }
+		u.click("Sign in with a browser window")
+		tt.Frame()
+		u.must(a.signedIn() && !a.account.signIn.open.Peek() && a.settings.SignInSource == "", "the window did not sign in cleanly: signedIn=%v open=%v source=%q err=%q", a.signedIn(), a.account.signIn.open.Peek(), a.settings.SignInSource, a.account.signIn.err.Peek())
+	})
 }
 
 func TestSignInWindowShowsTheFlatpakOverride(t *testing.T) {
-	a := newTestApp(t)
-	a.account.window = func(context.Context) (string, error) { return "", cookies.ErrNeedsHostAccess }
-	a.openSignIn()
-	tt := newTester(t, a.view, 1000, 900)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	u.click("Sign in with a browser window")
-	tt.Frame()
-	u.text(cookies.HostAccessCommand)
-	u.click("Copy command")
-	tt.Frame()
-	u.must(tt.Clipboard() == cookies.HostAccessCommand, "clipboard = %q, want %q", tt.Clipboard(), cookies.HostAccessCommand)
-	a.account.window = func(context.Context) (string, error) { return "", cookies.ErrWindowClosed }
-	u.click("Sign in with a browser window")
-	tt.Frame()
-	u.must(!tt.HasText(cookies.HostAccessCommand) && tt.HasText(cookies.ErrWindowClosed.Error()), "a later failure still shows the override: %q", tt.Texts())
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.account.window = func(context.Context) (string, error) { return "", cookies.ErrNeedsHostAccess }
+		a.openSignIn()
+		tt := newTester(t, a.view, 1000, 900)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		u.click("Sign in with a browser window")
+		tt.Frame()
+		u.text(cookies.HostAccessCommand)
+		u.click("Copy command")
+		tt.Frame()
+		u.must(tt.Clipboard() == cookies.HostAccessCommand, "clipboard = %q, want %q", tt.Clipboard(), cookies.HostAccessCommand)
+		a.account.window = func(context.Context) (string, error) { return "", cookies.ErrWindowClosed }
+		u.click("Sign in with a browser window")
+		tt.Frame()
+		u.must(!tt.HasText(cookies.HostAccessCommand) && tt.HasText(cookies.ErrWindowClosed.Error()), "a later failure still shows the override: %q", tt.Texts())
+	})
 }
 
 func TestGoingBackRestoresWhereAPageWasScrolled(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/settings")
-	tt := newTester(t, a.view, 1000, 500)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	tt.Scroll(ui.Point{X: 500, Y: 300}, 0, 1500)
-	tt.Frame()
-	u.must(a.page.Peek().scroll.Y() != 0, "settings did not scroll")
-	a.navigate(routeStats)
-	tt.Frame()
-	a.router.Back()
-	tt.Frame()
-	u.must(a.router.Path() == "/settings" && a.page.Peek().scroll.Y() != 0, "settings did not come back where it was left: scrolled %v at %q", a.page.Peek().scroll.Y(), a.router.Path())
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.router.Push("/settings")
+		tt := newTester(t, a.view, 1000, 500)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		tt.Scroll(ui.Point{X: 500, Y: 300}, 0, 1500)
+		tt.Frame()
+		u.must(a.page.Peek().scroll.Y() != 0, "settings did not scroll")
+		a.navigate(routeStats)
+		tt.Frame()
+		a.router.Back()
+		tt.Frame()
+		u.must(a.router.Path() == "/settings" && a.page.Peek().scroll.Y() != 0, "settings did not come back where it was left: scrolled %v at %q", a.page.Peek().scroll.Y(), a.router.Path())
+	})
 }
 
 func holdsPlaylist(a *app, id string) bool {
@@ -1938,260 +2016,282 @@ func holdsPlaylist(a *app, id string) bool {
 }
 
 func TestDeletingAPlaylistAsksFirst(t *testing.T) {
-	resetFakes()
-	a := signedInApp(t)
-	tt := open(t, a, "/library")
-	u := integrationUI{t, tt}
-	mustShow(t, tt, "Hype")
-	ask := func() {
-		u.rightClick("Hype")
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		a := signedInApp(t)
+		tt := open(t, a, "/library")
+		u := integrationUI{t, tt}
+		mustShow(t, tt, "Hype")
+		ask := func() {
+			u.rightClick("Hype")
+			tt.Frame()
+			u.text("Delete playlist")
+			u.click("Delete playlist")
+			tt.Frame()
+		}
+		ask()
+		u.must(a.deletePlaylist.Peek() != nil && tt.HasText("“Hype” is deleted from your account") && playlistDeletes.Load() == 0, "the menu item asked no question: %v %q", a.deletePlaylist.Peek(), tt.Texts())
+		u.click("Cancel")
 		tt.Frame()
-		u.text("Delete playlist")
-		u.click("Delete playlist")
+		u.must(a.deletePlaylist.Peek() == nil && playlistDeletes.Load() == 0 && holdsPlaylist(a, "PLhype"), "Cancel wrote %d deletes, holds=%v", playlistDeletes.Load(), holdsPlaylist(a, "PLhype"))
+		ask()
+		u.click("Delete")
 		tt.Frame()
-	}
-	ask()
-	u.must(a.deletePlaylist.Peek() != nil && tt.HasText("“Hype” is deleted from your account") && playlistDeletes.Load() == 0, "the menu item asked no question: %v %q", a.deletePlaylist.Peek(), tt.Texts())
-	u.click("Cancel")
-	tt.Frame()
-	u.must(a.deletePlaylist.Peek() == nil && playlistDeletes.Load() == 0 && holdsPlaylist(a, "PLhype"), "Cancel wrote %d deletes, holds=%v", playlistDeletes.Load(), holdsPlaylist(a, "PLhype"))
-	ask()
-	u.click("Delete")
-	tt.Frame()
-	write := written()
-	u.must(playlistDeletes.Load() == 1 && strings.HasSuffix(write.endpoint, "/playlist/delete") && write.body["playlistId"] == "PLhype", "the answer wrote %d deletes: %s with %v", playlistDeletes.Load(), write.endpoint, write.body)
-	u.must(a.deletePlaylist.Peek() == nil && !holdsPlaylist(a, "PLhype") && tt.HasText("Deleted “Hype”"), "the deleted playlist stayed: %v %q", a.deletePlaylist.Peek(), tt.Texts())
+		write := written()
+		u.must(playlistDeletes.Load() == 1 && strings.HasSuffix(write.endpoint, "/playlist/delete") && write.body["playlistId"] == "PLhype", "the answer wrote %d deletes: %s with %v", playlistDeletes.Load(), write.endpoint, write.body)
+		u.must(a.deletePlaylist.Peek() == nil && !holdsPlaylist(a, "PLhype") && tt.HasText("Deleted “Hype”"), "the deleted playlist stayed: %v %q", a.deletePlaylist.Peek(), tt.Texts())
+	})
 }
 
 func TestADeclinedPlaylistDeleteKeepsItsQuestion(t *testing.T) {
-	resetFakes()
-	refuseWrites.Store(true)
-	a := signedInApp(t)
-	tt := open(t, a, "/library")
-	u := integrationUI{t, tt}
-	mustShow(t, tt, "Hype")
-	u.rightClick("Hype")
-	tt.Frame()
-	u.click("Delete playlist")
-	tt.Frame()
-	u.click("Delete")
-	tt.Frame()
-	u.must(a.deletePlaylist.Peek() != nil && a.deletePlaylist.Peek().err.Peek() != "" && !a.deletePlaylist.Peek().busy.Peek() && holdsPlaylist(a, "PLhype"), "a refused delete closed its question: %+v, holds=%v", a.deletePlaylist.Peek(), holdsPlaylist(a, "PLhype"))
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		refuseWrites.Store(true)
+		a := signedInApp(t)
+		tt := open(t, a, "/library")
+		u := integrationUI{t, tt}
+		mustShow(t, tt, "Hype")
+		u.rightClick("Hype")
+		tt.Frame()
+		u.click("Delete playlist")
+		tt.Frame()
+		u.click("Delete")
+		tt.Frame()
+		u.must(a.deletePlaylist.Peek() != nil && a.deletePlaylist.Peek().err.Peek() != "" && !a.deletePlaylist.Peek().busy.Peek() && holdsPlaylist(a, "PLhype"), "a refused delete closed its question: %+v, holds=%v", a.deletePlaylist.Peek(), holdsPlaylist(a, "PLhype"))
+	})
 }
 
 func TestTheCurrentTabPutsThePlayerAway(t *testing.T) {
-	a, _ := playbackApp(t)
-	tt := open(t, a, "/home")
-	a.nowPlaying.open.Set(true)
-	a.nowPlaying.playerShown = true
-	tt.Frame()
-	u := integrationUI{t, tt}
-	u.click("Home")
-	tt.Frame()
-	route, _ := a.route()
-	u.must(route.nav == routeHome && (!a.nowPlaying.open.Peek() || a.nowPlaying.closing.Peek()), "the current tab moved to %q and left the player open", route.pattern)
+	tear.Check(t, func(t *tear.T) {
+		a, _ := playbackApp(t)
+		tt := open(t, a, "/home")
+		a.nowPlaying.open.Set(true)
+		a.nowPlaying.playerShown = true
+		tt.Frame()
+		u := integrationUI{t, tt}
+		u.click("Home")
+		tt.Frame()
+		route, _ := a.route()
+		u.must(route.nav == routeHome && (!a.nowPlaying.open.Peek() || a.nowPlaying.closing.Peek()), "the current tab moved to %q and left the player open", route.pattern)
+	})
 }
 
 func TestAPlaylistShowsItsNextPageLoading(t *testing.T) {
-	resetFakes()
-	a := newTestApp(t)
-	var pending func()
-	a.run = func(work func()) {
-		if a.pageSimilar.busy() && pending == nil {
-			pending = work
-			return
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		a := newTestApp(t)
+		var pending func()
+		a.run = func(work func()) {
+			if a.pageSimilar.busy() && pending == nil {
+				pending = work
+				return
+			}
+			work()
 		}
-		work()
-	}
-	a.router.Push("/playlist/VLPL_appended")
-	tt := newTester(t, a.view, 1000, 700)
-	tt.Frame()
-	streaming := func() bool {
-		return slices.ContainsFunc(a.page.Peek().rows, func(r row) bool { return r.kind == rowStreaming })
-	}
-	u := integrationUI{t, tt}
-	u.must(pending != nil && streaming(), "the playlist shows no loading row while its later pages arrive: %v", a.page.Peek().rows)
-	pending()
-	tt.Frame()
-	u.must(!streaming() && len(a.page.Peek().playable) == 246 && a.page.Peek().playable[245].VideoID == "track-245", "the loading row stays or songs are missing: %v", a.page.Peek().rows)
+		a.router.Push("/playlist/VLPL_appended")
+		tt := newTester(t, a.view, 1000, 700)
+		tt.Frame()
+		streaming := func() bool {
+			return slices.ContainsFunc(a.page.Peek().rows, func(r row) bool { return r.kind == rowStreaming })
+		}
+		u := integrationUI{t, tt}
+		u.must(pending != nil && streaming(), "the playlist shows no loading row while its later pages arrive: %v", a.page.Peek().rows)
+		pending()
+		tt.Frame()
+		u.must(!streaming() && len(a.page.Peek().playable) == 246 && a.page.Peek().playable[245].VideoID == "track-245", "the loading row stays or songs are missing: %v", a.page.Peek().rows)
+	})
 }
 
 func TestPlayingAPlaylistCardIncludesEverySong(t *testing.T) {
 	for _, onPage := range []bool{false, true} {
 		t.Run(strconv.FormatBool(onPage), func(t *testing.T) {
-			resetFakes()
-			a, _ := playbackApp(t)
-			var pending func()
-			held := false
-			a.run = func(work func()) {
-				if onPage && a.pageSimilar.busy() && !held {
-					held = true
-					return
+			tear.Check(t, func(t *tear.T) {
+				resetFakes()
+				a, _ := playbackApp(t)
+				var pending func()
+				held := false
+				a.run = func(work func()) {
+					if onPage && a.pageSimilar.busy() && !held {
+						held = true
+						return
+					}
+					if a.queueRest.busy() && pending == nil {
+						pending = work
+						return
+					}
+					work()
 				}
-				if a.queueRest.busy() && pending == nil {
-					pending = work
-					return
+				if onPage {
+					a.router.Push("/playlist/PL_paginated")
+					tt := newTester(t, a.view, 1000, 700)
+					tt.Frame()
 				}
-				work()
-			}
-			if onPage {
-				a.router.Push("/playlist/PL_paginated")
-				tt := newTester(t, a.view, 1000, 700)
-				tt.Frame()
-			}
-			a.playCollection(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist", false)
-			u := integrationUI{t, nil}
-			u.must(a.queue.len() == 100 && a.current.Peek().VideoID == "track-0" && pending != nil, "first page did not start before the rest: current=%q queue=%d pending=%t", a.current.Peek().VideoID, a.queue.len(), pending != nil)
-			pending()
-			u.must(a.queue.len() == 146 && a.queue.remaining() == 145 && a.queue.at(145).VideoID == "track-145", "card playback: queue=%d remaining=%d final=%q", a.queue.len(), a.queue.remaining(), a.queue.at(145).VideoID)
+				a.playCollection(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist", false)
+				u := integrationUI{t, nil}
+				u.must(a.queue.len() == 100 && a.current.Peek().VideoID == "track-0" && pending != nil, "first page did not start before the rest: current=%q queue=%d pending=%t", a.current.Peek().VideoID, a.queue.len(), pending != nil)
+				pending()
+				u.must(a.queue.len() == 146 && a.queue.remaining() == 145 && a.queue.at(145).VideoID == "track-145", "card playback: queue=%d remaining=%d final=%q", a.queue.len(), a.queue.remaining(), a.queue.at(145).VideoID)
+			})
 		})
 	}
 }
 
 func TestPlaylistRadioOnlyReadsTheFirstPage(t *testing.T) {
-	resetFakes()
-	a, _ := playbackApp(t)
-	var continuations int
-	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		body, err := io.ReadAll(request.Body)
-		if err != nil {
-			return nil, err
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		a, _ := playbackApp(t)
+		var continuations int
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			body, err := io.ReadAll(request.Body)
+			if err != nil {
+				return nil, err
+			}
+			request.Body = io.NopCloser(strings.NewReader(string(body)))
+			if strings.Contains(string(body), `"continuation"`) {
+				continuations++
+			}
+			return fakeMusic{}.RoundTrip(request)
+		})}})
+		a.startRadio(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist")
+		if a.current.Peek().VideoID == "" || a.queue.len() != 1 || continuations != 0 || a.queue.playlistMore() != "" {
+			t.Fatalf("radio: current=%q queue=%d continuations=%d token=%q", a.current.Peek().VideoID, a.queue.len(), continuations, a.queue.playlistMore())
 		}
-		request.Body = io.NopCloser(strings.NewReader(string(body)))
-		if strings.Contains(string(body), `"continuation"`) {
-			continuations++
-		}
-		return fakeMusic{}.RoundTrip(request)
-	})}})
-	a.startRadio(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist")
-	if a.current.Peek().VideoID == "" || a.queue.len() != 1 || continuations != 0 || a.queue.playlistMore() != "" {
-		t.Fatalf("radio: current=%q queue=%d continuations=%d token=%q", a.current.Peek().VideoID, a.queue.len(), continuations, a.queue.playlistMore())
-	}
+	})
 }
 
 func TestPlaylistCardStillPlaysWhenItsContinuationFails(t *testing.T) {
-	resetFakes()
-	a, r := playbackApp(t)
-	a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		body, err := io.ReadAll(request.Body)
-		if err != nil {
-			return nil, err
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		a, r := playbackApp(t)
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			body, err := io.ReadAll(request.Body)
+			if err != nil {
+				return nil, err
+			}
+			if strings.Contains(string(body), `"continuation":"playlist-tracks"`) {
+				return &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: request}, nil
+			}
+			request.Body = io.NopCloser(strings.NewReader(string(body)))
+			return fakeMusic{}.RoundTrip(request)
+		})}})
+		a.playCollection(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist", false)
+		if a.current.Peek().VideoID != "track-0" || a.queue.len() != 100 || !r.asked("track-0") || !strings.Contains(a.notice, "Could not load the rest") || a.queue.playlistMore() != "" {
+			t.Fatalf("failed continuation: current=%q queue=%d notice=%q token=%q", a.current.Peek().VideoID, a.queue.len(), a.notice, a.queue.playlistMore())
 		}
-		if strings.Contains(string(body), `"continuation":"playlist-tracks"`) {
-			return &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: request}, nil
-		}
-		request.Body = io.NopCloser(strings.NewReader(string(body)))
-		return fakeMusic{}.RoundTrip(request)
-	})}})
-	a.playCollection(youtube.MusicItem{PlaylistID: "PL_paginated", Title: "Large playlist"}, "large-playlist", false)
-	if a.current.Peek().VideoID != "track-0" || a.queue.len() != 100 || !r.asked("track-0") || !strings.Contains(a.notice, "Could not load the rest") || a.queue.playlistMore() != "" {
-		t.Fatalf("failed continuation: current=%q queue=%d notice=%q token=%q", a.current.Peek().VideoID, a.queue.len(), a.notice, a.queue.playlistMore())
-	}
+	})
 }
 
 func TestLatePlaylistSongsJoinTheShuffle(t *testing.T) {
-	resetFakes()
-	a, _ := playbackApp(t)
-	var pending func()
-	heldPage := false
-	a.run = func(work func()) {
-		if a.pageSimilar.busy() && !heldPage {
-			heldPage = true
-			return
+	tear.Check(t, func(t *tear.T) {
+		resetFakes()
+		a, _ := playbackApp(t)
+		var pending func()
+		heldPage := false
+		a.run = func(work func()) {
+			if a.pageSimilar.busy() && !heldPage {
+				heldPage = true
+				return
+			}
+			if a.queueRest.busy() && pending == nil {
+				pending = work
+				return
+			}
+			work()
 		}
-		if a.queueRest.busy() && pending == nil {
-			pending = work
-			return
+		a.router.Push("/playlist/VLPL_paginated")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		u.click("Shuffle")
+		u.click("Next")
+		u.must(pending != nil && a.queue.index() == 1, "playlist continuation was not held while playback advanced")
+		history, original := slices.Clone(a.queue.items()[:a.queue.index()+1]), slices.Clone(a.queue.data().shuffleKept)
+		pending()
+		u.must(a.queue.len() == 146 && slices.Equal(ids(a.queue.items()[:a.queue.index()+1]), ids(history)) && len(a.queue.data().shuffleKept) == 146, "late songs changed playback history or lost playlist songs")
+		for i := 100; i < 146; i++ {
+			original = append(original, youtube.MusicItem{VideoID: "track-" + strconv.Itoa(i)})
 		}
-		work()
-	}
-	a.router.Push("/playlist/VLPL_paginated")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	u.click("Shuffle")
-	u.click("Next")
-	u.must(pending != nil && a.queue.index() == 1, "playlist continuation was not held while playback advanced")
-	history, original := slices.Clone(a.queue.items()[:a.queue.index()+1]), slices.Clone(a.queue.data().shuffleKept)
-	pending()
-	u.must(a.queue.len() == 146 && slices.Equal(ids(a.queue.items()[:a.queue.index()+1]), ids(history)) && len(a.queue.data().shuffleKept) == 146, "late songs changed playback history or lost playlist songs")
-	for i := 100; i < 146; i++ {
-		original = append(original, youtube.MusicItem{VideoID: "track-" + strconv.Itoa(i)})
-	}
-	a.router.Push("/search")
-	tt.Frame()
-	u.click("Shuffle")
-	u.must(slices.Equal(ids(a.queue.items()), ids(original)), "turning shuffle off did not restore late songs in playlist order")
+		a.router.Push("/search")
+		tt.Frame()
+		u.click("Shuffle")
+		u.must(slices.Equal(ids(a.queue.items()), ids(original)), "turning shuffle off did not restore late songs in playlist order")
+	})
 }
 
 func TestSearchLoadsTheNextPageBeforeTheEndComesIntoView(t *testing.T) {
-	a := newTestApp(t)
-	a.router.Push("/search")
-	a.runSearch("yor", "")
-	tt := newTester(t, a.view, 1000, 700)
-	u := integrationUI{t, tt}
-	answerSearch(t, a, tt)
-	tt.Frame()
-	s := a.pageState()
-	s.more = "search-more"
-	for i := range 40 {
-		s.items = append(s.items, youtube.MusicItem{VideoID: "filler-" + strconv.Itoa(i), Title: "Filler " + strconv.Itoa(i)})
-	}
-	a.page.Peek().changed()
-	a.refresh()
-	searchesMore.Store(0)
-	tt.Frame()
-	u.must(searchesMore.Load() == 0, "a page that fills the window asked for the next one at once")
-	for range 40 {
-		tt.Scroll(ui.Point{X: 500, Y: 400}, 0, 150)
-		u.must(a.page.Peek().scroll.Y() < a.page.Peek().scroll.MaxY()-1, "the end came into view before the next page was asked for")
-		if searchesMore.Load() > 0 {
-			return
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.router.Push("/search")
+		a.runSearch("yor", "")
+		tt := newTester(t, a.view, 1000, 700)
+		u := integrationUI{t, tt}
+		answerSearch(t, a, tt)
+		tt.Frame()
+		s := a.pageState()
+		s.more = "search-more"
+		for i := range 40 {
+			s.items = append(s.items, youtube.MusicItem{VideoID: "filler-" + strconv.Itoa(i), Title: "Filler " + strconv.Itoa(i)})
 		}
-	}
-	t.Fatal("scrolling to the end never asked for the next page")
+		a.page.Peek().changed()
+		a.refresh()
+		searchesMore.Store(0)
+		tt.Frame()
+		u.must(searchesMore.Load() == 0, "a page that fills the window asked for the next one at once")
+		for range 40 {
+			tt.Scroll(ui.Point{X: 500, Y: 400}, 0, 150)
+			u.must(a.page.Peek().scroll.Y() < a.page.Peek().scroll.MaxY()-1, "the end came into view before the next page was asked for")
+			if searchesMore.Load() > 0 {
+				return
+			}
+		}
+		t.Fatal("scrolling to the end never asked for the next page")
+	})
 }
 
 func TestSortingAPlaylistGlidesItsRowsToTheirNewPlaces(t *testing.T) {
-	a, _ := playbackApp(t)
-	tt := open(t, a, "/playlist/VLPL_songs")
-	u := integrationUI{t, tt}
-	top := func(title string) float32 { return u.find(title).Y }
-	first, last := top("Ameiro"), top("Ameiro Two")
-	u.click("Sort descending")
-	u.must(top("Ameiro") == first, "the row jumped to %v, it should start from %v", top("Ameiro"), first)
-	tt.Advance(60 * time.Millisecond)
-	tt.Frame()
-	u.must(top("Ameiro") > first && top("Ameiro") < last, "the row is at %v mid-glide, want between %v and %v", top("Ameiro"), first, last)
-	tt.Advance(time.Second)
-	tt.Frame()
-	u.must(top("Ameiro") == last, "the row settled at %v, want %v", top("Ameiro"), last)
+	tear.Check(t, func(t *tear.T) {
+		a, _ := playbackApp(t)
+		tt := open(t, a, "/playlist/VLPL_songs")
+		u := integrationUI{t, tt}
+		top := func(title string) float32 { return u.find(title).Y }
+		first, last := top("Ameiro"), top("Ameiro Two")
+		u.click("Sort descending")
+		u.must(top("Ameiro") == first, "the row jumped to %v, it should start from %v", top("Ameiro"), first)
+		tt.Advance(60 * time.Millisecond)
+		tt.Frame()
+		u.must(top("Ameiro") > first && top("Ameiro") < last, "the row is at %v mid-glide, want between %v and %v", top("Ameiro"), first, last)
+		tt.Advance(time.Second)
+		tt.Frame()
+		u.must(top("Ameiro") == last, "the row settled at %v, want %v", top("Ameiro"), last)
+	})
 }
 
 func TestSignInDialogFollowsATheme(t *testing.T) {
-	a := newTestApp(t)
-	a.settings.Seed, a.settings.Mode = "#6750a4", "light"
-	a.openSignIn()
-	tt := newTester(t, a.view, 800, 700)
-	u := integrationUI{t, tt}
-	tt.Frame()
-	tt.Advance(time.Second)
-	panel := u.find("dialog-panel")
-	badge := func() style.Color {
-		c := tt.Image().RGBAAt(int(panel.X)+40, int(panel.Y)+40)
-		return style.RGB(c.R, c.G, c.B)
-	}
-	near := func(x, y style.Color) bool {
-		d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
-		return d(x.R, y.R) <= 1 && d(x.G, y.G) <= 1 && d(x.B, y.B) <= 1
-	}
-	was := a.scheme().PrimaryContainer
-	u.must(near(badge(), was), "the badge is %v, want the theme's %v", badge(), was)
-	button := u.find("Sign in with a browser window")
-	a.settings.Seed = "#006a60"
-	a.touch(a.t.settings, a.t.theme)
-	tt.Frame()
-	tt.Advance(time.Second)
-	now := a.scheme().PrimaryContainer
-	u.must(now != was && near(badge(), now), "after theme change badge is %v, want %v (was %v)", badge(), now, was)
-	u.must(u.find("Sign in with a browser window") == button, "the dialog moved: %+v, was %+v", u.find("Sign in with a browser window"), button)
+	tear.Check(t, func(t *tear.T) {
+		a := newTestApp(t)
+		a.settings.Seed, a.settings.Mode = "#6750a4", "light"
+		a.openSignIn()
+		tt := newTester(t, a.view, 800, 700)
+		u := integrationUI{t, tt}
+		tt.Frame()
+		tt.Advance(time.Second)
+		panel := u.find("dialog-panel")
+		badge := func() style.Color {
+			c := tt.Image().RGBAAt(int(panel.X)+40, int(panel.Y)+40)
+			return style.RGB(c.R, c.G, c.B)
+		}
+		near := func(x, y style.Color) bool {
+			d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
+			return d(x.R, y.R) <= 1 && d(x.G, y.G) <= 1 && d(x.B, y.B) <= 1
+		}
+		was := a.scheme().PrimaryContainer
+		u.must(near(badge(), was), "the badge is %v, want the theme's %v", badge(), was)
+		button := u.find("Sign in with a browser window")
+		a.settings.Seed = "#006a60"
+		a.touch(a.t.settings, a.t.theme)
+		tt.Frame()
+		tt.Advance(time.Second)
+		now := a.scheme().PrimaryContainer
+		u.must(now != was && near(badge(), now), "after theme change badge is %v, want %v (was %v)", badge(), now, was)
+		u.must(u.find("Sign in with a browser window") == button, "the dialog moved: %+v, was %+v", u.find("Sign in with a browser window"), button)
+	})
 }

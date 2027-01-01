@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/youtube"
 )
@@ -31,7 +31,7 @@ func TestPlaylistsFollowASimpleModel(t *testing.T) {
 		id, title string
 		songs     []string
 	}
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		dir, err := os.MkdirTemp(t.TempDir(), "")
 		if err != nil {
 			rt.Fatal(err)
@@ -39,20 +39,20 @@ func TestPlaylistsFollowASimpleModel(t *testing.T) {
 		path := filepath.Join(dir, "playlists.json")
 		var l Library
 		var model []list
-		title := rapid.StringN(1, 6, 20)
-		for range rapid.IntRange(1, 25).Draw(rt, "steps") {
+		title := tear.StringN(1, 6, 20)
+		for range tear.IntRange(1, 25).Draw(rt, "steps") {
 			before := l
 			was := shape(before)
 			at := -1
 			if len(model) > 0 {
-				at = rapid.IntRange(0, len(model)-1).Draw(rt, "playlist")
+				at = tear.IntRange(0, len(model)-1).Draw(rt, "playlist")
 			}
-			switch step := rapid.SampledFrom([]string{"create", "add", "add", "remove", "rename", "delete", "restart"}).Draw(rt, "step"); {
+			switch step := tear.SampledFrom([]string{"create", "add", "add", "remove", "rename", "delete", "restart"}).Draw(rt, "step"); {
 			case step == "create" || at < 0:
 				name := title.Draw(rt, "title")
 				model = slices.Insert(model, 0, list{id: l.Create(name).ID, title: name})
 			case step == "add":
-				id := rapid.SampledFrom([]string{"a", "b", "c"}).Draw(rt, "song")
+				id := tear.SampledFrom([]string{"a", "b", "c"}).Draw(rt, "song")
 				fresh := !slices.Contains(model[at].songs, id)
 				if added := l.Add(model[at].id, youtube.MusicItem{VideoID: id, PlaylistSetID: "from-youtube", Like: youtube.Liked}); added != fresh {
 					rt.Fatalf("Add(%q) = %v with %q in the playlist", id, added, model[at].songs)
@@ -61,7 +61,7 @@ func TestPlaylistsFollowASimpleModel(t *testing.T) {
 					model[at].songs = append(slices.Clone(model[at].songs), id)
 				}
 			case step == "remove" && len(model[at].songs) > 0:
-				i := rapid.IntRange(0, len(model[at].songs)-1).Draw(rt, "entry")
+				i := tear.IntRange(0, len(model[at].songs)-1).Draw(rt, "entry")
 				p, _ := l.Playlist(model[at].id)
 				if !l.Remove(p.ID, p.Songs[i].PlaylistSetID) || l.Remove(p.ID, p.Songs[i].PlaylistSetID) {
 					rt.Fatal("an entry does not go exactly once")
@@ -105,13 +105,13 @@ func TestPlaylistsFollowASimpleModel(t *testing.T) {
 }
 
 func TestADamagedFileIsKept(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		dir, err := os.MkdirTemp(t.TempDir(), "")
 		if err != nil {
 			rt.Fatal(err)
 		}
 		path := filepath.Join(dir, "playlists.json")
-		damaged := fmt.Sprintf(`{"playlists":[{"title":%q`, rapid.String().Draw(rt, "title"))
+		damaged := fmt.Sprintf(`{"playlists":[{"title":%q`, tear.String().Draw(rt, "title"))
 		if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
 			rt.Fatal(err)
 		}

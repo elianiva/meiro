@@ -5,12 +5,12 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestAPanicWhileDrawingShowsTheCrashDialog(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		msg := rapid.StringMatching(`boom [a-z]{1,12}`).Draw(t, "message")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		msg := tear.StringMatching(`boom [a-z]{1,12}`).Draw(t, "message")
 		a := newTestApp(r)
 		a.logsDir = "/logs"
 		var opened []string
@@ -37,9 +37,9 @@ func TestAPanicWhileDrawingShowsTheCrashDialog(tb *testing.T) {
 }
 
 func TestAPanicInBackgroundWorkShowsTheCrashDialog(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		msg := rapid.StringMatching(`work [a-z]{1,12}`).Draw(t, "message")
-		where := rapid.StringMatching(`[a-z]{1,8} work`).Draw(t, "where")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		msg := tear.StringMatching(`work [a-z]{1,12}`).Draw(t, "message")
+		where := tear.StringMatching(`[a-z]{1,8} work`).Draw(t, "where")
 		a := newTestApp(r)
 		tt := newTester(r, a.view, 1000, 900)
 		func() {

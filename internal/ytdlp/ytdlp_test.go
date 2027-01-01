@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestJSRuntimePrefersNodeThenQuickJSAndNeverBun(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	rapid.Check(t, func(t *rapid.T) {
-		hasNode, hasQjs := rapid.Bool().Draw(t, "node"), rapid.Bool().Draw(t, "qjs")
-		for name, present := range map[string]bool{"node": hasNode, "qjs": hasQjs, "bun": rapid.Bool().Draw(t, "bun")} {
+	tear.Check(t, func(t *tear.T) {
+		hasNode, hasQjs := tear.Bool().Draw(t, "node"), tear.Bool().Draw(t, "qjs")
+		for name, present := range map[string]bool{"node": hasNode, "qjs": hasQjs, "bun": tear.Bool().Draw(t, "bun")} {
 			path := filepath.Join(dir, name)
 			if runtime.GOOS == "windows" {
 				path += ".exe"
@@ -38,18 +38,18 @@ func TestJSRuntimePrefersNodeThenQuickJSAndNeverBun(t *testing.T) {
 }
 
 func TestDurationFromAGarbageURLNeverPanics(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) { durationFromURL(rapid.String().Draw(t, "url")) })
+	tear.Check(t, func(t *tear.T) { durationFromURL(tear.String().Draw(t, "url")) })
 }
 
 func TestParseNetscapeCookiesFiltersAndPrefersMusicDomain(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		now := time.Unix(1_000_000, 0)
-		baseVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "baseVal")
-		musicVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "musicVal")
-		otherVal := rapid.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "otherVal")
-		musicFirst := rapid.Bool().Draw(t, "musicFirst")
-		otherDomain := rapid.SampledFrom([]string{"accounts.youtube.com", "www.youtube.com", "example.com"}).Draw(t, "otherDomain")
-		subPath := rapid.SampledFrom([]string{"/signin", "/watch"}).Draw(t, "subPath")
+		baseVal := tear.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "baseVal")
+		musicVal := tear.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "musicVal")
+		otherVal := tear.StringMatching(`[a-z0-9]{3,8}`).Draw(t, "otherVal")
+		musicFirst := tear.Bool().Draw(t, "musicFirst")
+		otherDomain := tear.SampledFrom([]string{"accounts.youtube.com", "www.youtube.com", "example.com"}).Draw(t, "otherDomain")
+		subPath := tear.SampledFrom([]string{"/signin", "/watch"}).Draw(t, "subPath")
 
 		lines := []string{
 			"# Netscape HTTP Cookie File",

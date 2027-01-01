@@ -15,7 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 // wire is one end of a connection in memory. What it is given arrives delay
@@ -75,10 +75,10 @@ func (l *listener) Addr() net.Addr { return &net.TCPAddr{} }
 // A connection that dies without a word costs a read less than patience, and
 // one that still answers, however late, stays open. The clock is synctest's.
 func TestReadsOutliveADeadConnectionAndKeepASlowOne(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
-		idle := time.Duration(rapid.IntRange(0, 80_000).Draw(rt, "idleMS")) * time.Millisecond
-		delay := time.Duration(rapid.IntRange(0, 4_000).Draw(rt, "delayMS")) * time.Millisecond
-		dies := rapid.Bool().Draw(rt, "dies")
+	tear.Check(t, func(rt *tear.T) {
+		idle := time.Duration(tear.IntRange(0, 80_000).Draw(rt, "idleMS")) * time.Millisecond
+		delay := time.Duration(tear.IntRange(0, 4_000).Draw(rt, "delayMS")) * time.Millisecond
+		dies := tear.Bool().Draw(rt, "dies")
 		var dials int
 		var took time.Duration
 		var failure error
@@ -146,9 +146,9 @@ func TestReadsOutliveADeadConnectionAndKeepASlowOne(t *testing.T) {
 // body, and never a third time.
 func TestReadAsksOnceMoreOnlyAfterABreak(t *testing.T) {
 	const unreachable, beforeAnswer, inAnswer, fine = "unreachable", "before the answer", "in the answer", "fine"
-	rapid.Check(t, func(t *rapid.T) {
-		fates := rapid.SliceOfN(rapid.SampledFrom([]string{unreachable, beforeAnswer, inAnswer, fine}), 3, 3).Draw(t, "fates")
-		question := rapid.StringMatching(`[a-z]{0,40}`).Draw(t, "question")
+	tear.Check(t, func(t *tear.T) {
+		fates := tear.SliceOfN(tear.SampledFrom([]string{unreachable, beforeAnswer, inAnswer, fine}), 3, 3).Draw(t, "fates")
+		question := tear.StringMatching(`[a-z]{0,40}`).Draw(t, "question")
 		dials := 0
 		asked := make(chan string, len(fates))
 		transport := &http.Transport{DisableKeepAlives: true, DialContext: func(context.Context, string, string) (net.Conn, error) {
@@ -227,9 +227,9 @@ func TestOnlyReadsGoOutAgainAfterABrokenConnection(t *testing.T) {
 		{name: "rate", write: "/youtubei/v1/like/like", run: func(ctx context.Context, c *Client) error { return c.RateTrack(ctx, "vid", Liked) }},
 		{name: "report a play", write: "/api/stats/playback", run: func(ctx context.Context, c *Client) error { return c.ReportPlayback(ctx, "vid") }},
 	}
-	rapid.Check(t, func(t *rapid.T) {
-		c := rapid.SampledFrom(calls).Draw(t, "call")
-		breaks := rapid.IntRange(1, 3).Draw(t, "breaks") // of each path
+	tear.Check(t, func(t *tear.T) {
+		c := tear.SampledFrom(calls).Draw(t, "call")
+		breaks := tear.IntRange(1, 3).Draw(t, "breaks") // of each path
 		auth, err := NewCookieAuth("SID=s; SAPISID=abc/def", CookieOptions{})
 		if err != nil {
 			t.Fatal(err)

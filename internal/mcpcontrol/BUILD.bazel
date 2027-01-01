@@ -43,4 +43,5 @@ go_test(
         "transport_windows_test.go",
     ],
     embed = [":mcpcontrol"],
+    deps = ["//internal/tear"],
 )

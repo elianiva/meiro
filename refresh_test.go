@@ -4,18 +4,18 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestPullFromTheTopLoadsOnlyPastThreshold(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
 		a := newTestApp(r)
 		a.router.Push("/home")
 		tt := newTester(r, a.view, 1000, 700)
 		homeLoads.Store(0)
 		distance, loads := float32(0), int32(0)
-		for _, step := range rapid.SliceOfN(rapid.IntRange(1, 2*pullRefresh), 1, 3).Draw(t, "pulls") {
+		for _, step := range tear.SliceOfN(tear.IntRange(1, 2*pullRefresh), 1, 3).Draw(t, "pulls") {
 			tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -float32(step))
 			distance += float32(step)
 			if distance >= pullRefresh {
@@ -33,15 +33,15 @@ func TestPullFromTheTopLoadsOnlyPastThreshold(tb *testing.T) {
 }
 
 func TestTouchpadPullHoldsUntilTheFingersLift(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
 		a := newTestApp(r)
 		a.router.Push("/home")
 		tt := newTester(r, a.view, 1000, 700)
 		homeLoads.Store(0)
 		at := ui.Point{X: 500, Y: 300}
-		steps := rapid.SliceOfN(rapid.IntRange(1, pullRefresh/3), 1, 3).Draw(t, "moves")
-		lift := rapid.SampledFrom([]ui.ScrollPhase{ui.ScrollEnded, ui.ScrollCanceled}).Draw(t, "lift")
+		steps := tear.SliceOfN(tear.IntRange(1, pullRefresh/3), 1, 3).Draw(t, "moves")
+		lift := tear.SampledFrom([]ui.ScrollPhase{ui.ScrollEnded, ui.ScrollCanceled}).Draw(t, "lift")
 		tt.SendScroll(at, ui.ScrollEvent{Precise: true, Phase: ui.ScrollBegan})
 		pulled := 0
 		for _, step := range steps {
@@ -61,13 +61,13 @@ func TestTouchpadPullHoldsUntilTheFingersLift(tb *testing.T) {
 }
 
 func TestScrollingBackToTheTopDoesNotLoad(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
 		a := newTestApp(r)
 		a.router.Push("/home")
 		tt := newTester(r, a.view, 1000, 300)
 		homeLoads.Store(0)
-		down := float32(rapid.IntRange(200, 600).Draw(t, "down"))
+		down := float32(tear.IntRange(200, 600).Draw(t, "down"))
 		tt.Scroll(ui.Point{X: 500, Y: 150}, 0, down)
 		if a.page.Peek().scroll.Y() <= 0 {
 			t.Fatalf("a scroll of %v did not move the page", down)
@@ -80,11 +80,11 @@ func TestScrollingBackToTheTopDoesNotLoad(tb *testing.T) {
 }
 
 func TestRejectedPullsLeaveThePageAlone(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		resetFakes()
-		path := rapid.SampledFrom([]string{"/home", "/album/MPREb_test"}).Draw(t, "page")
-		dy := float32(rapid.IntRange(-2*pullRefresh, 2*pullRefresh).Draw(t, "dy"))
-		mods := rapid.SampledFrom([]ui.Modifiers{0, ui.Cmd, ui.Shift, ui.Shift | ui.Cmd}).Draw(t, "mods")
+		path := tear.SampledFrom([]string{"/home", "/album/MPREb_test"}).Draw(t, "page")
+		dy := float32(tear.IntRange(-2*pullRefresh, 2*pullRefresh).Draw(t, "dy"))
+		mods := tear.SampledFrom([]ui.Modifiers{0, ui.Cmd, ui.Shift, ui.Shift | ui.Cmd}).Draw(t, "mods")
 		a := newTestApp(r)
 		a.router.Push(path)
 		newTester(r, a.view, 1000, 700)

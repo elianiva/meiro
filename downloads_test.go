@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/audio"
 	"github.com/elianiva/meiro/youtube"
 )
 
-func downloadTone(t *testing.T) string {
+func downloadTone(t testing.TB) string {
 	t.Helper()
 	tone := playbackTone(t, 5)
 	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,11 +46,10 @@ func audioFiles(t testing.TB, dir string) []string {
 
 func TestDownloadsKeepTheAppRunningUnderGeneratedSizes(t *testing.T) {
 	mediaURL := downloadTone(t)
-	rapid.Check(t, func(rt *rapid.T) {
-		bt := likeRapidTB{t, rt}
-		n := rapid.IntRange(1, 4).Draw(rt, "songs")
-		a := likeApp(bt, false)
-		a.openDownloads(filepath.Join(bt.TempDir(), "Downloads"))
+	tear.Check(t, func(rt *tear.T) {
+		n := tear.IntRange(1, 4).Draw(rt, "songs")
+		a := likeApp(rt, false)
+		a.openDownloads(filepath.Join(rt.TempDir(), "Downloads"))
 		r := &resolved{err: map[string]error{}, url: func(string, int) (string, error) { return mediaURL, nil }}
 		a.streams = audio.NewURLs(r.resolve)
 		held, released, reason := 0, 0, ""
@@ -88,10 +87,9 @@ func TestDownloadsFollowASimpleModel(t *testing.T) {
 		return slices.DeleteFunc(slices.Clone(list), gone)
 	}
 	songIDs, playlistIDs := []string{"a", "b", "c", "d", "e", "f", "g", "h"}, []string{"VLPL_x", "VLPL_y", "VLPL_z"}
-	rapid.Check(t, func(rt *rapid.T) {
-		bt := likeRapidTB{t, rt}
-		a := likeApp(bt, false)
-		a.openDownloads(filepath.Join(bt.TempDir(), "Downloads"))
+	tear.Check(t, func(rt *tear.T) {
+		a := likeApp(rt, false)
+		a.openDownloads(filepath.Join(rt.TempDir(), "Downloads"))
 		rt.Cleanup(a.downloads.writer.Wait)
 		var work []func()
 		a.run = func(fn func()) { work = append(work, fn) }
@@ -123,8 +121,8 @@ func TestDownloadsFollowASimpleModel(t *testing.T) {
 			pending = append(pending, entry{id, single})
 		}
 
-		songs, playlists := rapid.SampledFrom(songIDs), rapid.SampledFrom(playlistIDs)
-		pages := rapid.SliceOfN(rapid.SampledFrom(append([]string{""}, songIDs...)), 1, 12)
+		songs, playlists := tear.SampledFrom(songIDs), tear.SampledFrom(playlistIDs)
+		pages := tear.SliceOfN(tear.SampledFrom(append([]string{""}, songIDs...)), 1, 12)
 		// page draws a playlist's songs, and their IDs without gaps and repeats.
 		page := func() (items []youtube.MusicItem, ids []string) {
 			for _, id := range pages.Draw(rt, "page") {
@@ -173,7 +171,7 @@ func TestDownloadsFollowASimpleModel(t *testing.T) {
 				queue(id, true)
 			},
 			"finish or fail": func() {
-				fails := rapid.Bool().Draw(rt, "fails")
+				fails := tear.Bool().Draw(rt, "fails")
 				if fails && len(pending) > 0 {
 					a.streams.Forget(pending[0].id)
 					r.err[pending[0].id] = errors.New("refused")
@@ -209,8 +207,8 @@ func TestDownloadsFollowASimpleModel(t *testing.T) {
 			},
 		}
 		names := slices.Sorted(maps.Keys(steps))
-		for range rapid.IntRange(1, 25).Draw(rt, "steps") {
-			name := rapid.SampledFrom(names).Draw(rt, "step")
+		for range tear.IntRange(1, 25).Draw(rt, "steps") {
+			name := tear.SampledFrom(names).Draw(rt, "step")
 			steps[name]()
 
 			var gotSaved, gotPending []entry
@@ -264,8 +262,8 @@ func TestADownloadedAlbumPlaysOffline(t *testing.T) {
 	b.streams = audio.NewURLs(offline.resolve)
 	b.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: &switchable{mode: "offline"}}})
 	tb := newTester(t, b.view, 1000, 700)
-	rapid.Check(t, func(rt *rapid.T) {
-		width := rapid.IntRange(900, 1200).Draw(rt, "width")
+	tear.Check(t, func(rt *tear.T) {
+		width := tear.IntRange(900, 1200).Draw(rt, "width")
 		resetFakes()
 		a.menu.close()
 		a.openDownloads(dir)
@@ -318,10 +316,9 @@ func TestADownloadedPlaylistPicksUpASongAddedLater(t *testing.T) {
 	t.Cleanup(func() { fakePlaylistGrows.Store(false) })
 	a := likeApp(t, false)
 	tt := newTester(t, a.view, 1000, 700)
-	rapid.Check(t, func(rt *rapid.T) {
-		bt := likeRapidTB{t, rt}
-		opens := rapid.IntRange(1, 3).Draw(rt, "opens")
-		dir := filepath.Join(bt.TempDir(), "Downloads")
+	tear.Check(t, func(rt *tear.T) {
+		opens := tear.IntRange(1, 3).Draw(rt, "opens")
+		dir := filepath.Join(rt.TempDir(), "Downloads")
 		resetFakes()
 		fakePlaylistGrows.Store(false)
 		a.openDownloads(dir)
@@ -332,11 +329,11 @@ func TestADownloadedPlaylistPicksUpASongAddedLater(t *testing.T) {
 		a.pages.Clear()
 		a.reloadPage()
 		tt.Advance(5 * time.Second)
-		must(rt, len(audioFiles(bt, dir)) == 0, "opening an undownloaded playlist saved %q", audioFiles(bt, dir))
+		must(rt, len(audioFiles(rt, dir)) == 0, "opening an undownloaded playlist saved %q", audioFiles(rt, dir))
 		must(rt, tt.Click("Download") == nil, "no Download: %q", tt.Texts())
 		tt.Frame()
 		a.downloads.writer.Wait()
-		must(rt, tt.HasText("Downloaded") && len(audioFiles(bt, dir)) == 1, "the playlist did not download: files=%q texts=%q", audioFiles(bt, dir), tt.Texts())
+		must(rt, tt.HasText("Downloaded") && len(audioFiles(rt, dir)) == 1, "the playlist did not download: files=%q texts=%q", audioFiles(rt, dir), tt.Texts())
 		fakePlaylistGrows.Store(true)
 		for range opens {
 			must(rt, tt.Click("Downloads") == nil, "no Downloads: %q", tt.Texts())
@@ -346,7 +343,7 @@ func TestADownloadedPlaylistPicksUpASongAddedLater(t *testing.T) {
 			tt.Frame()
 			a.downloads.writer.Wait()
 		}
-		must(rt, tt.HasText("Growing Track Two") && tt.HasText("Downloaded") && len(audioFiles(bt, dir)) == 2, "the new song was not downloaded: files=%q texts=%q", audioFiles(bt, dir), tt.Texts())
+		must(rt, tt.HasText("Growing Track Two") && tt.HasText("Downloaded") && len(audioFiles(rt, dir)) == 2, "the new song was not downloaded: files=%q texts=%q", audioFiles(rt, dir), tt.Texts())
 		collection, ok := a.downloads.lib.Collection("VLPL_grows")
 		must(rt, ok && slices.Equal(collection.Tracks, []string{"grow-one", "grow-two"}), "collection=%#v, want both songs in the playlist's order", collection)
 		must(rt, r.count("grow-one") == 1 && r.count("grow-two") == 1, "songs were fetched %d and %d times, want once each", r.count("grow-one"), r.count("grow-two"))

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -37,7 +37,7 @@ func watchedSettings(t interface {
 }
 
 func TestSettingsWatcherNoticesChangesToWatchedFiles(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		dir := t.TempDir()
 		settingsPath, colorsPath := filepath.Join(dir, "settings.json"), filepath.Join(dir, "colors.json")
 		must(rt, os.WriteFile(settingsPath, []byte(`{}`), 0o600) == nil && os.WriteFile(colorsPath, []byte(`{}`), 0o600) == nil, "seeding the watched files")
@@ -47,10 +47,10 @@ func TestSettingsWatcherNoticesChangesToWatchedFiles(t *testing.T) {
 		stop, done := make(chan struct{}), make(chan error, 1)
 		go func() { done <- watcher.run(stop) }()
 		rt.Cleanup(func() { close(stop); err := <-done; must(t, err == nil, "watching settings: %v", err) })
-		switch action := rapid.SampledFrom([]string{"atomic", "other", "remove"}).Draw(rt, "action"); action {
+		switch action := tear.SampledFrom([]string{"atomic", "other", "remove"}).Draw(rt, "action"); action {
 		case "atomic":
 			tmp := filepath.Join(dir, "settings.json.tmp")
-			seed := "#" + rapid.StringMatching(`[0-9a-f]{6}`).Draw(rt, "seed")
+			seed := "#" + tear.StringMatching(`[0-9a-f]{6}`).Draw(rt, "seed")
 			must(rt, os.WriteFile(tmp, []byte(`{"seed":"`+seed+`"}`), 0o600) == nil && os.Rename(tmp, settingsPath) == nil, "atomic write")
 			select {
 			case <-changed:
@@ -58,7 +58,7 @@ func TestSettingsWatcherNoticesChangesToWatchedFiles(t *testing.T) {
 				rt.Fatal("the watcher did not notice the atomic settings write")
 			}
 		case "other":
-			name := "other-" + rapid.StringMatching(`[a-z]{3,8}`).Draw(rt, "name") + ".json"
+			name := "other-" + tear.StringMatching(`[a-z]{3,8}`).Draw(rt, "name") + ".json"
 			must(rt, os.WriteFile(filepath.Join(dir, name), []byte(`{}`), 0o600) == nil, "writing %s", name)
 			select {
 			case <-changed:
@@ -77,7 +77,7 @@ func TestSettingsWatcherNoticesChangesToWatchedFiles(t *testing.T) {
 }
 
 func TestSettingsFileChangesWaitForAWholeFile(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		path := filepath.Join(t.TempDir(), "settings.json")
 		a := newTestApp(t)
 		a.saver.Path = path
@@ -86,13 +86,13 @@ func TestSettingsFileChangesWaitForAWholeFile(t *testing.T) {
 		watchedSettings(rt, path, a.settings)
 		a.settingsSeen, _ = os.ReadFile(path)
 		next := a.settings
-		seed := "#" + rapid.StringMatching(`[0-9a-f]{6}`).Draw(rt, "seed")
+		seed := "#" + tear.StringMatching(`[0-9a-f]{6}`).Draw(rt, "seed")
 		if seed == "#6750a4" {
 			seed = "#d81b78"
 		}
 		next.Seed = seed
 		data, _ := json.MarshalIndent(next, "", "  ")
-		cut := rapid.IntRange(1, len(data)-1).Draw(rt, "cut")
+		cut := tear.IntRange(1, len(data)-1).Draw(rt, "cut")
 		must(rt, os.WriteFile(path, data[:cut], 0o600) == nil, "writing a partial file")
 		a.checkSettings()
 		must(rt, a.settings.Seed == "#6750a4", "a half-written file changed the settings: %q", a.settings.Seed)
@@ -103,16 +103,16 @@ func TestSettingsFileChangesWaitForAWholeFile(t *testing.T) {
 }
 
 func TestSettingsFileChangesLeaveAPendingAppWriteAlone(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		path := filepath.Join(t.TempDir(), "settings.json")
 		a := newTestApp(t)
 		a.saver.Path = path
 		a.settings = settings.Defaults()
 		watchedSettings(rt, path, a.settings)
 		a.settingsSeen, _ = os.ReadFile(path)
-		kept := "#" + rapid.StringMatching(`[0-9a-f]{6}`).Draw(rt, "kept")
+		kept := "#" + tear.StringMatching(`[0-9a-f]{6}`).Draw(rt, "kept")
 		next := a.settings
-		next.Seed = "#" + rapid.StringMatching(`[0-9a-f]{6}`).Draw(rt, "next")
+		next.Seed = "#" + tear.StringMatching(`[0-9a-f]{6}`).Draw(rt, "next")
 		if next.Seed == kept {
 			next.Seed = "#abcdef"
 		}
@@ -127,7 +127,7 @@ func TestSettingsFileChangesLeaveAPendingAppWriteAlone(t *testing.T) {
 }
 
 func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "settings.json")
 		a := newTestApp(t)
@@ -144,20 +144,20 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 		a.queue.replace(current, []youtube.MusicItem{current, ai}, 0, "Album")
 		a.current.Set(current)
 		next := a.settings
-		next.Seed, next.Mode = "#d81b78", rapid.SampledFrom([]string{"light", "dark"}).Draw(rt, "mode")
-		next.Volume = float64(rapid.IntRange(0, 100).Draw(rt, "volume"))
-		next.EQOn = rapid.Bool().Draw(rt, "eq")
+		next.Seed, next.Mode = "#d81b78", tear.SampledFrom([]string{"light", "dark"}).Draw(rt, "mode")
+		next.Volume = float64(tear.IntRange(0, 100).Draw(rt, "volume"))
+		next.EQOn = tear.Bool().Draw(rt, "eq")
 		next.EQBands = []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 		next.Crossfade = true
-		next.CrossfadeSeconds = rapid.IntRange(1, 12).Draw(rt, "crossfade")
-		next.Shortcuts = map[string]string{"playPause": rapid.SampledFrom([]string{"Shift+Cmd+K", "Ctrl+P", "Alt+X"}).Draw(rt, "key")}
-		next.ShowTray = rapid.Bool().Draw(rt, "tray")
-		next.NotifyTrack = rapid.Bool().Draw(rt, "notify")
-		next.WavyProgress = rapid.Bool().Draw(rt, "wavy")
-		next.AutoSkipDisliked = rapid.Bool().Draw(rt, "skip")
-		next.ExcludeAIGenerated = rapid.Bool().Draw(rt, "ai")
-		next.Dynamic = rapid.Bool().Draw(rt, "dynamic")
-		next.Matugen = rapid.Bool().Draw(rt, "matugen")
+		next.CrossfadeSeconds = tear.IntRange(1, 12).Draw(rt, "crossfade")
+		next.Shortcuts = map[string]string{"playPause": tear.SampledFrom([]string{"Shift+Cmd+K", "Ctrl+P", "Alt+X"}).Draw(rt, "key")}
+		next.ShowTray = tear.Bool().Draw(rt, "tray")
+		next.NotifyTrack = tear.Bool().Draw(rt, "notify")
+		next.WavyProgress = tear.Bool().Draw(rt, "wavy")
+		next.AutoSkipDisliked = tear.Bool().Draw(rt, "skip")
+		next.ExcludeAIGenerated = tear.Bool().Draw(rt, "ai")
+		next.Dynamic = tear.Bool().Draw(rt, "dynamic")
+		next.Matugen = tear.Bool().Draw(rt, "matugen")
 		next.Channel, next.AccountIndex, next.AccountEmail, next.SignInSource, next.LastFMUser = "channel-2", 0, "other@example.test", "chrome", "someone-else"
 		next.CacheDirectory = filepath.Join(dir, "other-cache")
 		watchedSettings(rt, path, next)
@@ -189,33 +189,35 @@ func TestSettingsFileChangesApplyWithoutARestart(t *testing.T) {
 }
 
 func TestSettingsFileChangesSwitchTheMacDesktopPlayer(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS desktop player selection")
-	}
-	a := notchTestApp(t)
-	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
-	watchedSettings(t, a.saver.Path, a.settings)
-	a.settingsSeen, _ = os.ReadFile(a.saver.Path)
-	panel := newTester(t, a.notchView, 284, 38)
-	if err := panel.Click("Open notch lyrics"); err != nil {
-		t.Fatal(err)
-	}
-	next := a.settings
-	next.ShowNotch = false
-	watchedSettings(t, a.saver.Path, next)
-	a.checkSettings()
-	panel.Frame()
-	must(t, a.trayEnabled() && !a.notch.expanded.Peek() && !a.notch.transitioning.Peek() && !panel.HasText("Notch panel"), "editing showNotch did not replace the expanded notch")
-	next.ShowNotch = true
-	watchedSettings(t, a.saver.Path, next)
-	a.checkSettings()
-	panel.Frame()
-	must(t, !a.trayEnabled() && panel.HasText("Open notch lyrics") && !a.notch.expanded.Peek(), "editing showNotch did not restore the compact notch")
-	must(t, a.current.Peek().VideoID == "a" && !a.player.Playing() && !a.settings.NotifyTrack && !a.saver.Pending(), "reloading changed playback, banners or wrote the file")
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "darwin" {
+			t.Skip("macOS desktop player selection")
+		}
+		a := notchTestApp(t)
+		a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
+		watchedSettings(t, a.saver.Path, a.settings)
+		a.settingsSeen, _ = os.ReadFile(a.saver.Path)
+		panel := newTester(t, a.notchView, 284, 38)
+		if err := panel.Click("Open notch lyrics"); err != nil {
+			t.Fatal(err)
+		}
+		next := a.settings
+		next.ShowNotch = false
+		watchedSettings(t, a.saver.Path, next)
+		a.checkSettings()
+		panel.Frame()
+		must(t, a.trayEnabled() && !a.notch.expanded.Peek() && !a.notch.transitioning.Peek() && !panel.HasText("Notch panel"), "editing showNotch did not replace the expanded notch")
+		next.ShowNotch = true
+		watchedSettings(t, a.saver.Path, next)
+		a.checkSettings()
+		panel.Frame()
+		must(t, !a.trayEnabled() && panel.HasText("Open notch lyrics") && !a.notch.expanded.Peek(), "editing showNotch did not restore the compact notch")
+		must(t, a.current.Peek().VideoID == "a" && !a.player.Playing() && !a.settings.NotifyTrack && !a.saver.Pending(), "reloading changed playback, banners or wrote the file")
+	})
 }
 
 func TestColorsFileThemesTheWindow(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		dir := t.TempDir()
 		a := newTestApp(t)
 		a.saver.Path = filepath.Join(dir, "settings.json")
@@ -225,8 +227,8 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 		watchedSettings(rt, a.saver.Path, a.settings)
 		a.settingsSeen, _ = os.ReadFile(a.saver.Path)
 		derived := m3.New(a.settings.Theme(uiFont), true).Scheme
-		primary := "#" + rapid.StringMatching(`[0-9a-f]{6}`).Draw(rt, "primary")
-		surface := "#" + rapid.StringMatching(`[0-9a-f]{6}`).Draw(rt, "surface")
+		primary := "#" + tear.StringMatching(`[0-9a-f]{6}`).Draw(rt, "primary")
+		surface := "#" + tear.StringMatching(`[0-9a-f]{6}`).Draw(rt, "surface")
 		file := `{"dark": {"primary": "` + primary + `", "on_primary": "#003910", "surface": "` + surface + `"}}`
 		must(rt, os.WriteFile(a.colorsPath, []byte(file), 0o600) == nil, "writing colors.json")
 		a.checkColors()
@@ -258,14 +260,14 @@ func TestColorsFileThemesTheWindow(t *testing.T) {
 }
 
 func TestColourSourceSwitchesBetweenFixedArtworkAndMatugen(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		a := newTestApp(t)
 		a.router.Push("/settings")
 		tt := newTester(t, a.view, 1000, 1400)
 		tt.Frame()
 		must(rt, tt.HasText("Violet") && tt.HasText("Palette"), "the fixed source did not show the colour and palette pickers")
 		var dynamic, matugen bool
-		for _, click := range rapid.SliceOfN(rapid.SampledFrom([]string{"Matugen", "Artwork", "Fixed"}), 1, 8).Draw(rt, "clicks") {
+		for _, click := range tear.SliceOfN(tear.SampledFrom([]string{"Matugen", "Artwork", "Fixed"}), 1, 8).Draw(rt, "clicks") {
 			must(rt, tt.Click(click) == nil, "clicking %q", click)
 			tt.Frame()
 			dynamic, matugen = click == "Artwork", click == "Matugen"
@@ -276,7 +278,7 @@ func TestColourSourceSwitchesBetweenFixedArtworkAndMatugen(t *testing.T) {
 }
 
 func TestSystemModeFollowsTheSystemAppearance(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
+	tear.Check(t, func(rt *tear.T) {
 		a := newTestApp(t)
 		a.settings.Seed, a.settings.Mode = "#6750a4", "system"
 		var shown m3.Scheme
@@ -289,7 +291,7 @@ func TestSystemModeFollowsTheSystemAppearance(t *testing.T) {
 		light, dark := m3.New(a.settings.Theme(uiFont), false).Scheme, m3.New(a.settings.Theme(uiFont), true).Scheme
 		must(rt, shown.Surface == light.Surface, "surface = %v in the light appearance, want %v", shown.Surface, light.Surface)
 		mode, systemDark := "system", false
-		for _, op := range rapid.SliceOfN(rapid.SampledFrom([]string{"light", "dark", "system", "toggle-dark"}), 1, 5).Draw(rt, "ops") {
+		for _, op := range tear.SliceOfN(tear.SampledFrom([]string{"light", "dark", "system", "toggle-dark"}), 1, 5).Draw(rt, "ops") {
 			if op == "toggle-dark" {
 				systemDark = !systemDark
 			} else {
@@ -312,8 +314,8 @@ func TestSystemModeFollowsTheSystemAppearance(t *testing.T) {
 }
 
 func TestPlaybackSettingSwitchesPersist(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
-		toggle := rapid.SampledFrom([]struct{ search, click string }{{"auto skip disliked", "Skip disliked songs"}, {"wavy progress", "Use wavy progress bar"}}).Draw(rt, "toggle")
+	tear.Check(t, func(rt *tear.T) {
+		toggle := tear.SampledFrom([]struct{ search, click string }{{"auto skip disliked", "Skip disliked songs"}, {"wavy progress", "Use wavy progress bar"}}).Draw(rt, "toggle")
 		a := newTestApp(t)
 		a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
 		a.router.Push("/settings")

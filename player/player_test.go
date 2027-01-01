@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestStreamArgsWhitelistsRemoteProtocols(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		url := rapid.SampledFrom([]string{"http://", "https://", "HTTP://", "file://", "ftp://"}).Draw(t, "scheme") + rapid.StringMatching(`[a-z0-9.-]+/[a-z0-9._-]*`).Draw(t, "url")
+	tear.Check(t, func(t *tear.T) {
+		url := tear.SampledFrom([]string{"http://", "https://", "HTTP://", "file://", "ftp://"}).Draw(t, "scheme") + tear.StringMatching(`[a-z0-9.-]+/[a-z0-9._-]*`).Draw(t, "url")
 		args := streamArgs(url, 0, true, 1)
 		i, remote := slices.Index(args, "-protocol_whitelist"), strings.HasPrefix(strings.ToLower(url), "http")
 		if remote != (i >= 0) || slices.Contains(args, "-af") || slices.Contains(args, "-filter_complex") {
@@ -31,8 +31,8 @@ func TestReapObservesExitWithUnreadOutput(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("test command uses sh")
 	}
-	rapid.Check(t, func(t *rapid.T) {
-		payload, code := rapid.StringMatching(`[a-z0-9]{0,12}`).Draw(t, "output"), rapid.SampledFrom([]string{"0", "7"}).Draw(t, "exit")
+	tear.Check(t, func(t *tear.T) {
+		payload, code := tear.StringMatching(`[a-z0-9]{0,12}`).Draw(t, "output"), tear.SampledFrom([]string{"0", "7"}).Draw(t, "exit")
 		cmd := exec.Command("sh", "-c", `printf %s "$1"; exit "$2"`, "sh", payload, code)
 		pipe, writer, _ := os.Pipe()
 		cmd.Stdout = writer

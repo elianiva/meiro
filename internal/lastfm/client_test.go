@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestSignCoversEveryParamExceptIgnoredOnes(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		params := rapid.MapOfN(rapid.SampledFrom([]string{"api_key", "method", "artist", "sk", "format", "callback", "api_sig", "token"}), rapid.SliceOfN(rapid.String(), 0, 2), 0, 6).Draw(t, "params")
-		values, secret := url.Values(params), rapid.String().Draw(t, "secret")
+	tear.Check(t, func(t *tear.T) {
+		params := tear.MapOfN(tear.SampledFrom([]string{"api_key", "method", "artist", "sk", "format", "callback", "api_sig", "token"}), tear.SliceOfN(tear.String(), 0, 2), 0, 6).Draw(t, "params")
+		values, secret := url.Values(params), tear.String().Draw(t, "secret")
 		var b strings.Builder
 		for _, name := range slices.Sorted(maps.Keys(values)) {
 			if name != "format" && name != "callback" && name != "api_sig" {
@@ -34,7 +34,7 @@ func TestSignCoversEveryParamExceptIgnoredOnes(t *testing.T) {
 	})
 }
 
-func fakeServer(t *rapid.T, reply string, status int) (*Client, *url.Values) {
+func fakeServer(t *tear.T, reply string, status int) (*Client, *url.Values) {
 	form := new(url.Values)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -47,10 +47,10 @@ func fakeServer(t *rapid.T, reply string, status int) (*Client, *url.Values) {
 }
 
 func TestScrobbleSendsSignedBatchWithinLimit(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		plays := make([]Scrobble, rapid.OneOf(rapid.IntRange(1, 3), rapid.Just(MaxBatch), rapid.Just(MaxBatch+1)).Draw(t, "n"))
+	tear.Check(t, func(t *tear.T) {
+		plays := make([]Scrobble, tear.OneOf(tear.IntRange(1, 3), tear.Just(MaxBatch), tear.Just(MaxBatch+1)).Draw(t, "n"))
 		for i := range plays {
-			plays[i] = Scrobble{Track: Track{Artist: rapid.String().Draw(t, "artist"), Title: rapid.String().Draw(t, "title"), Album: rapid.OneOf(rapid.Just(""), rapid.String()).Draw(t, "album"), Duration: time.Duration(rapid.IntRange(0, 500000).Draw(t, "ms")) * time.Millisecond}, Started: time.Unix(rapid.Int64Range(0, 2_000_000_000).Draw(t, "at"), 0), Chosen: rapid.Bool().Draw(t, "chosen")}
+			plays[i] = Scrobble{Track: Track{Artist: tear.String().Draw(t, "artist"), Title: tear.String().Draw(t, "title"), Album: tear.OneOf(tear.Just(""), tear.String()).Draw(t, "album"), Duration: time.Duration(tear.IntRange(0, 500000).Draw(t, "ms")) * time.Millisecond}, Started: time.Unix(tear.Int64Range(0, 2_000_000_000).Draw(t, "at"), 0), Chosen: tear.Bool().Draw(t, "chosen")}
 		}
 		c, form := fakeServer(t, `{}`, http.StatusOK)
 		err := c.Scrobble(context.Background(), "SK", plays)
@@ -78,8 +78,8 @@ func TestScrobbleSendsSignedBatchWithinLimit(t *testing.T) {
 }
 
 func TestErrorsSayWhetherToRetry(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		code, status, api := rapid.SampledFrom([]int{4, 6, 8, 9, 11, 13, 14, 16, 29, 30}).Draw(t, "code"), rapid.OneOf(rapid.SampledFrom([]int{400, 403, 429, 502, 503}), rapid.IntRange(400, 599)).Draw(t, "status"), rapid.Bool().Draw(t, "api")
+	tear.Check(t, func(t *tear.T) {
+		code, status, api := tear.SampledFrom([]int{4, 6, 8, 9, 11, 13, 14, 16, 29, 30}).Draw(t, "code"), tear.OneOf(tear.SampledFrom([]int{400, 403, 429, 502, 503}), tear.IntRange(400, 599)).Draw(t, "status"), tear.Bool().Draw(t, "api")
 		reply := "not json"
 		if api {
 			reply = `{"error":` + strconv.Itoa(code) + `,"message":"m"}`

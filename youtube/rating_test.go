@@ -9,13 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestRateTrackWritesKnownRatingsAndReportsRefusals(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		auth, _ := NewCookieAuth("SAPISID=test", CookieOptions{})
-		status, video, signedIn, failure := rapid.SampledFrom([]LikeStatus{Liked, Indifferent, Disliked, LikeUnknown}).Draw(t, "status"), rapid.SampledFrom([]string{"", "  ", "vid-1", "vid-abc"}).Draw(t, "video"), rapid.Bool().Draw(t, "signedIn"), rapid.SampledFrom([]string{"none", "http", "body"}).Draw(t, "failure")
+		status, video, signedIn, failure := tear.SampledFrom([]LikeStatus{Liked, Indifferent, Disliked, LikeUnknown}).Draw(t, "status"), tear.SampledFrom([]string{"", "  ", "vid-1", "vid-abc"}).Draw(t, "video"), tear.Bool().Draw(t, "signedIn"), tear.SampledFrom([]string{"none", "http", "body"}).Draw(t, "failure")
 		code, body := http.StatusOK, map[string]string{"none": `{}`, "http": `{"error":{"code":400}}`, "body": `{"error":{"message":"Precondition check failed."}}`}[failure]
 		if failure == "http" {
 			code = http.StatusBadRequest
@@ -50,10 +50,10 @@ func TestRateTrackWritesKnownRatingsAndReportsRefusals(t *testing.T) {
 }
 
 func TestParsedItemsCarryTheirLikeStatus(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		n, items, want := rapid.IntRange(0, 4).Draw(t, "items"), []string{}, map[string]LikeStatus{}
+	tear.Check(t, func(t *tear.T) {
+		n, items, want := tear.IntRange(0, 4).Draw(t, "items"), []string{}, map[string]LikeStatus{}
 		for i := range n {
-			id, name, hasMenu := fmt.Sprintf("v%d", i), rapid.SampledFrom([]string{"LIKE", "INDIFFERENT", "DISLIKE", "SOMETHING_NEW"}).Draw(t, "status"), rapid.Bool().Draw(t, "menu")
+			id, name, hasMenu := fmt.Sprintf("v%d", i), tear.SampledFrom([]string{"LIKE", "INDIFFERENT", "DISLIKE", "SOMETHING_NEW"}).Draw(t, "status"), tear.Bool().Draw(t, "menu")
 			menu := ""
 			if hasMenu {
 				menu = fmt.Sprintf(`,"menu":{"menuRenderer":{"topLevelButtons":[{"likeButtonRenderer":{"likeStatus":%q}}]}}`, name)

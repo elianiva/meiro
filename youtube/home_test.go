@@ -9,25 +9,25 @@ import (
 	"strings"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestHomeFeedLeadsWithQuickPicks(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	tear.Check(t, func(t *tear.T) {
 		// Each page is a list of shelf titles; Quick picks, under
 		// either of its names, is on at most one.
-		pages := make([][]string, rapid.IntRange(1, 7).Draw(t, "pages"))
+		pages := make([][]string, tear.IntRange(1, 7).Draw(t, "pages"))
 		for i := range pages {
-			for j := range rapid.IntRange(1, 3).Draw(t, "shelves") {
+			for j := range tear.IntRange(1, 3).Draw(t, "shelves") {
 				pages[i] = append(pages[i], fmt.Sprintf("Shelf %d-%d", i, j))
 			}
 		}
-		name := rapid.SampledFrom([]string{"Quick picks", "Song mixes"}).Draw(t, "name")
-		at := rapid.IntRange(-1, len(pages)-1).Draw(t, "quick picks page")
+		name := tear.SampledFrom([]string{"Quick picks", "Song mixes"}).Draw(t, "name")
+		at := tear.IntRange(-1, len(pages)-1).Draw(t, "quick picks page")
 		if at >= 0 {
-			pages[at] = slices.Insert(pages[at], rapid.IntRange(0, len(pages[at])).Draw(t, "place"), name)
+			pages[at] = slices.Insert(pages[at], tear.IntRange(0, len(pages[at])).Draw(t, "place"), name)
 		}
-		fails := rapid.IntRange(1, 8).Draw(t, "failing page")
+		fails := tear.IntRange(1, 8).Draw(t, "failing page")
 
 		asked := 0
 		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -91,19 +91,19 @@ func homePage(pages [][]string, page int) string {
 }
 
 func TestHomeFeedKeepsSpeedDialFirst(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		pages := make([][]string, rapid.IntRange(1, 7).Draw(t, "pages"))
+	tear.Check(t, func(t *tear.T) {
+		pages := make([][]string, tear.IntRange(1, 7).Draw(t, "pages"))
 		for i := range pages {
-			for j := range rapid.IntRange(1, 3).Draw(t, "shelves") {
+			for j := range tear.IntRange(1, 3).Draw(t, "shelves") {
 				pages[i] = append(pages[i], fmt.Sprintf("Shelf %d-%d", i, j))
 			}
 		}
-		name := rapid.SampledFrom([]string{"Quick picks", "Song mixes"}).Draw(t, "name")
-		at := rapid.IntRange(-1, len(pages)-1).Draw(t, "quick picks page")
+		name := tear.SampledFrom([]string{"Quick picks", "Song mixes"}).Draw(t, "name")
+		at := tear.IntRange(-1, len(pages)-1).Draw(t, "quick picks page")
 		if at >= 0 {
-			pages[at] = slices.Insert(pages[at], rapid.IntRange(0, len(pages[at])).Draw(t, "place"), name)
+			pages[at] = slices.Insert(pages[at], tear.IntRange(0, len(pages[at])).Draw(t, "place"), name)
 		}
-		dialItems := rapid.IntRange(1, 6).Draw(t, "dial items")
+		dialItems := tear.IntRange(1, 6).Draw(t, "dial items")
 
 		client := NewClient(Options{HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			body, _ := io.ReadAll(r.Body)
@@ -164,12 +164,12 @@ func TestSpeedDialLockupParsing(t *testing.T) {
 		wantTarget TargetKind
 		wantID     string
 	}
-	rapid.Check(t, func(t *rapid.T) {
-		n := rapid.IntRange(1, 12).Draw(t, "tiles")
+	tear.Check(t, func(t *tear.T) {
+		n := tear.IntRange(1, 12).Draw(t, "tiles")
 		specs := make([]spec, n)
 		var tiles []string
 		for i := range specs {
-			variant := rapid.SampledFrom([]string{"atv", "untyped", "ugc", "episode", "playlist", "artist", "album", "no-title", "no-id"}).Draw(t, "variant")
+			variant := tear.SampledFrom([]string{"atv", "untyped", "ugc", "episode", "playlist", "artist", "album", "no-title", "no-id"}).Draw(t, "variant")
 			title := fmt.Sprintf("Item %d", i)
 			s := spec{title: title, wantKeep: true}
 			switch variant {
@@ -199,7 +199,7 @@ func TestSpeedDialLockupParsing(t *testing.T) {
 			case "no-id":
 				s.wantKeep = false
 			}
-			thumbCount := rapid.IntRange(0, 3).Draw(t, "thumbs")
+			thumbCount := tear.IntRange(0, 3).Draw(t, "thumbs")
 			for j := range thumbCount {
 				s.thumbs = append(s.thumbs, fmt.Sprintf("https://img.test/%d-%d", i, j))
 			}

@@ -6,14 +6,14 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestThemeChangeKeepsFocusTextScrollAndGlide(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		seeds := rapid.SliceOfNDistinct(rapid.StringMatching(`#[0-9a-f]{6}`), 2, 2, func(s string) string { return s }).Draw(t, "seeds")
-		fromMode, toMode := rapid.SampledFrom([]string{"light", "dark", "system"}).Draw(t, "fromMode"), rapid.SampledFrom([]string{"light", "dark", "system"}).Draw(t, "toMode")
-		dy := float32(rapid.IntRange(60, 300).Draw(t, "scroll"))
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		seeds := tear.SliceOfNDistinct(tear.StringMatching(`#[0-9a-f]{6}`), 2, 2, func(s string) string { return s }).Draw(t, "seeds")
+		fromMode, toMode := tear.SampledFrom([]string{"light", "dark", "system"}).Draw(t, "fromMode"), tear.SampledFrom([]string{"light", "dark", "system"}).Draw(t, "toMode")
+		dy := float32(tear.IntRange(60, 300).Draw(t, "scroll"))
 		a := newTestApp(r)
 		a.settings.Seed, a.settings.Mode = seeds[0], fromMode
 		a.router.Push("/settings")
@@ -44,10 +44,10 @@ func TestThemeChangeKeepsFocusTextScrollAndGlide(tb *testing.T) {
 }
 
 func TestFocusLayerBeatsHover(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		seed := rapid.StringMatching(`#[0-9a-f]{6}`).Draw(t, "seed")
-		mode := rapid.SampledFrom([]string{"light", "dark", "system"}).Draw(t, "mode")
-		rows := rapid.Permutation([]int{0, 1}).Draw(t, "rows")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		seed := tear.StringMatching(`#[0-9a-f]{6}`).Draw(t, "seed")
+		mode := tear.SampledFrom([]string{"light", "dark", "system"}).Draw(t, "mode")
+		rows := tear.Permutation([]int{0, 1}).Draw(t, "rows")
 		a := newTestApp(r)
 		a.settings.Seed, a.settings.Mode = seed, mode
 		a.router.Push("/home")

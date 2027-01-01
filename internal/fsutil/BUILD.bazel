@@ -11,5 +11,5 @@ go_test(
     name = "fsutil_test",
     srcs = ["fsutil_test.go"],
     embed = [":fsutil"],
-    deps = ["@net_pgregory_rapid//:rapid"],
+    deps = ["//internal/tear"],
 )

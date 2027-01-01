@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"testing"
 
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func TestHeaderSubscriptionReadsOnlyTheHeaderButton(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		channel, subscribed, where := rapid.StringMatching(`[A-Za-z0-9]{0,8}`).Draw(t, "channel"), rapid.Bool().Draw(t, "subscribed"), rapid.SampledFrom([]string{"header", "contents", "none"}).Draw(t, "where")
+	tear.Check(t, func(t *tear.T) {
+		channel, subscribed, where := tear.StringMatching(`[A-Za-z0-9]{0,8}`).Draw(t, "channel"), tear.Bool().Draw(t, "subscribed"), tear.SampledFrom([]string{"header", "contents", "none"}).Draw(t, "where")
 		body := map[string]string{"header": `{"header":{"musicImmersiveHeaderRenderer":{"subscriptionButton":` + fmt.Sprintf(`{"subscribeButtonRenderer":{"subscribed":%t,"channelId":%q}}`, subscribed, channel) + `}}}`, "contents": `{"contents":` + fmt.Sprintf(`{"subscribeButtonRenderer":{"subscribed":%t,"channelId":%q}}`, subscribed, channel) + `}`, "none": `{"header":{"musicImmersiveHeaderRenderer":{"title":{"runs":[{"text":"A"}]}}}}`}[where]
 		want := Subscription{}
 		if where == "header" && channel != "" {

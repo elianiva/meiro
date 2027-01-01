@@ -21,7 +21,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"pgregory.net/rapid"
+	"github.com/elianiva/meiro/internal/tear"
 
 	"github.com/elianiva/meiro/internal/artwork"
 	"github.com/elianiva/meiro/internal/audio"
@@ -31,7 +31,7 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
-func (r *rootUIRapidTB) openNotch(tt *ui.Tester, a *app) {
+func (r *rootUITrialTB) openNotch(tt *ui.Tester, a *app) {
 	click(r, tt, "Open notch lyrics")
 	b := a.notch.bounds()
 	tt.Resize(float32(b.Width), float32(b.Height))
@@ -39,9 +39,9 @@ func (r *rootUIRapidTB) openNotch(tt *ui.Tester, a *app) {
 }
 
 func TestTrayIconsFollowPlatform(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		goos := rapid.SampledFrom([]string{"windows", "darwin", "linux", "freebsd"}).Draw(t, "goos")
-		mark := rapid.SampledFrom([]settings.TrayMark{settings.TrayMarkWordmark, settings.TrayMarkOMark}).Draw(t, "mark")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		goos := tear.SampledFrom([]string{"windows", "darwin", "linux", "freebsd"}).Draw(t, "goos")
+		mark := tear.SampledFrom([]settings.TrayMark{settings.TrayMarkWordmark, settings.TrayMarkOMark}).Draw(t, "mark")
 		want := "tray-wordmark.png"
 		if goos == "windows" {
 			want = "icon.png"
@@ -54,12 +54,12 @@ func TestTrayIconsFollowPlatform(tb *testing.T) {
 }
 
 func TestTrayMenuOpensRequestedWindow(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		var opened []string
 		menu := linuxTrayMenu(func() { opened = append(opened, "mini") }, func() { opened = append(opened, "main") })
 		items := menu.Items()
 		var want []string
-		for _, c := range rapid.SliceOfN(rapid.IntRange(0, 1), 1, 6).Draw(t, "clicks") {
+		for _, c := range tear.SliceOfN(tear.IntRange(0, 1), 1, 6).Draw(t, "clicks") {
 			items[c].Click(items[c], nil)
 			label := "mini"
 			if c == 1 {
@@ -72,14 +72,14 @@ func TestTrayMenuOpensRequestedWindow(tb *testing.T) {
 }
 
 func TestMiniPlayerQueueAndControlsFollowQueue(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		n := rapid.IntRange(2, 5).Draw(t, "tracks")
-		index := rapid.IntRange(0, n-2).Draw(t, "index")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		n := tear.IntRange(2, 5).Draw(t, "tracks")
+		index := tear.IntRange(0, n-2).Draw(t, "index")
 		items := make([]youtube.MusicItem, n)
 		for i := range items {
 			items[i] = youtube.MusicItem{
 				VideoID: fmt.Sprintf("t%d", i), Title: fmt.Sprintf("Track %d", i),
-				Duration: fmt.Sprintf("%d:%02d", 2+i, rapid.IntRange(0, 59).Draw(t, fmt.Sprintf("second%d", i))),
+				Duration: fmt.Sprintf("%d:%02d", 2+i, tear.IntRange(0, 59).Draw(t, fmt.Sprintf("second%d", i))),
 			}
 		}
 		a := newTestApp(r)
@@ -115,9 +115,9 @@ func TestMiniPlayerQueueAndControlsFollowQueue(tb *testing.T) {
 // Every window that opens the queue starts at the song playing, whichever
 // windows showed it before: the mini player is a new window each time.
 func TestEachQueueListOpensAtPlayingSong(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		n := rapid.IntRange(30, 80).Draw(t, "tracks")
-		index := rapid.IntRange(10, n-2).Draw(t, "index")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		n := tear.IntRange(30, 80).Draw(t, "tracks")
+		index := tear.IntRange(10, n-2).Draw(t, "index")
 		items := make([]youtube.MusicItem, n)
 		for i := range items {
 			items[i] = youtube.MusicItem{VideoID: fmt.Sprintf("t%d", i), Title: fmt.Sprintf("Track %02d.", i), Duration: "3:00"}
@@ -126,7 +126,7 @@ func TestEachQueueListOpensAtPlayingSong(tb *testing.T) {
 		a.queue.restore(playstate.State{Items: items, Index: index, RecStart: -1})
 		a.current.Set(a.queue.current())
 		a.sync()
-		for window := range rapid.IntRange(2, 4).Draw(t, "windows") {
+		for window := range tear.IntRange(2, 4).Draw(t, "windows") {
 			a.setMiniShown(true)
 			tt := newTester(r, a.miniPlayer, miniWidth, miniHeight)
 			tt.Frame()
@@ -139,11 +139,11 @@ func TestEachQueueListOpensAtPlayingSong(tb *testing.T) {
 }
 
 func TestPlaybackSpeedMenuFollowsChoice(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		speeds := []float64{0.5, 0.8, 1, 1.2, 1.5, 1.8, 2, 2.5, 3}
-		choice := rapid.SampledFrom(speeds).Draw(t, "speed")
+		choice := tear.SampledFrom(speeds).Draw(t, "speed")
 		kind := youtube.KindTrack
-		if rapid.Bool().Draw(t, "episode") {
+		if tear.Bool().Draw(t, "episode") {
 			kind = youtube.KindEpisode
 		}
 		a := newTestApp(r)
@@ -173,10 +173,10 @@ func TestPlaybackSpeedMenuFollowsChoice(tb *testing.T) {
 }
 
 func TestGoToArtistFromMiniPlayerOpensArtistPage(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		artists := []struct{ id, name string }{{fakeArtist, "Aurora Vale"}, {"UCguest", "Guest Artist"}}
-		artist := artists[rapid.IntRange(0, len(artists)-1).Draw(t, "artist")]
-		title := fmt.Sprintf("Album Track %d", rapid.IntRange(1, 999).Draw(t, "title"))
+		artist := artists[tear.IntRange(0, len(artists)-1).Draw(t, "artist")]
+		title := fmt.Sprintf("Album Track %d", tear.IntRange(1, 999).Draw(t, "title"))
 		a := newTestApp(r)
 		track := youtube.MusicItem{VideoID: "vid-3", BrowseID: artist.id, Kind: youtube.KindTrack, Title: title, Subtitle: artist.name, Duration: "3:42"}
 		a.queue.restore(playstate.State{Items: []youtube.MusicItem{track}, Index: 0, RecStart: -1})
@@ -202,7 +202,7 @@ func TestGoToArtistFromMiniPlayerOpensArtistPage(tb *testing.T) {
 }
 
 func TestCloseChoiceUpdatesMenuBarAndPersists(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		type answer struct{ toTray, remember bool }
 		path := filepath.Join(r.TempDir(), "settings.json")
 		a := newTestApp(r)
@@ -215,7 +215,7 @@ func TestCloseChoiceUpdatesMenuBarAndPersists(tb *testing.T) {
 		same := func(got, want *bool) bool {
 			return got == nil && want == nil || got != nil && want != nil && *got == *want
 		}
-		for _, ans := range rapid.SliceOfN(rapid.SampledFrom([]answer{{true, false}, {true, true}, {false, false}, {false, true}}), 1, 4).Draw(t, "answers") {
+		for _, ans := range tear.SliceOfN(tear.SampledFrom([]answer{{true, false}, {true, true}, {false, false}, {false, true}}), 1, 4).Draw(t, "answers") {
 			must(r, a.answerClose(ans.toTray, ans.remember) == ans.toTray, "answerClose(%+v) returned wrong", ans)
 			if ans.toTray {
 				wantTray = runtime.GOOS != "darwin"
@@ -241,10 +241,10 @@ func TestCloseChoiceUpdatesMenuBarAndPersists(tb *testing.T) {
 }
 
 func TestRelatedTabFollowsGeneratedEntry(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		a := newTestApp(r)
 		a.settings.AutoPlay = false
-		if rapid.Bool().Draw(t, "episode") {
+		if tear.Bool().Draw(t, "episode") {
 			item := youtube.MusicItem{VideoID: "ep-related", Title: "Reality Checking Productivity", Kind: youtube.KindEpisode}
 			a.queue.restore(playstate.State{Items: []youtube.MusicItem{item}, Index: 0, RecStart: -1})
 			a.current.Set(a.queue.current())
@@ -256,7 +256,7 @@ func TestRelatedTabFollowsGeneratedEntry(tb *testing.T) {
 			must(r, tt.HasText("Another Deep Episode"), "related episodes missing: %q", tt.Texts())
 			return
 		}
-		entry := rapid.SampledFrom([]string{"First Related Song", "Mixed Playlist", "Second Related Song"}).Draw(t, "entry")
+		entry := tear.SampledFrom([]string{"First Related Song", "Mixed Playlist", "Second Related Song"}).Draw(t, "entry")
 		item := youtube.MusicItem{VideoID: "song-mixed", Title: "Playing Song", Kind: youtube.KindTrack}
 		a.queue.restore(playstate.State{Items: []youtube.MusicItem{item}, Index: 0, RecStart: -1})
 		a.current.Set(a.queue.current())
@@ -282,9 +282,9 @@ func TestRelatedTabFollowsGeneratedEntry(tb *testing.T) {
 }
 
 func TestEpisodeAndTrackLyricsPanels(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		a := newTestApp(r)
-		if rapid.Bool().Draw(t, "episode") {
+		if tear.Bool().Draw(t, "episode") {
 			var opened []string
 			a.openURL = func(link string) error { opened = append(opened, link); return nil }
 			item := youtube.MusicItem{VideoID: "ep-1", Title: "Reality Checking Productivity", Kind: youtube.KindEpisode}
@@ -303,8 +303,8 @@ func TestEpisodeAndTrackLyricsPanels(tb *testing.T) {
 			must(r, slices.Equal(opened, []string{"https://example.com/deep-full"}), "link opened %v", opened)
 			return
 		}
-		outcome := rapid.SampledFrom([]string{"both", "static", "empty", "failure"}).Draw(t, "outcome")
-		static := rapid.Bool().Draw(t, "static")
+		outcome := tear.SampledFrom([]string{"both", "static", "empty", "failure"}).Draw(t, "outcome")
+		static := tear.Bool().Draw(t, "static")
 		a.settings.StaticLyrics = static
 		calls := 0
 		a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
@@ -397,10 +397,10 @@ func (f *artFlag) pump(a *app) {
 }
 
 func TestArtworkColourDrivesTheme(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
 		palette := []redArt{{R: 220, G: 20, B: 20}, {R: 20, G: 20, B: 220}, {R: 30, G: 200, B: 30}, {R: 230, G: 210, B: 20}}
-		tint := palette[rapid.IntRange(0, len(palette)-1).Draw(t, "colour")]
-		mainWindow := rapid.Bool().Draw(t, "main")
+		tint := palette[tear.IntRange(0, len(palette)-1).Draw(t, "colour")]
+		mainWindow := tear.Bool().Draw(t, "main")
 		a := newTestApp(r)
 		var art artFlag
 		a.thumbs = artwork.New(&http.Client{Transport: tint}, art.loaded)
@@ -431,10 +431,10 @@ func TestArtworkColourDrivesTheme(tb *testing.T) {
 }
 
 func TestNotchSettingsPersistAndFollowPlatform(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		showNotch, available := rapid.Bool().Draw(t, "showNotch"), rapid.Bool().Draw(t, "notchAvailable")
-		closePref := rapid.IntRange(0, 2).Draw(t, "close")
-		showTray := rapid.Bool().Draw(t, "showTray")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		showNotch, available := tear.Bool().Draw(t, "showNotch"), tear.Bool().Draw(t, "notchAvailable")
+		closePref := tear.IntRange(0, 2).Draw(t, "close")
+		showTray := tear.Bool().Draw(t, "showTray")
 		a := notchTestApp(r)
 		path := filepath.Join(r.TempDir(), "settings.json")
 		a.saver.Path, a.settings.ShowNotch, a.settings.ShowTray = path, showNotch, showTray
@@ -475,7 +475,7 @@ func TestNotchSettingsPersistAndFollowPlatform(tb *testing.T) {
 			must(r, tt.HasText("Track notifications") && tt.HasText("Menu bar icon") && !tt.HasText("Keep running when closed") && !tt.HasText("Notch player"), "non-Mac desktop controls changed: %q", tt.Texts())
 			if trayMarkSupported(runtime.GOOS) {
 				must(r, a.settings.TrayMark == settings.TrayMarkWordmark && tt.HasText("Wordmark") && tt.HasText("O mark"), "tray choices/default wrong: %q", tt.Texts())
-				choice := rapid.SampledFrom([]string{"Wordmark", "O mark"}).Draw(t, "mark")
+				choice := tear.SampledFrom([]string{"Wordmark", "O mark"}).Draw(t, "mark")
 				click(r, tt, choice)
 				a.saver.Wait()
 				want := settings.TrayMarkWordmark
@@ -521,8 +521,8 @@ func TestNotchBackgroundChoiceFollowsAvailability(tb *testing.T) {
 	if runtime.GOOS != "darwin" {
 		tb.Skip("macOS notch close behavior")
 	}
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		available := rapid.Bool().Draw(t, "notchAvailable")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		available := tear.Bool().Draw(t, "notchAvailable")
 		a := notchTestApp(r)
 		if !available {
 			a.notch.cutout.Set(mygo.Rectangle{})
@@ -550,82 +550,86 @@ func TestNotchBackgroundChoiceFollowsAvailability(tb *testing.T) {
 }
 
 func TestNotchDisplayChangesRestoreTheMenuBarWithoutSaving(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS desktop player selection")
-	}
-	a := notchTestApp(t)
-	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
-	keep := true
-	a.settings.CloseToTray = &keep
-	a.saveSettings()
-	a.saver.Wait()
-	before, err := os.ReadFile(a.saver.Path)
-	must(t, err == nil, "reading settings: %v", err)
-	a.router.Push("/settings")
-	main := newTester(t, a.view, 1000, 900)
-	click(t, main, "Search settings")
-	main.Type("notch")
-	panel := newTester(t, a.notchView, 284, 38)
-	click(t, panel, "Open notch lyrics")
-	a.setNotchCutout(mygo.Rectangle{})
-	panel.Frame()
-	main.Frame()
-	must(t, a.trayEnabled() && !a.notch.expanded.Peek() && !a.notch.transitioning.Peek() && !panel.HasText("Notch panel"), "losing notched display did not switch to menu bar")
-	must(t, main.HasText("The menu bar mini player is active until a display with a notch is available."), "unavailable display not explained in Settings")
-	a.setNotchCutout(mygo.Rectangle{X: -1200, Y: -800, Width: 220, Height: 32})
-	panel.Resize(324, 38)
-	main.Frame()
-	must(t, !a.trayEnabled() && panel.HasText("Open notch lyrics") && !a.notch.expanded.Peek(), "reconnecting display did not restore compact notch")
-	a.saver.Wait()
-	after, err := os.ReadFile(a.saver.Path)
-	must(t, err == nil && bytes.Equal(before, after) && a.settings.ShowNotch && *a.closeToBackgroundChoice() && !a.settings.NotifyTrack, "display changes rewrote settings")
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "darwin" {
+			t.Skip("macOS desktop player selection")
+		}
+		a := notchTestApp(t)
+		a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
+		keep := true
+		a.settings.CloseToTray = &keep
+		a.saveSettings()
+		a.saver.Wait()
+		before, err := os.ReadFile(a.saver.Path)
+		must(t, err == nil, "reading settings: %v", err)
+		a.router.Push("/settings")
+		main := newTester(t, a.view, 1000, 900)
+		click(t, main, "Search settings")
+		main.Type("notch")
+		panel := newTester(t, a.notchView, 284, 38)
+		click(t, panel, "Open notch lyrics")
+		a.setNotchCutout(mygo.Rectangle{})
+		panel.Frame()
+		main.Frame()
+		must(t, a.trayEnabled() && !a.notch.expanded.Peek() && !a.notch.transitioning.Peek() && !panel.HasText("Notch panel"), "losing notched display did not switch to menu bar")
+		must(t, main.HasText("The menu bar mini player is active until a display with a notch is available."), "unavailable display not explained in Settings")
+		a.setNotchCutout(mygo.Rectangle{X: -1200, Y: -800, Width: 220, Height: 32})
+		panel.Resize(324, 38)
+		main.Frame()
+		must(t, !a.trayEnabled() && panel.HasText("Open notch lyrics") && !a.notch.expanded.Peek(), "reconnecting display did not restore compact notch")
+		a.saver.Wait()
+		after, err := os.ReadFile(a.saver.Path)
+		must(t, err == nil && bytes.Equal(before, after) && a.settings.ShowNotch && *a.closeToBackgroundChoice() && !a.settings.NotifyTrack, "display changes rewrote settings")
+	})
 }
 
 func TestNotchKeepsPlayingAudio(t *testing.T) {
-	a, r := tonesApp(t, 600)
-	r.url = func(string, int) (string, error) { return r.file, nil }
-	a.notch.cutout.Set(mygo.Rectangle{Width: 180, Height: 32})
-	a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
-	a.router.Push("/album/MPREb_test")
-	main := newTester(t, a.view, 1000, 900)
-	click(t, main, "Album Track One")
-	pollUntil(t, a, "playing audio", func() bool { return a.player.Playing() && a.player.Position() > 0 })
-	position, seek, resolves := a.player.Position(), a.seekVersion, r.count("vid-3")
-	nt := newTester(t, a.notchView, 284, 38)
-	click(t, nt, "Open notch lyrics")
-	nt.Resize(480, 190)
-	nt.Advance(300 * time.Millisecond)
-	click(t, nt, "Open Now Playing")
-	main.Frame()
-	main.Advance(time.Second)
-	nt.Advance(300 * time.Millisecond)
-	must(t, main.HasText("Now playing") && main.HasText("Album Track One") && a.player.Playing() && a.player.Position() >= position &&
-		a.current.Peek().VideoID == "vid-3" && a.seekVersion == seek && r.count("vid-3") == resolves && len(a.history.Peek()) == 1, "opening Now Playing interrupted, sought, or restarted audio")
-	if runtime.GOOS != "darwin" {
-		return
-	}
-	a.router.Push("/settings")
-	main.Frame()
-	click(t, main, "Search settings")
-	main.Type("notch")
-	click(t, main, "Show notch player")
-	must(t, a.trayEnabled() && a.player.Playing() && a.player.Position() >= position && a.seekVersion == seek && r.count("vid-3") == resolves, "turning off notch interrupted audio")
-	mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
-	click(t, mini, "Pause")
-	must(t, a.player.Paused(), "menu bar mini player did not pause audio")
-	click(t, mini, "Play")
-	click(t, main, "Show notch player")
-	a.setNotchCutout(mygo.Rectangle{})
-	must(t, a.trayEnabled() && a.player.Playing(), "losing display interrupted playback or hid fallback")
-	a.setNotchCutout(mygo.Rectangle{Width: 180, Height: 32})
-	must(t, !a.trayEnabled() && a.player.Playing() && a.player.Position() >= position && a.current.Peek().VideoID == "vid-3" && r.count("vid-3") == resolves && len(a.history.Peek()) == 1, "returning to notch interrupted audio")
-	a.saver.Wait()
+	tear.Check(t, func(t *tear.T) {
+		a, r := tonesApp(t, 600)
+		r.url = func(string, int) (string, error) { return r.file, nil }
+		a.notch.cutout.Set(mygo.Rectangle{Width: 180, Height: 32})
+		a.saver.Path = filepath.Join(t.TempDir(), "settings.json")
+		a.router.Push("/album/MPREb_test")
+		main := newTester(t, a.view, 1000, 900)
+		click(t, main, "Album Track One")
+		pollUntil(t, a, "playing audio", func() bool { return a.player.Playing() && a.player.Position() > 0 })
+		position, seek, resolves := a.player.Position(), a.seekVersion, r.count("vid-3")
+		nt := newTester(t, a.notchView, 284, 38)
+		click(t, nt, "Open notch lyrics")
+		nt.Resize(480, 190)
+		nt.Advance(300 * time.Millisecond)
+		click(t, nt, "Open Now Playing")
+		main.Frame()
+		main.Advance(time.Second)
+		nt.Advance(300 * time.Millisecond)
+		must(t, main.HasText("Now playing") && main.HasText("Album Track One") && a.player.Playing() && a.player.Position() >= position &&
+			a.current.Peek().VideoID == "vid-3" && a.seekVersion == seek && r.count("vid-3") == resolves && len(a.history.Peek()) == 1, "opening Now Playing interrupted, sought, or restarted audio")
+		if runtime.GOOS != "darwin" {
+			return
+		}
+		a.router.Push("/settings")
+		main.Frame()
+		click(t, main, "Search settings")
+		main.Type("notch")
+		click(t, main, "Show notch player")
+		must(t, a.trayEnabled() && a.player.Playing() && a.player.Position() >= position && a.seekVersion == seek && r.count("vid-3") == resolves, "turning off notch interrupted audio")
+		mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
+		click(t, mini, "Pause")
+		must(t, a.player.Paused(), "menu bar mini player did not pause audio")
+		click(t, mini, "Play")
+		click(t, main, "Show notch player")
+		a.setNotchCutout(mygo.Rectangle{})
+		must(t, a.trayEnabled() && a.player.Playing(), "losing display interrupted playback or hid fallback")
+		a.setNotchCutout(mygo.Rectangle{Width: 180, Height: 32})
+		must(t, !a.trayEnabled() && a.player.Playing() && a.player.Position() >= position && a.current.Peek().VideoID == "vid-3" && r.count("vid-3") == resolves && len(a.history.Peek()) == 1, "returning to notch interrupted audio")
+		a.saver.Wait()
+	})
 }
 
 func TestNotchArtworkIgnoresLatePreviousCover(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		oldRGB := [3]uint8{uint8(rapid.IntRange(160, 240).Draw(t, "oldR")), uint8(rapid.IntRange(0, 40).Draw(t, "oldG")), uint8(rapid.IntRange(0, 40).Draw(t, "oldB"))}
-		newRGB := [3]uint8{uint8(rapid.IntRange(0, 30).Draw(t, "newR")), uint8(rapid.IntRange(0, 50).Draw(t, "newG")), uint8(rapid.IntRange(170, 240).Draw(t, "newB"))}
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		oldRGB := [3]uint8{uint8(tear.IntRange(160, 240).Draw(t, "oldR")), uint8(tear.IntRange(0, 40).Draw(t, "oldG")), uint8(tear.IntRange(0, 40).Draw(t, "oldB"))}
+		newRGB := [3]uint8{uint8(tear.IntRange(0, 30).Draw(t, "newR")), uint8(tear.IntRange(0, 50).Draw(t, "newG")), uint8(tear.IntRange(170, 240).Draw(t, "newB"))}
 		a := notchTestApp(r)
 		oldRequested, releaseOld := make(chan struct{}, 1), make(chan struct{})
 		released := false
@@ -710,9 +714,9 @@ func TestNotchArtworkIgnoresLatePreviousCover(tb *testing.T) {
 }
 
 func TestNotchLyricsFollowSeekingAndTrackChanges(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		seeks := rapid.SliceOfN(rapid.Bool(), 0, 3).Draw(t, "seeks")
-		advance, back := rapid.Bool().Draw(t, "advance"), rapid.Bool().Draw(t, "back")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		seeks := tear.SliceOfN(tear.Bool(), 0, 3).Draw(t, "seeks")
+		advance, back := tear.Bool().Draw(t, "advance"), tear.Bool().Draw(t, "back")
 		a := notchTestApp(r)
 		calls := 0
 		words := []string{"first", "second", "third", "fourth", "fifth"}
@@ -772,8 +776,8 @@ func TestNotchLyricsFollowSeekingAndTrackChanges(tb *testing.T) {
 }
 
 func TestNotchLyricsStatesAndTrackSwitch(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		outcome := rapid.SampledFrom([]string{"static", "empty", "failure", "pending"}).Draw(t, "outcome")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		outcome := tear.SampledFrom([]string{"static", "empty", "failure", "pending"}).Draw(t, "outcome")
 		a := notchTestApp(r)
 		calls := 0
 		a.lyricsSource = func(_ context.Context, q lyrics.Query) (lyrics.Result, error) {
@@ -823,8 +827,8 @@ func TestNotchLyricsStatesAndTrackSwitch(tb *testing.T) {
 
 func TestNotchIndicatorFollowsPlaybackStates(tb *testing.T) {
 	tone := playbackTone(tb, 60)
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		states := rapid.SliceOfN(rapid.Bool(), 1, 4).Draw(t, "states")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		states := tear.SliceOfN(tear.Bool(), 1, 4).Draw(t, "states")
 		a := notchTestApp(r)
 		a.streams = audio.NewURLs(func(context.Context, string) (string, time.Duration, error) { return tone, 3 * time.Second, nil })
 		a.router.Push("/album/MPREb_test")
@@ -866,8 +870,8 @@ func TestNotchIndicatorFollowsPlaybackStates(tb *testing.T) {
 }
 
 func TestNotchCoverOpensNowPlaying(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		keyboard, queueWasOpen := rapid.Bool().Draw(t, "keyboard"), rapid.Bool().Draw(t, "queueWasOpen")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		keyboard, queueWasOpen := tear.Bool().Draw(t, "keyboard"), tear.Bool().Draw(t, "queueWasOpen")
 		a := notchTestApp(r)
 		a.router.Push("/home")
 		main := newTester(r, a.view, 1000, 700)
@@ -905,8 +909,8 @@ func TestNotchCoverOpensNowPlaying(tb *testing.T) {
 }
 
 func TestNotchOpenMeiroCollapsesWithoutChangingPlayback(tb *testing.T) {
-	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
-		keyboard := rapid.Bool().Draw(t, "keyboard")
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		keyboard := tear.Bool().Draw(t, "keyboard")
 		const cutoutWidth = 180
 		a := notchTestApp(r)
 		a.router.Push("/home")
@@ -942,73 +946,77 @@ func TestNotchOpenMeiroCollapsesWithoutChangingPlayback(tb *testing.T) {
 }
 
 func TestNotchProgressSeeksWithoutInterferenceFromTheMainPlayer(t *testing.T) {
-	a := notchTestApp(t)
-	a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
-		return lyrics.Result{Synced: []lyrics.Line{{At: 0, Text: "Opening line"}, {At: 10 * time.Second, Text: "Middle line"}, {At: 40 * time.Second, Text: "Last line"}}}, nil
-	}
-	tt := newTester(t, a.notchView, 284, 38)
-	click(t, tt, "Open notch lyrics")
-	bounds := a.notch.bounds()
-	tt.Resize(float32(bounds.Width), float32(bounds.Height))
-	tt.Advance(time.Second)
-	mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
-	slider, found := tt.Find("Notch position")
-	must(t, found, "notch seek control is missing")
-	x, y := slider.X+slider.W/2, slider.Y+slider.H/2
-	tt.Press(ui.Point{X: x, Y: y}, 0)
-	mini.Frame()
-	must(t, a.notch.scrubbing && a.seekVersion == 0, "main player ended notch drag or sought before release")
-	tt.Release(ui.Point{X: x, Y: y})
-	tt.Advance(time.Second)
-	must(t, !a.notch.scrubbing && a.seekVersion != 0 && a.playbackPosition() == 25*time.Second && tt.HasText("0:25"), "notch did not seek on release: %v %q", a.playbackPosition(), tt.Texts())
-	must(t, tt.HasText("Opening line") && tt.HasText("Middle line") && tt.HasText("Last line"), "adjacent lyrics not visible")
-	tabTo(t, tt, "Notch position")
-	tt.Key(0, ui.KeyEnd)
-	tt.Advance(time.Second)
-	must(t, a.playbackPosition() == 50*time.Second && tt.HasText("Last line") && !tt.HasText("Opening line"), "End did not seek and follow lyrics")
-	tt.Key(0, ui.KeyHome)
-	tt.Advance(time.Second)
-	must(t, a.playbackPosition() == 0 && tt.HasText("Opening line") && !tt.HasText("Last line"), "Home did not seek back")
+	tear.Check(t, func(t *tear.T) {
+		a := notchTestApp(t)
+		a.lyricsSource = func(context.Context, lyrics.Query) (lyrics.Result, error) {
+			return lyrics.Result{Synced: []lyrics.Line{{At: 0, Text: "Opening line"}, {At: 10 * time.Second, Text: "Middle line"}, {At: 40 * time.Second, Text: "Last line"}}}, nil
+		}
+		tt := newTester(t, a.notchView, 284, 38)
+		click(t, tt, "Open notch lyrics")
+		bounds := a.notch.bounds()
+		tt.Resize(float32(bounds.Width), float32(bounds.Height))
+		tt.Advance(time.Second)
+		mini := newTester(t, a.miniPlayer, miniWidth, miniHeight)
+		slider, found := tt.Find("Notch position")
+		must(t, found, "notch seek control is missing")
+		x, y := slider.X+slider.W/2, slider.Y+slider.H/2
+		tt.Press(ui.Point{X: x, Y: y}, 0)
+		mini.Frame()
+		must(t, a.notch.scrubbing && a.seekVersion == 0, "main player ended notch drag or sought before release")
+		tt.Release(ui.Point{X: x, Y: y})
+		tt.Advance(time.Second)
+		must(t, !a.notch.scrubbing && a.seekVersion != 0 && a.playbackPosition() == 25*time.Second && tt.HasText("0:25"), "notch did not seek on release: %v %q", a.playbackPosition(), tt.Texts())
+		must(t, tt.HasText("Opening line") && tt.HasText("Middle line") && tt.HasText("Last line"), "adjacent lyrics not visible")
+		tabTo(t, tt, "Notch position")
+		tt.Key(0, ui.KeyEnd)
+		tt.Advance(time.Second)
+		must(t, a.playbackPosition() == 50*time.Second && tt.HasText("Last line") && !tt.HasText("Opening line"), "End did not seek and follow lyrics")
+		tt.Key(0, ui.KeyHome)
+		tt.Advance(time.Second)
+		must(t, a.playbackPosition() == 0 && tt.HasText("Opening line") && !tt.HasText("Last line"), "Home did not seek back")
+	})
 }
 
 func TestNotchAutoCollapseFollowsPointerAndReopening(t *testing.T) {
-	a := notchTestApp(t)
-	nt := newTester(t, a.notchView, 284, 38)
-	click(t, nt, "Open notch lyrics")
-	nt.Resize(480, 190)
-	nt.Advance(300 * time.Millisecond)
-	nt.MoveTo(ui.Point{X: 240, Y: 60})
-	nt.Advance(5 * time.Second)
-	must(t, a.notch.expanded.Peek(), "hovering inside notch collapsed it")
-	nt.MoveTo(ui.Point{X: 500, Y: 230})
-	nt.Advance(1900 * time.Millisecond)
-	must(t, a.notch.expanded.Peek(), "notch collapsed before two seconds")
-	nt.MoveTo(ui.Point{X: 300, Y: 100})
-	nt.Advance(3 * time.Second)
-	must(t, a.notch.expanded.Peek(), "returning did not cancel deadline")
-	nt.MoveTo(ui.Point{X: 500, Y: 230})
-	nt.Advance(1900 * time.Millisecond)
-	must(t, a.notch.expanded.Peek(), "second departure reused expired deadline")
-	nt.Key(0, ui.KeyEscape)
-	nt.Advance(300 * time.Millisecond)
-	nt.Resize(284, 38)
-	click(t, nt, "Open notch lyrics")
-	nt.Resize(480, 190)
-	nt.Advance(300 * time.Millisecond)
-	nt.MoveTo(ui.Point{X: 500, Y: 230})
-	nt.Advance(1900 * time.Millisecond)
-	must(t, a.notch.expanded.Peek(), "old deadline closed reopened notch")
-	nt.Advance(100 * time.Millisecond)
-	must(t, !a.notch.expanded.Peek() && a.notch.transitioning.Peek() && a.notch.bounds().Height == 190, "deadline did not start closing animation")
-	nt.Advance(280 * time.Millisecond)
-	bounds := a.notch.bounds()
-	nt.Resize(float32(bounds.Width), float32(bounds.Height))
-	must(t, bounds.Width == 284 && bounds.Height == 38 && !a.notch.transitioning.Peek() && !nt.HasText("Next"), "auto-collapse left expanded panel")
-	must(t, a.current.Peek().VideoID == "a" && !a.player.Playing() && a.playbackPosition() == 0 && !a.nowPlaying.open.Peek(), "auto-collapse changed playback or main player")
+	tear.Check(t, func(t *tear.T) {
+		a := notchTestApp(t)
+		nt := newTester(t, a.notchView, 284, 38)
+		click(t, nt, "Open notch lyrics")
+		nt.Resize(480, 190)
+		nt.Advance(300 * time.Millisecond)
+		nt.MoveTo(ui.Point{X: 240, Y: 60})
+		nt.Advance(5 * time.Second)
+		must(t, a.notch.expanded.Peek(), "hovering inside notch collapsed it")
+		nt.MoveTo(ui.Point{X: 500, Y: 230})
+		nt.Advance(1900 * time.Millisecond)
+		must(t, a.notch.expanded.Peek(), "notch collapsed before two seconds")
+		nt.MoveTo(ui.Point{X: 300, Y: 100})
+		nt.Advance(3 * time.Second)
+		must(t, a.notch.expanded.Peek(), "returning did not cancel deadline")
+		nt.MoveTo(ui.Point{X: 500, Y: 230})
+		nt.Advance(1900 * time.Millisecond)
+		must(t, a.notch.expanded.Peek(), "second departure reused expired deadline")
+		nt.Key(0, ui.KeyEscape)
+		nt.Advance(300 * time.Millisecond)
+		nt.Resize(284, 38)
+		click(t, nt, "Open notch lyrics")
+		nt.Resize(480, 190)
+		nt.Advance(300 * time.Millisecond)
+		nt.MoveTo(ui.Point{X: 500, Y: 230})
+		nt.Advance(1900 * time.Millisecond)
+		must(t, a.notch.expanded.Peek(), "old deadline closed reopened notch")
+		nt.Advance(100 * time.Millisecond)
+		must(t, !a.notch.expanded.Peek() && a.notch.transitioning.Peek() && a.notch.bounds().Height == 190, "deadline did not start closing animation")
+		nt.Advance(280 * time.Millisecond)
+		bounds := a.notch.bounds()
+		nt.Resize(float32(bounds.Width), float32(bounds.Height))
+		must(t, bounds.Width == 284 && bounds.Height == 38 && !a.notch.transitioning.Peek() && !nt.HasText("Next"), "auto-collapse left expanded panel")
+		must(t, a.current.Peek().VideoID == "a" && !a.player.Playing() && a.playbackPosition() == 0 && !a.nowPlaying.open.Peek(), "auto-collapse changed playback or main player")
+	})
 }
 
 func TestNotchAutoCollapseWaitsForInteraction(t *testing.T) {
-	open := func(t *testing.T) (*app, *ui.Tester) {
+	open := func(t testing.TB) (*app, *ui.Tester) {
 		t.Helper()
 		a := notchTestApp(t)
 		nt := newTester(t, a.notchView, 284, 38)
@@ -1019,58 +1027,62 @@ func TestNotchAutoCollapseWaitsForInteraction(t *testing.T) {
 	}
 	for _, mode := range []string{"drag", "keyboard"} {
 		t.Run(mode, func(t *testing.T) {
-			a, nt := open(t)
-			if mode == "keyboard" {
-				nt.MoveTo(ui.Point{X: 500, Y: 230})
-				nt.Advance(time.Second)
-				tabTo(t, nt, "Notch position")
-				nt.Key(0, ui.KeyRight)
-				nt.Advance(3 * time.Second)
-				must(t, a.notch.expanded.Peek() && a.seekVersion != 0, "keyboard seeking collapsed notch or stopped working")
-				nt.SetFocused(false)
-			} else {
-				slider, _ := nt.Find("Notch position")
-				nt.Press(ui.Point{X: slider.X + slider.W/2, Y: slider.Y + slider.H/2}, 0)
-				nt.MoveTo(ui.Point{X: 500, Y: 230})
-				nt.Advance(3 * time.Second)
-				must(t, a.notch.expanded.Peek() && a.notch.scrubbing && a.seekVersion == 0, "drag ended or sought before release")
-				nt.Release(ui.Point{X: 500, Y: 230})
-				must(t, !a.notch.scrubbing && a.seekVersion != 0, "pointer release did not commit seek")
-			}
-			nt.Advance(1900 * time.Millisecond)
-			must(t, a.notch.expanded.Peek(), "interaction did not grant fresh two-second delay")
-			nt.Advance(100 * time.Millisecond)
-			must(t, !a.notch.expanded.Peek(), "notch did not collapse after interaction ended")
+			tear.Check(t, func(t *tear.T) {
+				a, nt := open(t)
+				if mode == "keyboard" {
+					nt.MoveTo(ui.Point{X: 500, Y: 230})
+					nt.Advance(time.Second)
+					tabTo(t, nt, "Notch position")
+					nt.Key(0, ui.KeyRight)
+					nt.Advance(3 * time.Second)
+					must(t, a.notch.expanded.Peek() && a.seekVersion != 0, "keyboard seeking collapsed notch or stopped working")
+					nt.SetFocused(false)
+				} else {
+					slider, _ := nt.Find("Notch position")
+					nt.Press(ui.Point{X: slider.X + slider.W/2, Y: slider.Y + slider.H/2}, 0)
+					nt.MoveTo(ui.Point{X: 500, Y: 230})
+					nt.Advance(3 * time.Second)
+					must(t, a.notch.expanded.Peek() && a.notch.scrubbing && a.seekVersion == 0, "drag ended or sought before release")
+					nt.Release(ui.Point{X: 500, Y: 230})
+					must(t, !a.notch.scrubbing && a.seekVersion != 0, "pointer release did not commit seek")
+				}
+				nt.Advance(1900 * time.Millisecond)
+				must(t, a.notch.expanded.Peek(), "interaction did not grant fresh two-second delay")
+				nt.Advance(100 * time.Millisecond)
+				must(t, !a.notch.expanded.Peek(), "notch did not collapse after interaction ended")
+			})
 		})
 	}
 }
 
 func TestNotchCompactWingsCompleteHeldClicks(t *testing.T) {
-	const label = "Open notch lyrics"
-	a := notchTestApp(t)
-	nt := newTester(t, a.notchView, 284, 38)
-	for range 3 {
-		nt.SetFocused(false)
-		r, ok := nt.Find(label)
-		must(t, ok, "compact wing disappeared after collapsing")
-		x, y := r.X+r.W/2, r.Y+r.H/2
-		nt.Press(ui.Point{X: x, Y: y}, 0)
-		nt.SetFocused(true)
-		nt.Advance(500 * time.Millisecond)
-		must(t, !a.notch.expanded.Peek(), "press opened notch before release")
-		nt.Release(ui.Point{X: 142, Y: 19})
-		must(t, !a.notch.expanded.Peek(), "cancelled press opened notch")
-		nt.SetFocused(false)
-		nt.Press(ui.Point{X: x, Y: y}, 0)
-		nt.SetFocused(true)
-		nt.Advance(500 * time.Millisecond)
-		nt.Release(ui.Point{X: x + 1, Y: y})
-		must(t, a.notch.expanded.Peek(), "held click did not expand notch on release")
-		nt.Resize(480, 190)
-		nt.Advance(300 * time.Millisecond)
-		nt.Key(0, ui.KeyEscape)
-		nt.Advance(300 * time.Millisecond)
-		nt.Resize(284, 38)
-		must(t, !a.notch.expanded.Peek() && !a.notch.transitioning.Peek() && a.current.Peek().VideoID == "a" && !a.player.Playing(), "collapse changed playback or left transition")
-	}
+	tear.Check(t, func(t *tear.T) {
+		const label = "Open notch lyrics"
+		a := notchTestApp(t)
+		nt := newTester(t, a.notchView, 284, 38)
+		for range 3 {
+			nt.SetFocused(false)
+			r, ok := nt.Find(label)
+			must(t, ok, "compact wing disappeared after collapsing")
+			x, y := r.X+r.W/2, r.Y+r.H/2
+			nt.Press(ui.Point{X: x, Y: y}, 0)
+			nt.SetFocused(true)
+			nt.Advance(500 * time.Millisecond)
+			must(t, !a.notch.expanded.Peek(), "press opened notch before release")
+			nt.Release(ui.Point{X: 142, Y: 19})
+			must(t, !a.notch.expanded.Peek(), "cancelled press opened notch")
+			nt.SetFocused(false)
+			nt.Press(ui.Point{X: x, Y: y}, 0)
+			nt.SetFocused(true)
+			nt.Advance(500 * time.Millisecond)
+			nt.Release(ui.Point{X: x + 1, Y: y})
+			must(t, a.notch.expanded.Peek(), "held click did not expand notch on release")
+			nt.Resize(480, 190)
+			nt.Advance(300 * time.Millisecond)
+			nt.Key(0, ui.KeyEscape)
+			nt.Advance(300 * time.Millisecond)
+			nt.Resize(284, 38)
+			must(t, !a.notch.expanded.Peek() && !a.notch.transitioning.Peek() && a.current.Peek().VideoID == "a" && !a.player.Playing(), "collapse changed playback or left transition")
+		}
+	})
 }

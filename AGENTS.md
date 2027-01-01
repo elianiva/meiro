@@ -33,13 +33,21 @@ tests and CI changes need no entry.
   `spawn` or `a.run`.
 - Tests drive the app like a user (`newTestApp()`, `ui.NewTester`) and never
   touch the network.
-- Tests are property-based with `pgregory.net/rapid`: draw the input from a
-  generator and check an invariant computed independently of the code under
-  test, not another example. A test that builds an app per case collects its
-  cleanups per check (as `rootUICheck` does) and clears
+- Tests run on [Tear](https://github.com/anomalyco/tear) through
+  `internal/tear`: draw the input in `tear.Check`, or offer a user's actions to
+  `T.Model`, and check an invariant computed independently of the code under
+  test, not another example. A model keeps state of its own only when the
+  invariant needs it. A test that builds an app per trial passes the trial's
+  `t` to `newTestApp`, so that its cleanups end with the trial, and clears
   `m3.active` and `m3.springs` through the test-only linkname in
-  `accountview_test.go`, or the many cases keep a window each. The root package
-  is slow at the default 100 checks; pass `-rapid.checks=15` while iterating.
+  `accountview_test.go`, or the many trials keep a window each. The root
+  package is slow at the default 100 trials; pass `-tear.runs=15` while
+  iterating.
+- `go test` needs the Tear CLI: `scripts/install-tear.sh` installs the version
+  that Bazel uses. A failure prints the command that replays it.
+- `t.KnownBug` masks a bug that is known and not fixed, so that the other
+  trials go on. When you fix the bug, delete its call. To see what the masks
+  hide, pass `-tear.args='--masks run'`.
 - Fix the order of background work in a test instead of repeating it to look
   for flakes: 280 repeats in an orb missed a race that CI caught. Hold a worker
   on a channel until the call that starts it returns, wait with a deadline for

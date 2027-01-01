@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"image/draw"
 	"testing"
+
+	"github.com/elianiva/meiro/internal/tear"
 )
 
 func solid(w, h int) image.Image {
@@ -14,27 +16,31 @@ func solid(w, h int) image.Image {
 }
 
 func TestFitCropsAndShrinks(t *testing.T) {
-	got := fit(solid(400, 200), 100)
-	if got.Bounds().Dx() != 100 || got.Bounds().Dy() != 100 {
-		t.Fatalf("size = %v, want 100x100", got.Bounds())
-	}
-	if a := got.RGBAAt(0, 0).A; a != 255 {
-		t.Errorf("corner alpha = %d, want 255 (fit keeps square pixels)", a)
-	}
-	if a := got.RGBAAt(50, 50).A; a != 255 {
-		t.Errorf("centre alpha = %d, want 255", a)
-	}
-	if a := got.RGBAAt(50, 0).A; a != 255 {
-		t.Errorf("edge middle alpha = %d, want 255", a)
-	}
+	tear.Check(t, func(t *tear.T) {
+		got := fit(solid(400, 200), 100)
+		if got.Bounds().Dx() != 100 || got.Bounds().Dy() != 100 {
+			t.Fatalf("size = %v, want 100x100", got.Bounds())
+		}
+		if a := got.RGBAAt(0, 0).A; a != 255 {
+			t.Errorf("corner alpha = %d, want 255 (fit keeps square pixels)", a)
+		}
+		if a := got.RGBAAt(50, 50).A; a != 255 {
+			t.Errorf("centre alpha = %d, want 255", a)
+		}
+		if a := got.RGBAAt(50, 0).A; a != 255 {
+			t.Errorf("edge middle alpha = %d, want 255", a)
+		}
+	})
 }
 
 func TestFitKeepsSmallPicture(t *testing.T) {
-	got := fit(solid(60, 60), 320)
-	if got.Bounds().Dx() != 60 {
-		t.Fatalf("size = %v, want 60 (not enlarged)", got.Bounds())
-	}
-	if got.RGBAAt(0, 59).A != 255 || got.RGBAAt(30, 30).A != 255 {
-		t.Error("fit should preserve the square picture")
-	}
+	tear.Check(t, func(t *tear.T) {
+		got := fit(solid(60, 60), 320)
+		if got.Bounds().Dx() != 60 {
+			t.Fatalf("size = %v, want 60 (not enlarged)", got.Bounds())
+		}
+		if got.RGBAAt(0, 59).A != 255 || got.RGBAAt(30, 30).A != 255 {
+			t.Error("fit should preserve the square picture")
+		}
+	})
 }

@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elianiva/meiro/internal/tear"
+
 	"github.com/elianiva/meiro/internal/proc"
 )
 
@@ -131,7 +133,7 @@ func valueAfter(args []string, name string) string {
 	return ""
 }
 
-func fakeWindow(t *testing.T, mode string) WindowOptions {
+func fakeWindow(t testing.TB, mode string) WindowOptions {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -142,7 +144,7 @@ func fakeWindow(t *testing.T, mode string) WindowOptions {
 	return WindowOptions{Executable: exe, Poll: 10 * time.Millisecond, Settle: 30 * time.Millisecond}
 }
 
-func fakeFirefoxWindow(t *testing.T, mode string, read profileReader) WindowOptions {
+func fakeFirefoxWindow(t testing.TB, mode string, read profileReader) WindowOptions {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -160,320 +162,344 @@ func fakeFirefoxWindow(t *testing.T, mode string, read profileReader) WindowOpti
 }
 
 func TestSignInWindowWaitsForTheSessionThenDeletesTheProfile(t *testing.T) {
-	options := fakeWindow(t, "signin")
-	got, err := SignInWindow(context.Background(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "SAPISID=live; SID=session; LOGIN_INFO=li"; got != want {
-		t.Errorf("header = %q, want %q", got, want)
-	}
-	profile, err := os.ReadFile(os.Getenv("MEIRO_FAKE_BROWSER_PROFILE"))
-	if err != nil || len(profile) == 0 {
-		t.Fatalf("the browser was not started with a profile: %v", err)
-	}
-	if _, err := os.Stat(string(profile)); !os.IsNotExist(err) {
-		t.Errorf("the profile %s was left behind: %v", profile, err)
-	}
+	tear.Check(t, func(t *tear.T) {
+		options := fakeWindow(t, "signin")
+		got, err := SignInWindow(context.Background(), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "SAPISID=live; SID=session; LOGIN_INFO=li"; got != want {
+			t.Errorf("header = %q, want %q", got, want)
+		}
+		profile, err := os.ReadFile(os.Getenv("MEIRO_FAKE_BROWSER_PROFILE"))
+		if err != nil || len(profile) == 0 {
+			t.Fatalf("the browser was not started with a profile: %v", err)
+		}
+		if _, err := os.Stat(string(profile)); !os.IsNotExist(err) {
+			t.Errorf("the profile %s was left behind: %v", profile, err)
+		}
+	})
 }
 
 func TestSignInWindowReportsAClosedWindow(t *testing.T) {
-	options := fakeWindow(t, "quit")
-	if _, err := SignInWindow(context.Background(), options); !errors.Is(err, ErrWindowClosed) {
-		t.Errorf("err = %v, want ErrWindowClosed", err)
-	}
+	tear.Check(t, func(t *tear.T) {
+		options := fakeWindow(t, "quit")
+		if _, err := SignInWindow(context.Background(), options); !errors.Is(err, ErrWindowClosed) {
+			t.Errorf("err = %v, want ErrWindowClosed", err)
+		}
+	})
 }
 
 func TestSignInWindowKeepsWindowsEdgeAliveUntilTheSessionIsRead(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Edge's compatibility-layer relaunch is Windows-only")
-	}
-	options := fakeWindow(t, "edge-signin")
-	got, err := SignInWindow(context.Background(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "SAPISID=live; SID=session; LOGIN_INFO=li"; got != want {
-		t.Errorf("header = %q, want %q", got, want)
-	}
-	profile, err := os.ReadFile(os.Getenv("MEIRO_FAKE_BROWSER_PROFILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(string(profile)); !os.IsNotExist(err) {
-		t.Errorf("the sign-in profile was left behind: %v", err)
-	}
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("Edge's compatibility-layer relaunch is Windows-only")
+		}
+		options := fakeWindow(t, "edge-signin")
+		got, err := SignInWindow(context.Background(), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "SAPISID=live; SID=session; LOGIN_INFO=li"; got != want {
+			t.Errorf("header = %q, want %q", got, want)
+		}
+		profile, err := os.ReadFile(os.Getenv("MEIRO_FAKE_BROWSER_PROFILE"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(string(profile)); !os.IsNotExist(err) {
+			t.Errorf("the sign-in profile was left behind: %v", err)
+		}
+	})
 }
 
 func TestSignInWindowStopsWhenCancelled(t *testing.T) {
-	options := fakeWindow(t, "signin")
-	options.Settle = time.Hour
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	if _, err := SignInWindow(ctx, options); err == nil {
-		t.Fatal("a cancelled sign-in succeeded")
-	}
-	if time.Since(start) > 10*time.Second {
-		t.Errorf("cancel took %v to stop the window", time.Since(start))
-	}
+	tear.Check(t, func(t *tear.T) {
+		options := fakeWindow(t, "signin")
+		options.Settle = time.Hour
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		if _, err := SignInWindow(ctx, options); err == nil {
+			t.Fatal("a cancelled sign-in succeeded")
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Errorf("cancel took %v to stop the window", time.Since(start))
+		}
+	})
 }
 
 func TestSignInWindowFirefoxReadsTheSessionFromACookieDatabase(t *testing.T) {
-	calls := 0
-	var firstRead time.Time
-	options := fakeFirefoxWindow(t, "firefox", func(_ context.Context, profile string) (string, error) {
-		calls++
-		if firstRead.IsZero() {
-			firstRead = time.Now()
+	tear.Check(t, func(t *tear.T) {
+		calls := 0
+		var firstRead time.Time
+		options := fakeFirefoxWindow(t, "firefox", func(_ context.Context, profile string) (string, error) {
+			calls++
+			if firstRead.IsZero() {
+				firstRead = time.Now()
+			}
+			if _, err := os.Stat(filepath.Join(profile, "cookies.sqlite")); err != nil {
+				t.Errorf("the reader saw no cookie database: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(profile, "user.js")); err != nil {
+				t.Errorf("the reader saw no Firefox preferences: %v", err)
+			}
+			return "SAPISID=live; SID=session", nil
+		})
+		got, err := SignInWindow(context.Background(), options)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if _, err := os.Stat(filepath.Join(profile, "cookies.sqlite")); err != nil {
-			t.Errorf("the reader saw no cookie database: %v", err)
+		if want := "SAPISID=live; SID=session"; got != want {
+			t.Errorf("header = %q, want %q", got, want)
 		}
-		if _, err := os.Stat(filepath.Join(profile, "user.js")); err != nil {
-			t.Errorf("the reader saw no Firefox preferences: %v", err)
+		if calls != 1 {
+			t.Errorf("the reader ran %d times, want 1 while the store is unchanged", calls)
 		}
-		return "SAPISID=live; SID=session", nil
+		if waited := time.Since(firstRead); waited < options.Settle {
+			t.Errorf("the session came back after %v, want at least the settle time %v", waited, options.Settle)
+		}
+		profile, err := os.ReadFile(os.Getenv("MEIRO_FAKE_BROWSER_PROFILE"))
+		if err != nil || len(profile) == 0 {
+			t.Fatalf("the browser was not started with a profile: %v", err)
+		}
+		if !strings.Contains(string(profile), "signin-") {
+			t.Errorf("the browser got %q, want a private profile", profile)
+		}
+		if _, err := os.Stat(string(profile)); !os.IsNotExist(err) {
+			t.Errorf("the profile %s was left behind: %v", profile, err)
+		}
 	})
-	got, err := SignInWindow(context.Background(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "SAPISID=live; SID=session"; got != want {
-		t.Errorf("header = %q, want %q", got, want)
-	}
-	if calls != 1 {
-		t.Errorf("the reader ran %d times, want 1 while the store is unchanged", calls)
-	}
-	if waited := time.Since(firstRead); waited < options.Settle {
-		t.Errorf("the session came back after %v, want at least the settle time %v", waited, options.Settle)
-	}
-	profile, err := os.ReadFile(os.Getenv("MEIRO_FAKE_BROWSER_PROFILE"))
-	if err != nil || len(profile) == 0 {
-		t.Fatalf("the browser was not started with a profile: %v", err)
-	}
-	if !strings.Contains(string(profile), "signin-") {
-		t.Errorf("the browser got %q, want a private profile", profile)
-	}
-	if _, err := os.Stat(string(profile)); !os.IsNotExist(err) {
-		t.Errorf("the profile %s was left behind: %v", profile, err)
-	}
 }
 
 func TestSignInWindowRereadsACookieStoreThatLooksUnchanged(t *testing.T) {
-	calls := 0
-	options := fakeFirefoxWindow(t, "firefox", func(context.Context, string) (string, error) {
-		calls++
-		if calls == 1 {
-			return "", nil
+	tear.Check(t, func(t *tear.T) {
+		calls := 0
+		options := fakeFirefoxWindow(t, "firefox", func(context.Context, string) (string, error) {
+			calls++
+			if calls == 1 {
+				return "", nil
+			}
+			return "SAPISID=live; SID=session", nil
+		})
+		options.retry.recheck = 20 * time.Millisecond
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		got, err := SignInWindow(ctx, options)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return "SAPISID=live; SID=session", nil
+		if want := "SAPISID=live; SID=session"; got != want {
+			t.Errorf("header = %q, want %q", got, want)
+		}
+		if calls < 2 {
+			t.Errorf("the reader ran %d times, want a second look at an unchanged store", calls)
+		}
 	})
-	options.retry.recheck = 20 * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	got, err := SignInWindow(ctx, options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "SAPISID=live; SID=session"; got != want {
-		t.Errorf("header = %q, want %q", got, want)
-	}
-	if calls < 2 {
-		t.Errorf("the reader ran %d times, want a second look at an unchanged store", calls)
-	}
 }
 
 func TestSignInWindowReportsAClosedWindowDuringARead(t *testing.T) {
-	started := make(chan struct{}, 1)
-	hold := filepath.Join(t.TempDir(), "hold")
-	t.Setenv("MEIRO_FAKE_BROWSER_WAIT", hold)
-	options := fakeFirefoxWindow(t, "firefox-quit", func(ctx context.Context, _ string) (string, error) {
-		started <- struct{}{}
-		<-ctx.Done()
-		return "", ctx.Err()
-	})
-	done := make(chan error, 1)
-	go func() {
-		_, err := SignInWindow(context.Background(), options)
-		done <- err
-	}()
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the reader never ran")
-	}
-	if err := os.WriteFile(hold, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case err := <-done:
-		if !errors.Is(err, ErrWindowClosed) {
-			t.Errorf("err = %v, want ErrWindowClosed", err)
+	tear.Check(t, func(t *tear.T) {
+		started := make(chan struct{}, 1)
+		hold := filepath.Join(t.TempDir(), "hold")
+		t.Setenv("MEIRO_FAKE_BROWSER_WAIT", hold)
+		options := fakeFirefoxWindow(t, "firefox-quit", func(ctx context.Context, _ string) (string, error) {
+			started <- struct{}{}
+			<-ctx.Done()
+			return "", ctx.Err()
+		})
+		done := make(chan error, 1)
+		go func() {
+			_, err := SignInWindow(context.Background(), options)
+			done <- err
+		}()
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the reader never ran")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the sign-in waited for a reader that was blocked")
-	}
+		if err := os.WriteFile(hold, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			if !errors.Is(err, ErrWindowClosed) {
+				t.Errorf("err = %v, want ErrWindowClosed", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the sign-in waited for a reader that was blocked")
+		}
+	})
 }
 
 func TestSignInWindowReportsAStuckFirefoxRead(t *testing.T) {
-	readErr := errors.New("yt-dlp could not read the profile")
-	var calls atomic.Int32
-	options := fakeFirefoxWindow(t, "firefox", func(context.Context, string) (string, error) {
-		calls.Add(1)
-		return "", readErr
+	tear.Check(t, func(t *tear.T) {
+		readErr := errors.New("yt-dlp could not read the profile")
+		var calls atomic.Int32
+		options := fakeFirefoxWindow(t, "firefox", func(context.Context, string) (string, error) {
+			calls.Add(1)
+			return "", readErr
+		})
+		options.retry.grace = 30 * time.Millisecond
+		_, err := SignInWindow(context.Background(), options)
+		if !errors.Is(err, readErr) {
+			t.Fatalf("err = %v, want the reader's error", err)
+		}
+		if errors.Is(err, ErrWindowClosed) {
+			t.Errorf("err = %v, a read failure must not look like a closed window", err)
+		}
+		if calls.Load() < 2 {
+			t.Errorf("the reader ran %d times, want a retry before the report", calls.Load())
+		}
 	})
-	options.retry.grace = 30 * time.Millisecond
-	_, err := SignInWindow(context.Background(), options)
-	if !errors.Is(err, readErr) {
-		t.Fatalf("err = %v, want the reader's error", err)
-	}
-	if errors.Is(err, ErrWindowClosed) {
-		t.Errorf("err = %v, a read failure must not look like a closed window", err)
-	}
-	if calls.Load() < 2 {
-		t.Errorf("the reader ran %d times, want a retry before the report", calls.Load())
-	}
 }
 
 func TestFirefoxPreferencesTurnOffFirstRunPages(t *testing.T) {
-	profile := t.TempDir()
-	if err := writeFirefoxPreferences(profile, "firefox"); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(profile, "user.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "zen.welcome-screen") {
-		t.Errorf("a Firefox profile got a Zen preference: %s", data)
-	}
-	if !strings.Contains(string(data), `user_pref("network.cookie.db.maxWalBytes", 32768);`) {
-		t.Errorf("the Firefox profile would keep cookies out of the database: %s", data)
-	}
-	if err := writeFirefoxPreferences(profile, "zen"); err != nil {
-		t.Fatal(err)
-	}
-	data, err = os.ReadFile(filepath.Join(profile, "user.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), `user_pref("zen.welcome-screen.seen", true);`) {
-		t.Errorf("the Zen profile would show its welcome screen: %s", data)
-	}
-	if !strings.Contains(string(data), `user_pref("network.cookie.db.maxWalBytes", 32768);`) {
-		t.Errorf("the Zen profile would keep cookies out of the database: %s", data)
-	}
+	tear.Check(t, func(t *tear.T) {
+		profile := t.TempDir()
+		if err := writeFirefoxPreferences(profile, "firefox"); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(profile, "user.js"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "zen.welcome-screen") {
+			t.Errorf("a Firefox profile got a Zen preference: %s", data)
+		}
+		if !strings.Contains(string(data), `user_pref("network.cookie.db.maxWalBytes", 32768);`) {
+			t.Errorf("the Firefox profile would keep cookies out of the database: %s", data)
+		}
+		if err := writeFirefoxPreferences(profile, "zen"); err != nil {
+			t.Fatal(err)
+		}
+		data, err = os.ReadFile(filepath.Join(profile, "user.js"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), `user_pref("zen.welcome-screen.seen", true);`) {
+			t.Errorf("the Zen profile would show its welcome screen: %s", data)
+		}
+		if !strings.Contains(string(data), `user_pref("network.cookie.db.maxWalBytes", 32768);`) {
+			t.Errorf("the Zen profile would keep cookies out of the database: %s", data)
+		}
+	})
 }
 
 func TestPrivateProfileKeepsAProfileABrowserHolds(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "data")
-	held := filepath.Join(root, signinProfilePrefix+"held")
-	plain := filepath.Join(root, signinProfilePrefix+"plain")
-	for _, dir := range []string{held, plain} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+	tear.Check(t, func(t *tear.T) {
+		root := filepath.Join(t.TempDir(), "data")
+		held := filepath.Join(root, signinProfilePrefix+"held")
+		plain := filepath.Join(root, signinProfilePrefix+"plain")
+		for _, dir := range []string{held, plain} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(held, "lock"), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.WriteFile(filepath.Join(held, "lock"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	old := time.Now().Add(-2 * proc.StaleAge)
-	for _, dir := range []string{held, plain} {
-		if err := os.Chtimes(dir, old, old); err != nil {
+		old := time.Now().Add(-2 * proc.StaleAge)
+		for _, dir := range []string{held, plain} {
+			if err := os.Chtimes(dir, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b := candidate{kind: "firefox", family: firefoxFamily, profileRoot: root}
+		if _, err := b.privateProfile(); err != nil {
 			t.Fatal(err)
 		}
-	}
-	b := candidate{kind: "firefox", family: firefoxFamily, profileRoot: root}
-	if _, err := b.privateProfile(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(plain); !os.IsNotExist(err) {
-		t.Errorf("the ordinary stale profile %s survived the sweep: %v", plain, err)
-	}
-	if _, err := os.Stat(held); err != nil {
-		t.Errorf("the profile a browser holds was swept: %v", err)
-	}
+		if _, err := os.Stat(plain); !os.IsNotExist(err) {
+			t.Errorf("the ordinary stale profile %s survived the sweep: %v", plain, err)
+		}
+		if _, err := os.Stat(held); err != nil {
+			t.Errorf("the profile a browser holds was swept: %v", err)
+		}
+	})
 }
 
 func TestSignInWindowKillsTheBrowserWrapperTree(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the process-group kill is a Unix mechanism")
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Join(t.TempDir(), "data")
-	marker := filepath.Join(t.TempDir(), "marker")
-	t.Setenv("MEIRO_FAKE_BROWSER", "firefox")
-	t.Setenv("MEIRO_FAKE_BROWSER_PROFILE", filepath.Join(t.TempDir(), "profile-path"))
-	t.Setenv("MEIRO_TEST_BROWSER", exe)
-	t.Setenv("MEIRO_TEST_MARKER", marker)
-
-	script := filepath.Join(t.TempDir(), "browser")
-	body := "#!/bin/sh\n" +
-		"while true; do echo alive >> \"$MEIRO_TEST_MARKER\"; sleep 0.05; done &\n" +
-		"exec \"$MEIRO_TEST_BROWSER\" \"$@\"\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	options := WindowOptions{
-		Executable:  script,
-		family:      firefoxFamily,
-		profileRoot: root,
-		read: func(context.Context, string) (string, error) {
-			return "SAPISID=live; SID=session", nil
-		},
-		Poll:   10 * time.Millisecond,
-		Settle: 30 * time.Millisecond,
-	}
-	if _, err := SignInWindow(context.Background(), options); err != nil {
-		t.Fatal(err)
-	}
-	profile, err := os.ReadFile(os.Getenv("MEIRO_FAKE_BROWSER_PROFILE"))
-	if err != nil || len(profile) == 0 {
-		t.Fatalf("the browser was not started with a profile: %v", err)
-	}
-	if filepath.Dir(string(profile)) != root {
-		t.Errorf("profile %s is not under the profile root %s", profile, root)
-	}
-	if _, err := os.Stat(string(profile)); !os.IsNotExist(err) {
-		t.Errorf("the profile %s was left behind: %v", profile, err)
-	}
-
-	markerSize := func() int64 {
-		t.Helper()
-		info, err := os.Stat(marker)
-		if err != nil {
-			t.Fatalf("the wrapper's marker file: %v", err)
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the process-group kill is a Unix mechanism")
 		}
-		return info.Size()
-	}
-	first := markerSize()
-	time.Sleep(200 * time.Millisecond)
-	if grew := markerSize(); grew != first {
-		t.Errorf("the wrapper's background loop wrote %d bytes after the sign-in returned", grew-first)
-	}
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := filepath.Join(t.TempDir(), "data")
+		marker := filepath.Join(t.TempDir(), "marker")
+		t.Setenv("MEIRO_FAKE_BROWSER", "firefox")
+		t.Setenv("MEIRO_FAKE_BROWSER_PROFILE", filepath.Join(t.TempDir(), "profile-path"))
+		t.Setenv("MEIRO_TEST_BROWSER", exe)
+		t.Setenv("MEIRO_TEST_MARKER", marker)
+
+		script := filepath.Join(t.TempDir(), "browser")
+		body := "#!/bin/sh\n" +
+			"while true; do echo alive >> \"$MEIRO_TEST_MARKER\"; sleep 0.05; done &\n" +
+			"exec \"$MEIRO_TEST_BROWSER\" \"$@\"\n"
+		if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		options := WindowOptions{
+			Executable:  script,
+			family:      firefoxFamily,
+			profileRoot: root,
+			read: func(context.Context, string) (string, error) {
+				return "SAPISID=live; SID=session", nil
+			},
+			Poll:   10 * time.Millisecond,
+			Settle: 30 * time.Millisecond,
+		}
+		if _, err := SignInWindow(context.Background(), options); err != nil {
+			t.Fatal(err)
+		}
+		profile, err := os.ReadFile(os.Getenv("MEIRO_FAKE_BROWSER_PROFILE"))
+		if err != nil || len(profile) == 0 {
+			t.Fatalf("the browser was not started with a profile: %v", err)
+		}
+		if filepath.Dir(string(profile)) != root {
+			t.Errorf("profile %s is not under the profile root %s", profile, root)
+		}
+		if _, err := os.Stat(string(profile)); !os.IsNotExist(err) {
+			t.Errorf("the profile %s was left behind: %v", profile, err)
+		}
+
+		markerSize := func() int64 {
+			t.Helper()
+			info, err := os.Stat(marker)
+			if err != nil {
+				t.Fatalf("the wrapper's marker file: %v", err)
+			}
+			return info.Size()
+		}
+		first := markerSize()
+		time.Sleep(200 * time.Millisecond)
+		if grew := markerSize(); grew != first {
+			t.Errorf("the wrapper's background loop wrote %d bytes after the sign-in returned", grew-first)
+		}
+	})
 }
 
 func TestWebSocketCarriesLargeMessages(t *testing.T) {
-	a, b := net.Pipe()
-	client := &wsConn{conn: a, r: bufio.NewReader(a), client: true}
-	server := &wsConn{conn: b, r: bufio.NewReader(b)}
-	for _, size := range []int{5, 125, 126, 65535, 65536, 200000} {
-		message := []byte(strings.Repeat("é", size/2) + strings.Repeat("x", size%2))
-		go func() { _ = client.writeText(message) }()
-		got, err := server.readMessage()
-		if err != nil || string(got) != string(message) {
-			t.Fatalf("size %d: got %d bytes, %v", size, len(got), err)
+	tear.Check(t, func(t *tear.T) {
+		a, b := net.Pipe()
+		client := &wsConn{conn: a, r: bufio.NewReader(a), client: true}
+		server := &wsConn{conn: b, r: bufio.NewReader(b)}
+		for _, size := range []int{5, 125, 126, 65535, 65536, 200000} {
+			message := []byte(strings.Repeat("é", size/2) + strings.Repeat("x", size%2))
+			go func() { _ = client.writeText(message) }()
+			got, err := server.readMessage()
+			if err != nil || string(got) != string(message) {
+				t.Fatalf("size %d: got %d bytes, %v", size, len(got), err)
+			}
 		}
-	}
+	})
 }
 
 // fakeCommands makes the scripts, keyed by name, the only commands on PATH.
-func fakeCommands(t *testing.T, scripts map[string]string) {
+func fakeCommands(t testing.TB, scripts map[string]string) {
 	t.Helper()
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
@@ -485,7 +511,7 @@ func fakeCommands(t *testing.T, scripts map[string]string) {
 }
 
 // fakeExport adds the command a user's Flatpak install of the app exports.
-func fakeExport(t *testing.T, home, id string) string {
+func fakeExport(t testing.TB, home, id string) string {
 	t.Helper()
 	export := filepath.Join(home, ".local", "share", "flatpak", "exports", "bin", id)
 	if err := os.MkdirAll(filepath.Dir(export), 0o700); err != nil {
@@ -498,55 +524,59 @@ func fakeExport(t *testing.T, home, id string) string {
 }
 
 func TestFindBrowserTakesTheFlatpakInstallTheDefaultNames(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("xdg-settings and the Flatpak export path are Linux")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	fakeCommands(t, map[string]string{
-		"xdg-settings": "#!/bin/sh\necho org.mozilla.firefox.desktop\n",
-		"flatpak":      "#!/bin/sh\n",
-		"firefox":      "#!/bin/sh\n",
-	})
-	export := fakeExport(t, home, "org.mozilla.firefox")
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("xdg-settings and the Flatpak export path are Linux")
+		}
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_DATA_HOME", "")
+		fakeCommands(t, map[string]string{
+			"xdg-settings": "#!/bin/sh\necho org.mozilla.firefox.desktop\n",
+			"flatpak":      "#!/bin/sh\n",
+			"firefox":      "#!/bin/sh\n",
+		})
+		export := fakeExport(t, home, "org.mozilla.firefox")
 
-	b, ok := findBrowser(context.Background(), true)
-	if !ok {
-		t.Fatal("findBrowser found no browser")
-	}
-	if b.path != export {
-		t.Errorf("findBrowser = %s, want the Flatpak install %s", b.path, export)
-	}
-	if want := filepath.Join(home, ".var", "app", "org.mozilla.firefox", "data"); b.profileRoot != want {
-		t.Errorf("profileRoot = %s, want %s", b.profileRoot, want)
-	}
+		b, ok := findBrowser(context.Background(), true)
+		if !ok {
+			t.Fatal("findBrowser found no browser")
+		}
+		if b.path != export {
+			t.Errorf("findBrowser = %s, want the Flatpak install %s", b.path, export)
+		}
+		if want := filepath.Join(home, ".var", "app", "org.mozilla.firefox", "data"); b.profileRoot != want {
+			t.Errorf("profileRoot = %s, want %s", b.profileRoot, want)
+		}
+	})
 }
 
 func TestFindBrowserSkipsAnUninstalledFlatpakApp(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("xdg-settings and the Flatpak export path are Linux")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	fakeCommands(t, map[string]string{
-		"xdg-settings": "#!/bin/sh\necho org.mozilla.firefox.desktop\n",
-		"flatpak":      "#!/bin/sh\nexit 1\n",
-		"firefox":      "#!/bin/sh\n",
-	})
-	fakeExport(t, home, "org.mozilla.firefox")
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("xdg-settings and the Flatpak export path are Linux")
+		}
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_DATA_HOME", "")
+		fakeCommands(t, map[string]string{
+			"xdg-settings": "#!/bin/sh\necho org.mozilla.firefox.desktop\n",
+			"flatpak":      "#!/bin/sh\nexit 1\n",
+			"firefox":      "#!/bin/sh\n",
+		})
+		fakeExport(t, home, "org.mozilla.firefox")
 
-	b, ok := findBrowser(context.Background(), true)
-	if !ok {
-		t.Fatal("findBrowser found no browser")
-	}
-	if b.path != "firefox" {
-		t.Errorf("findBrowser picked %s, want the native firefox", b.path)
-	}
-	if b.flatpakID != "" || b.snapName != "" {
-		t.Errorf("findBrowser picked a packaged install %+v, want native", b)
-	}
+		b, ok := findBrowser(context.Background(), true)
+		if !ok {
+			t.Fatal("findBrowser found no browser")
+		}
+		if b.path != "firefox" {
+			t.Errorf("findBrowser picked %s, want the native firefox", b.path)
+		}
+		if b.flatpakID != "" || b.snapName != "" {
+			t.Errorf("findBrowser picked a packaged install %+v, want native", b)
+		}
+	})
 }
 
 func TestFindBrowserSkipsFirefoxWithoutYtDlp(t *testing.T) {
@@ -554,247 +584,263 @@ func TestFindBrowserSkipsFirefoxWithoutYtDlp(t *testing.T) {
 		t.Skip("the browser table is discovered with xdg-settings on Linux")
 	}
 	t.Run("findBrowser takes chromium over an unreadable firefox", func(t *testing.T) {
-		t.Setenv("HOME", t.TempDir())
-		fakeCommands(t, map[string]string{
-			"xdg-settings": "#!/bin/sh\necho firefox.desktop\n",
-			"firefox":      "#!/bin/sh\n",
-			"chromium":     "#!/bin/sh\n",
+		tear.Check(t, func(t *tear.T) {
+			t.Setenv("HOME", t.TempDir())
+			fakeCommands(t, map[string]string{
+				"xdg-settings": "#!/bin/sh\necho firefox.desktop\n",
+				"firefox":      "#!/bin/sh\n",
+				"chromium":     "#!/bin/sh\n",
+			})
+			b, ok := findBrowser(context.Background(), false)
+			if !ok {
+				t.Fatal("findBrowser found no browser")
+			}
+			if b.kind != "chromium" {
+				t.Errorf("findBrowser picked %s, want chromium", b.kind)
+			}
 		})
-		b, ok := findBrowser(context.Background(), false)
-		if !ok {
-			t.Fatal("findBrowser found no browser")
-		}
-		if b.kind != "chromium" {
-			t.Errorf("findBrowser picked %s, want chromium", b.kind)
-		}
 	})
 
 	t.Run("a firefox with no yt-dlp says what it needs", func(t *testing.T) {
-		t.Setenv("HOME", t.TempDir())
-		marker := filepath.Join(t.TempDir(), "started")
-		t.Setenv("MEIRO_TEST_MARKER", marker)
-		fakeCommands(t, map[string]string{"firefox": "#!/bin/sh\necho started >> \"$MEIRO_TEST_MARKER\"\n"})
-		_, err := SignInWindow(context.Background(), WindowOptions{Poll: 10 * time.Millisecond, Settle: 30 * time.Millisecond})
-		if !errors.Is(err, errFirefoxNeedsYtDlp) {
-			t.Errorf("err = %v, want errFirefoxNeedsYtDlp", err)
-		}
-		if _, err := os.Stat(marker); !os.IsNotExist(err) {
-			t.Errorf("the sign-in started Firefox without yt-dlp: %v", err)
-		}
+		tear.Check(t, func(t *tear.T) {
+			t.Setenv("HOME", t.TempDir())
+			marker := filepath.Join(t.TempDir(), "started")
+			t.Setenv("MEIRO_TEST_MARKER", marker)
+			fakeCommands(t, map[string]string{"firefox": "#!/bin/sh\necho started >> \"$MEIRO_TEST_MARKER\"\n"})
+			_, err := SignInWindow(context.Background(), WindowOptions{Poll: 10 * time.Millisecond, Settle: 30 * time.Millisecond})
+			if !errors.Is(err, errFirefoxNeedsYtDlp) {
+				t.Errorf("err = %v, want errFirefoxNeedsYtDlp", err)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Errorf("the sign-in started Firefox without yt-dlp: %v", err)
+			}
+		})
 	})
 
 	t.Run("a chromium window opens without yt-dlp", func(t *testing.T) {
-		t.Setenv("HOME", t.TempDir())
-		exe, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		firefoxMarker := filepath.Join(t.TempDir(), "firefox-started")
-		t.Setenv("MEIRO_TEST_MARKER", firefoxMarker)
-		t.Setenv("MEIRO_FAKE_BROWSER", "signin")
-		t.Setenv("MEIRO_FAKE_BROWSER_PROFILE", filepath.Join(t.TempDir(), "profile-path"))
-		t.Setenv("MEIRO_TEST_BROWSER", exe)
-		fakeCommands(t, map[string]string{
-			"firefox":  "#!/bin/sh\necho started >> \"$MEIRO_TEST_MARKER\"\n",
-			"chromium": "#!/bin/sh\nexec \"$MEIRO_TEST_BROWSER\" \"$@\"\n",
+		tear.Check(t, func(t *tear.T) {
+			t.Setenv("HOME", t.TempDir())
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			firefoxMarker := filepath.Join(t.TempDir(), "firefox-started")
+			t.Setenv("MEIRO_TEST_MARKER", firefoxMarker)
+			t.Setenv("MEIRO_FAKE_BROWSER", "signin")
+			t.Setenv("MEIRO_FAKE_BROWSER_PROFILE", filepath.Join(t.TempDir(), "profile-path"))
+			t.Setenv("MEIRO_TEST_BROWSER", exe)
+			fakeCommands(t, map[string]string{
+				"firefox":  "#!/bin/sh\necho started >> \"$MEIRO_TEST_MARKER\"\n",
+				"chromium": "#!/bin/sh\nexec \"$MEIRO_TEST_BROWSER\" \"$@\"\n",
+			})
+			options := WindowOptions{Poll: 10 * time.Millisecond, Settle: 30 * time.Millisecond}
+			got, err := SignInWindow(context.Background(), options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "SAPISID=live; SID=session; LOGIN_INFO=li"; got != want {
+				t.Errorf("header = %q, want %q", got, want)
+			}
+			if _, err := os.Stat(firefoxMarker); !os.IsNotExist(err) {
+				t.Errorf("the sign-in started Firefox: %v", err)
+			}
 		})
-		options := WindowOptions{Poll: 10 * time.Millisecond, Settle: 30 * time.Millisecond}
-		got, err := SignInWindow(context.Background(), options)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want := "SAPISID=live; SID=session; LOGIN_INFO=li"; got != want {
-			t.Errorf("header = %q, want %q", got, want)
-		}
-		if _, err := os.Stat(firefoxMarker); !os.IsNotExist(err) {
-			t.Errorf("the sign-in started Firefox: %v", err)
-		}
 	})
 }
 
 func TestLinuxCandidatesCoverNativeFlatpakAndSnapInstalls(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the Flatpak and Snap install kinds are Linux installs")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	fakeCommands(t, map[string]string{"flatpak": "#!/bin/sh\n", "snap": "#!/bin/sh\n"})
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("the Flatpak and Snap install kinds are Linux installs")
+		}
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_DATA_HOME", "")
+		fakeCommands(t, map[string]string{"flatpak": "#!/bin/sh\n", "snap": "#!/bin/sh\n"})
 
-	byPath := map[string]candidate{}
-	for _, c := range browserCandidates() {
-		byPath[c.path] = c
-	}
+		byPath := map[string]candidate{}
+		for _, c := range browserCandidates() {
+			byPath[c.path] = c
+		}
 
-	flatpaks := []struct {
-		kind   string
-		family browserFamily
-		id     string
-	}{
-		{"chrome", chromiumFamily, "com.google.Chrome"},
-		{"chromium", chromiumFamily, "org.chromium.Chromium"},
-		{"edge", chromiumFamily, "com.microsoft.Edge"},
-		{"brave", chromiumFamily, "com.brave.Browser"},
-		{"vivaldi", chromiumFamily, "com.vivaldi.Vivaldi"},
-		{"firefox", firefoxFamily, "org.mozilla.firefox"},
-		{"zen", firefoxFamily, zenFlatpak},
-	}
-	for _, want := range flatpaks {
-		for _, root := range []string{
-			filepath.Join(home, ".local", "share", "flatpak", "exports", "bin"),
-			"/var/lib/flatpak/exports/bin",
-		} {
-			path := filepath.Join(root, want.id)
+		flatpaks := []struct {
+			kind   string
+			family browserFamily
+			id     string
+		}{
+			{"chrome", chromiumFamily, "com.google.Chrome"},
+			{"chromium", chromiumFamily, "org.chromium.Chromium"},
+			{"edge", chromiumFamily, "com.microsoft.Edge"},
+			{"brave", chromiumFamily, "com.brave.Browser"},
+			{"vivaldi", chromiumFamily, "com.vivaldi.Vivaldi"},
+			{"firefox", firefoxFamily, "org.mozilla.firefox"},
+			{"zen", firefoxFamily, zenFlatpak},
+		}
+		for _, want := range flatpaks {
+			for _, root := range []string{
+				filepath.Join(home, ".local", "share", "flatpak", "exports", "bin"),
+				"/var/lib/flatpak/exports/bin",
+			} {
+				path := filepath.Join(root, want.id)
+				c, ok := byPath[path]
+				if !ok {
+					t.Errorf("no Flatpak %s candidate at %s", want.kind, path)
+					continue
+				}
+				if c.kind != want.kind || c.family != want.family {
+					t.Errorf("Flatpak candidate at %s is kind %s family %v, want %s and %v", path, c.kind, c.family, want.kind, want.family)
+				}
+				if wantRoot := filepath.Join(home, ".var", "app", want.id, "data"); c.profileRoot != wantRoot {
+					t.Errorf("Flatpak %s profileRoot = %s, want %s", want.kind, c.profileRoot, wantRoot)
+				}
+				if wantID := strings.ToLower(want.id) + ".desktop"; c.desktopID != wantID {
+					t.Errorf("Flatpak %s desktopID = %s, want %s", want.kind, c.desktopID, wantID)
+				}
+			}
+		}
+
+		snaps := []struct {
+			kind   string
+			family browserFamily
+			name   string
+		}{
+			{"chromium", chromiumFamily, "chromium"},
+			{"firefox", firefoxFamily, "firefox"},
+		}
+		for _, want := range snaps {
+			path := filepath.Join("/snap/bin", want.name)
 			c, ok := byPath[path]
 			if !ok {
-				t.Errorf("no Flatpak %s candidate at %s", want.kind, path)
+				t.Errorf("no Snap %s candidate at %s", want.kind, path)
 				continue
 			}
 			if c.kind != want.kind || c.family != want.family {
-				t.Errorf("Flatpak candidate at %s is kind %s family %v, want %s and %v", path, c.kind, c.family, want.kind, want.family)
+				t.Errorf("Snap candidate at %s is kind %s family %v, want %s and %v", path, c.kind, c.family, want.kind, want.family)
 			}
-			if wantRoot := filepath.Join(home, ".var", "app", want.id, "data"); c.profileRoot != wantRoot {
-				t.Errorf("Flatpak %s profileRoot = %s, want %s", want.kind, c.profileRoot, wantRoot)
+			if wantRoot := filepath.Join(home, "snap", want.name, "common"); c.profileRoot != wantRoot {
+				t.Errorf("Snap %s profileRoot = %s, want %s", want.kind, c.profileRoot, wantRoot)
 			}
-			if wantID := strings.ToLower(want.id) + ".desktop"; c.desktopID != wantID {
-				t.Errorf("Flatpak %s desktopID = %s, want %s", want.kind, c.desktopID, wantID)
+			if wantID := want.name + "_" + want.name + ".desktop"; c.desktopID != wantID {
+				t.Errorf("Snap %s desktopID = %s, want %s", want.kind, c.desktopID, wantID)
 			}
 		}
-	}
 
-	snaps := []struct {
-		kind   string
-		family browserFamily
-		name   string
-	}{
-		{"chromium", chromiumFamily, "chromium"},
-		{"firefox", firefoxFamily, "firefox"},
-	}
-	for _, want := range snaps {
-		path := filepath.Join("/snap/bin", want.name)
-		c, ok := byPath[path]
-		if !ok {
-			t.Errorf("no Snap %s candidate at %s", want.kind, path)
-			continue
+		for _, name := range []string{
+			"google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+			"microsoft-edge", "microsoft-edge-stable", "brave-browser", "brave",
+			"vivaldi", "vivaldi-stable", "helium", "helium-browser",
+			"firefox", "zen", "zen-browser",
+		} {
+			c, ok := byPath[name]
+			if !ok {
+				t.Errorf("no native candidate for %s", name)
+				continue
+			}
+			if c.profileRoot != "" || c.desktopID != "" {
+				t.Errorf("native candidate %s carries a profile root or desktop file: %+v", name, c)
+			}
 		}
-		if c.kind != want.kind || c.family != want.family {
-			t.Errorf("Snap candidate at %s is kind %s family %v, want %s and %v", path, c.kind, c.family, want.kind, want.family)
-		}
-		if wantRoot := filepath.Join(home, "snap", want.name, "common"); c.profileRoot != wantRoot {
-			t.Errorf("Snap %s profileRoot = %s, want %s", want.kind, c.profileRoot, wantRoot)
-		}
-		if wantID := want.name + "_" + want.name + ".desktop"; c.desktopID != wantID {
-			t.Errorf("Snap %s desktopID = %s, want %s", want.kind, c.desktopID, wantID)
-		}
-	}
-
-	for _, name := range []string{
-		"google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
-		"microsoft-edge", "microsoft-edge-stable", "brave-browser", "brave",
-		"vivaldi", "vivaldi-stable", "helium", "helium-browser",
-		"firefox", "zen", "zen-browser",
-	} {
-		c, ok := byPath[name]
-		if !ok {
-			t.Errorf("no native candidate for %s", name)
-			continue
-		}
-		if c.profileRoot != "" || c.desktopID != "" {
-			t.Errorf("native candidate %s carries a profile root or desktop file: %+v", name, c)
-		}
-	}
+	})
 }
 
 func TestFindBrowserKeepsChromiumFirstWhenNothingIsDefaulted(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the Flatpak and native candidates are Linux installs")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	fakeCommands(t, map[string]string{
-		"zen":     "#!/bin/sh\n",
-		"flatpak": "#!/bin/sh\n[ \"$1 $2\" = \"info org.chromium.Chromium\" ]\n",
-	})
-	export := fakeExport(t, home, "org.chromium.Chromium")
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("the Flatpak and native candidates are Linux installs")
+		}
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_DATA_HOME", "")
+		fakeCommands(t, map[string]string{
+			"zen":     "#!/bin/sh\n",
+			"flatpak": "#!/bin/sh\n[ \"$1 $2\" = \"info org.chromium.Chromium\" ]\n",
+		})
+		export := fakeExport(t, home, "org.chromium.Chromium")
 
-	b, ok := findBrowser(context.Background(), true)
-	if !ok {
-		t.Fatal("findBrowser found no browser")
-	}
-	if b.path != export {
-		t.Errorf("findBrowser picked %s, want the Flatpak Chromium %s", b.path, export)
-	}
+		b, ok := findBrowser(context.Background(), true)
+		if !ok {
+			t.Fatal("findBrowser found no browser")
+		}
+		if b.path != export {
+			t.Errorf("findBrowser picked %s, want the Flatpak Chromium %s", b.path, export)
+		}
+	})
 }
 
 func TestFindBrowserInAFlatpakAsksTheHost(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Flatpak is Linux")
-	}
-	home := t.TempDir()
-	cache := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("FLATPAK_ID", "com.elianiva.meiro")
-	t.Setenv("XDG_CACHE_HOME", cache)
-	sandbox := t.TempDir()
-	host := t.TempDir()
-	t.Setenv("PATH", sandbox)
-	scripts := map[string]string{
-		filepath.Join(sandbox, "flatpak-spawn"): "#!/bin/sh\n[ \"$1 $2\" = \"--host --watch-bus\" ] || exit 99\nshift 2\nPATH=" + host + ":/bin:/usr/bin exec \"$@\"\n",
-		filepath.Join(host, "xdg-settings"):     "#!/bin/sh\necho chromium.desktop\n",
-		filepath.Join(host, "google-chrome"):    "#!/bin/sh\n",
-		filepath.Join(host, "chromium"):         "#!/bin/sh\n",
-	}
-	for path, body := range scripts {
-		if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
-			t.Fatal(err)
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("Flatpak is Linux")
 		}
-	}
+		home := t.TempDir()
+		cache := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("FLATPAK_ID", "com.elianiva.meiro")
+		t.Setenv("XDG_CACHE_HOME", cache)
+		sandbox := t.TempDir()
+		host := t.TempDir()
+		t.Setenv("PATH", sandbox)
+		scripts := map[string]string{
+			filepath.Join(sandbox, "flatpak-spawn"): "#!/bin/sh\n[ \"$1 $2\" = \"--host --watch-bus\" ] || exit 99\nshift 2\nPATH=" + host + ":/bin:/usr/bin exec \"$@\"\n",
+			filepath.Join(host, "xdg-settings"):     "#!/bin/sh\necho chromium.desktop\n",
+			filepath.Join(host, "google-chrome"):    "#!/bin/sh\n",
+			filepath.Join(host, "chromium"):         "#!/bin/sh\n",
+		}
+		for path, body := range scripts {
+			if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
 
-	b, ok := findBrowser(context.Background(), true)
-	if !ok {
-		t.Fatal("findBrowser found no browser on the host")
-	}
-	if b.path != "chromium" {
-		t.Errorf("findBrowser picked %s, want the host's default chromium", b.path)
-	}
-	if b.profileRoot != cache {
-		t.Errorf("profileRoot = %q, want the cache directory the host shares, %s", b.profileRoot, cache)
-	}
+		b, ok := findBrowser(context.Background(), true)
+		if !ok {
+			t.Fatal("findBrowser found no browser on the host")
+		}
+		if b.path != "chromium" {
+			t.Errorf("findBrowser picked %s, want the host's default chromium", b.path)
+		}
+		if b.profileRoot != cache {
+			t.Errorf("profileRoot = %q, want the cache directory the host shares, %s", b.profileRoot, cache)
+		}
+	})
 }
 
 func TestSignInWindowInAFlatpakWithoutHostAccessAsksForIt(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Flatpak is Linux")
-	}
-	t.Setenv("FLATPAK_ID", "com.elianiva.meiro")
-	fakeCommands(t, map[string]string{"flatpak-spawn": "#!/bin/sh\necho 'Portal call failed: org.freedesktop.DBus.Error.ServiceUnknown' >&2\nexit 1\n"})
-	if _, err := SignInWindow(context.Background(), WindowOptions{}); !errors.Is(err, ErrNeedsHostAccess) {
-		t.Errorf("err = %v, want ErrNeedsHostAccess", err)
-	}
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("Flatpak is Linux")
+		}
+		t.Setenv("FLATPAK_ID", "com.elianiva.meiro")
+		fakeCommands(t, map[string]string{"flatpak-spawn": "#!/bin/sh\necho 'Portal call failed: org.freedesktop.DBus.Error.ServiceUnknown' >&2\nexit 1\n"})
+		if _, err := SignInWindow(context.Background(), WindowOptions{}); !errors.Is(err, ErrNeedsHostAccess) {
+			t.Errorf("err = %v, want ErrNeedsHostAccess", err)
+		}
+	})
 }
 
 func TestLinuxCandidatesUseXDGDataHome(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Flatpak user exports are Linux")
-	}
-	home := t.TempDir()
-	data := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", data)
-	fakeCommands(t, map[string]string{"flatpak": "#!/bin/sh\n"})
+	tear.Check(t, func(t *tear.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("Flatpak user exports are Linux")
+		}
+		home := t.TempDir()
+		data := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_DATA_HOME", data)
+		fakeCommands(t, map[string]string{"flatpak": "#!/bin/sh\n"})
 
-	export := filepath.Join(data, "flatpak", "exports", "bin", "org.mozilla.firefox")
-	for _, c := range linuxCandidates(browserTable()) {
-		if c.path != export {
-			continue
+		export := filepath.Join(data, "flatpak", "exports", "bin", "org.mozilla.firefox")
+		for _, c := range linuxCandidates(browserTable()) {
+			if c.path != export {
+				continue
+			}
+			if want := filepath.Join(home, ".var", "app", "org.mozilla.firefox", "data"); c.profileRoot != want {
+				t.Errorf("profileRoot = %s, want %s", c.profileRoot, want)
+			}
+			return
 		}
-		if want := filepath.Join(home, ".var", "app", "org.mozilla.firefox", "data"); c.profileRoot != want {
-			t.Errorf("profileRoot = %s, want %s", c.profileRoot, want)
-		}
-		return
-	}
-	t.Errorf("no Flatpak candidate at %s", export)
+		t.Errorf("no Flatpak candidate at %s", export)
+	})
 }
 
 func TestWindowsDefaultKindReadsTheBrowserFromTheCommand(t *testing.T) {
@@ -830,144 +876,158 @@ func TestWindowsDefaultKindReadsTheBrowserFromTheCommand(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := windowsDefaultKind(commandExecutable(tc.output)); got != tc.want {
-				t.Errorf("kind = %q, want %q", got, tc.want)
-			}
+			tear.Check(t, func(t *tear.T) {
+				if got := windowsDefaultKind(commandExecutable(tc.output)); got != tc.want {
+					t.Errorf("kind = %q, want %q", got, tc.want)
+				}
+			})
 		})
 	}
 }
 
 func TestWindowsCandidatesFindZen(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("ProgramFiles", root)
-	t.Setenv("ProgramFiles(x86)", t.TempDir())
-	t.Setenv("LocalAppData", t.TempDir())
-	want := filepath.Join(root, "Zen Browser", "zen.exe")
-	for _, c := range windowsCandidates(browserTable()) {
-		if c.path != want {
-			continue
+	tear.Check(t, func(t *tear.T) {
+		root := t.TempDir()
+		t.Setenv("ProgramFiles", root)
+		t.Setenv("ProgramFiles(x86)", t.TempDir())
+		t.Setenv("LocalAppData", t.TempDir())
+		want := filepath.Join(root, "Zen Browser", "zen.exe")
+		for _, c := range windowsCandidates(browserTable()) {
+			if c.path != want {
+				continue
+			}
+			if c.kind != "zen" || c.family != firefoxFamily {
+				t.Errorf("candidate at %s is kind %s, family %v, want zen and firefoxFamily", want, c.kind, c.family)
+			}
+			return
 		}
-		if c.kind != "zen" || c.family != firefoxFamily {
-			t.Errorf("candidate at %s is kind %s, family %v, want zen and firefoxFamily", want, c.kind, c.family)
-		}
-		return
-	}
-	t.Fatalf("no Zen candidate at %s", want)
+		t.Fatalf("no Zen candidate at %s", want)
+	})
 }
 
 func TestDarwinAndWindowsCandidatesKeepTheTableOrder(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		build func([]browserSpec) []candidate
-		env   func(*testing.T)
+		env   func(testing.TB)
 	}{
-		{"darwin", darwinCandidates, func(t *testing.T) {
+		{"darwin", darwinCandidates, func(t testing.TB) {
 			t.Setenv("HOME", t.TempDir())
 		}},
-		{"windows", windowsCandidates, func(t *testing.T) {
+		{"windows", windowsCandidates, func(t testing.TB) {
 			t.Setenv("ProgramFiles", t.TempDir())
 			t.Setenv("ProgramFiles(x86)", t.TempDir())
 			t.Setenv("LocalAppData", t.TempDir())
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.env(t)
-			table := browserTable()
-			rank := map[string]int{}
-			for i, spec := range table {
-				rank[spec.kind] = i
-			}
-			last := 0
-			seenFirefox := false
-			for _, c := range tc.build(table) {
-				if rank[c.kind] < last {
-					t.Fatalf("%s is out of table order", c.path)
+			tear.Check(t, func(t *tear.T) {
+				tc.env(t)
+				table := browserTable()
+				rank := map[string]int{}
+				for i, spec := range table {
+					rank[spec.kind] = i
 				}
-				last = rank[c.kind]
-				if c.family == firefoxFamily {
-					seenFirefox = true
-					continue
+				last := 0
+				seenFirefox := false
+				for _, c := range tc.build(table) {
+					if rank[c.kind] < last {
+						t.Fatalf("%s is out of table order", c.path)
+					}
+					last = rank[c.kind]
+					if c.family == firefoxFamily {
+						seenFirefox = true
+						continue
+					}
+					if seenFirefox {
+						t.Fatalf("Chromium-family %s follows a Firefox-family candidate", c.path)
+					}
 				}
-				if seenFirefox {
-					t.Fatalf("Chromium-family %s follows a Firefox-family candidate", c.path)
-				}
-			}
+			})
 		})
 	}
 }
 
 func TestFirefoxProfilesSkipSignInProfiles(t *testing.T) {
-	root := t.TempDir()
-	profile := filepath.Join(root, signinProfilePrefix+"crashed")
-	if err := os.MkdirAll(profile, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(profile, "cookies.sqlite"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := firefoxProfiles([]string{root}); len(got) != 0 {
-		t.Errorf("firefoxProfiles = %v, want the sign-in profile skipped", got)
-	}
+	tear.Check(t, func(t *tear.T) {
+		root := t.TempDir()
+		profile := filepath.Join(root, signinProfilePrefix+"crashed")
+		if err := os.MkdirAll(profile, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(profile, "cookies.sqlite"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := firefoxProfiles([]string{root}); len(got) != 0 {
+			t.Errorf("firefoxProfiles = %v, want the sign-in profile skipped", got)
+		}
+	})
 }
 
 func TestMacHTTPSHandlerIsTheAppForHTTPS(t *testing.T) {
-	prefs := `{"LSHandlers":[{"LSHandlerURLScheme":"http","LSHandlerRoleAll":"org.mozilla.firefox"},
+	tear.Check(t, func(t *tear.T) {
+		prefs := `{"LSHandlers":[{"LSHandlerURLScheme":"http","LSHandlerRoleAll":"org.mozilla.firefox"},
 		{"LSHandlerContentType":"public.html","LSHandlerRoleAll":"com.apple.safari"},
 		{"LSHandlerURLScheme":"https","LSHandlerRoleAll":"com.brave.browser"}]}`
-	if got := macHTTPSHandler([]byte(prefs)); got != "com.brave.browser" {
-		t.Errorf("handler = %q", got)
-	}
-	if got := macHTTPSHandler([]byte(`{"LSHandlers":[]}`)); got != "" {
-		t.Errorf("no choice gave %q", got)
-	}
-	empty := `{"LSHandlers":[{"LSHandlerURLScheme":"https"},{"LSHandlerURLScheme":"https","LSHandlerRoleAll":"com.google.chrome"}]}`
-	if got := macHTTPSHandler([]byte(empty)); got != "com.google.chrome" {
-		t.Errorf("handler with an empty first entry = %q", got)
-	}
-	if got := macHTTPSHandler([]byte("not json")); got != "" {
-		t.Errorf("bad input gave %q", got)
-	}
+		if got := macHTTPSHandler([]byte(prefs)); got != "com.brave.browser" {
+			t.Errorf("handler = %q", got)
+		}
+		if got := macHTTPSHandler([]byte(`{"LSHandlers":[]}`)); got != "" {
+			t.Errorf("no choice gave %q", got)
+		}
+		empty := `{"LSHandlers":[{"LSHandlerURLScheme":"https"},{"LSHandlerURLScheme":"https","LSHandlerRoleAll":"com.google.chrome"}]}`
+		if got := macHTTPSHandler([]byte(empty)); got != "com.google.chrome" {
+			t.Errorf("handler with an empty first entry = %q", got)
+		}
+		if got := macHTTPSHandler([]byte("not json")); got != "" {
+			t.Errorf("bad input gave %q", got)
+		}
+	})
 }
 
 func TestPreferringPutsTheDefaultBrowserFirst(t *testing.T) {
-	all := []candidate{
-		{kind: "chrome", path: "a"},
-		{kind: "edge", path: "b"},
-		{kind: "brave", path: "c"},
-		{kind: "edge", path: "d"},
-	}
-	got := preferring(all, "", "edge")
-	if want := []string{"b", "d", "a", "c"}; !samePaths(got, want) {
-		t.Errorf("preferring = %v, want order %v", got, want)
-	}
-	if got := preferring(all, "", ""); !samePaths(got, []string{"a", "b", "c", "d"}) {
-		t.Errorf("no default changed the order: %v", got)
-	}
+	tear.Check(t, func(t *tear.T) {
+		all := []candidate{
+			{kind: "chrome", path: "a"},
+			{kind: "edge", path: "b"},
+			{kind: "brave", path: "c"},
+			{kind: "edge", path: "d"},
+		}
+		got := preferring(all, "", "edge")
+		if want := []string{"b", "d", "a", "c"}; !samePaths(got, want) {
+			t.Errorf("preferring = %v, want order %v", got, want)
+		}
+		if got := preferring(all, "", ""); !samePaths(got, []string{"a", "b", "c", "d"}) {
+			t.Errorf("no default changed the order: %v", got)
+		}
 
-	installs := []candidate{
-		{kind: "firefox", path: "native"},
-		{kind: "firefox", path: "flatpak", desktopID: "org.mozilla.firefox.desktop"},
-		{kind: "firefox", path: "snap", desktopID: "firefox_firefox.desktop"},
-		{kind: "chrome", path: "chrome"},
-	}
-	got = preferring(installs, "org.mozilla.firefox.desktop", "firefox")
-	if want := []string{"flatpak", "native", "snap", "chrome"}; !samePaths(got, want) {
-		t.Errorf("a Flatpak default gave %v, want order %v", got, want)
-	}
-	got = preferring(installs, "firefox_firefox.desktop", "firefox")
-	if want := []string{"snap", "native", "flatpak", "chrome"}; !samePaths(got, want) {
-		t.Errorf("a Snap default gave %v, want order %v", got, want)
-	}
-	got = preferring(installs, "firefox.desktop", "firefox")
-	if want := []string{"native", "flatpak", "snap", "chrome"}; !samePaths(got, want) {
-		t.Errorf("a native default gave %v, want order %v", got, want)
-	}
+		installs := []candidate{
+			{kind: "firefox", path: "native"},
+			{kind: "firefox", path: "flatpak", desktopID: "org.mozilla.firefox.desktop"},
+			{kind: "firefox", path: "snap", desktopID: "firefox_firefox.desktop"},
+			{kind: "chrome", path: "chrome"},
+		}
+		got = preferring(installs, "org.mozilla.firefox.desktop", "firefox")
+		if want := []string{"flatpak", "native", "snap", "chrome"}; !samePaths(got, want) {
+			t.Errorf("a Flatpak default gave %v, want order %v", got, want)
+		}
+		got = preferring(installs, "firefox_firefox.desktop", "firefox")
+		if want := []string{"snap", "native", "flatpak", "chrome"}; !samePaths(got, want) {
+			t.Errorf("a Snap default gave %v, want order %v", got, want)
+		}
+		got = preferring(installs, "firefox.desktop", "firefox")
+		if want := []string{"native", "flatpak", "snap", "chrome"}; !samePaths(got, want) {
+			t.Errorf("a native default gave %v, want order %v", got, want)
+		}
+	})
 }
 
 func TestStaleAgeOutlivesTheSignInTimeout(t *testing.T) {
-	if proc.StaleAge <= 2*SignInTimeout {
-		t.Errorf("proc.StaleAge = %v, want more than twice SignInTimeout %v", proc.StaleAge, SignInTimeout)
-	}
+	tear.Check(t, func(t *tear.T) {
+		if proc.StaleAge <= 2*SignInTimeout {
+			t.Errorf("proc.StaleAge = %v, want more than twice SignInTimeout %v", proc.StaleAge, SignInTimeout)
+		}
+	})
 }
 
 func samePaths(got []candidate, want []string) bool {
