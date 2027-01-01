@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Covers stay below the player bar and the top bar.** When you closed Now Playing or went back to a page, its covers could jump over both bars for a moment. A cover that a bar partly hides now fades with its page instead of flying into the page it opens.
 - **Recommended songs that you add to the queue now play with Auto-play off.** If the same song was already among the recommendations, Meiro treated your copy as a recommendation too and stopped before it.
+- **A restart no longer changes what plays next.** With a song in the queue both as your choice and as a recommendation, Meiro could stop at a different place after you opened it again.
 
 ## [0.9.11] - 2026-12-29
 

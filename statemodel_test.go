@@ -215,14 +215,6 @@ func TestRestartModelKeepsWhatPlaysNext(t *testing.T) {
 			for _, auto := range []bool{true, false} {
 				i, ok := m.q.next(auto, repeatOff)
 				j, ok2 := back.q.next(auto, repeatOff)
-				// The same song is in the queue twice, once from each side.
-				queued := false
-				for _, item := range m.q.items {
-					queued = queued || strings.HasPrefix(item.PlaylistSetID, "user") && slices.ContainsFunc(m.q.items, func(other youtube.MusicItem) bool {
-						return other.VideoID == item.VideoID && strings.HasPrefix(other.PlaylistSetID, "rec")
-					})
-				}
-				t.KnownBug((i != j || ok != ok2) && queued, "restart-forgets-queued-recommendation", "after a restart next is %d, not %d", j, i)
 				must(t, i == j && ok == ok2, "Auto-play %v: next is row %d (%v), and after a restart row %d (%v): %s, then %s", auto, i, ok, j, ok2, m, back)
 			}
 		})
