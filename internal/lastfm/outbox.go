@@ -41,8 +41,11 @@ func (s stored) scrobble() Scrobble {
 type Outbox struct {
 	path string
 
-	mu     sync.Mutex
-	items  []stored
+	mu    sync.Mutex
+	items []stored
+	// gone counts the plays that left the front, other than with Done, since
+	// the last Batch.
+	gone   int
 	writer fsutil.Writer
 }
 
@@ -70,6 +73,7 @@ func (o *Outbox) Add(s Scrobble) {
 	o.items = append(o.items, store(s))
 	if over := len(o.items) - MaxPending; over > 0 {
 		o.items = slices.Delete(o.items, 0, over)
+		o.gone += over
 	}
 	o.changedLocked()
 	o.mu.Unlock()
@@ -81,27 +85,34 @@ func (o *Outbox) Len() int {
 	return len(o.items)
 }
 
-func (o *Outbox) Batch(now time.Time) []Scrobble {
+// Batch returns the oldest plays, and how many plays that an earlier Batch may
+// have returned left the outbox since, because they were too old or too many.
+func (o *Outbox) Batch(now time.Time) (batch []Scrobble, gone int) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	cutoff := now.Add(-MaxAge).Unix()
 	if n := len(o.items); n > 0 {
 		o.items = slices.DeleteFunc(o.items, func(s stored) bool { return s.StartedUnix < cutoff })
 		if len(o.items) != n {
+			o.gone += n - len(o.items)
 			o.changedLocked()
 		}
 	}
-	batch := make([]Scrobble, 0, min(len(o.items), MaxBatch))
+	batch = make([]Scrobble, 0, min(len(o.items), MaxBatch))
 	for _, s := range o.items[:min(len(o.items), MaxBatch)] {
 		batch = append(batch, s.scrobble())
 	}
-	return batch
+	gone, o.gone = o.gone, 0
+	return batch, gone
 }
 
+// Done removes the first n plays of the last Batch. Some of them may have left
+// already, when a play came while the outbox was full.
 func (o *Outbox) Done(n int) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	n = min(n, len(o.items))
+	n = min(n-o.gone, len(o.items))
+	o.gone = 0
 	if n <= 0 {
 		return
 	}

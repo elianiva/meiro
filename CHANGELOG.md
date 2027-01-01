@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Shuffle play leaves shuffle as it was when the playlist does not open.** The shuffle button turned on, but the current queue stayed in order.
 - **An edit of `accountAudio` in the settings file now applies at once.** Settings showed the new value, but Meiro kept playing audio the old way.
 - **You can change your mind while Meiro switches channels.** If you choose the channel you were on again, Meiro stays there. It switched anyway.
+- **Meiro no longer loses a scrobble when 2,000 plays wait to be sent.** A song that played during a send could remove an unsent play from the list.
 
 ## [0.9.11] - 2026-12-29
 

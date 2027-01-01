@@ -21,7 +21,8 @@ func TestOutboxKeepsNewestPlaysWithinTheCapAndWindow(t *testing.T) {
 			model = append(model, s)
 			model = model[max(0, len(model)-MaxPending):]
 		}
-		if kept, batch := slices.DeleteFunc(model, func(s Scrobble) bool { return s.Started.Unix() < now.Add(-MaxAge).Unix() }), o.Batch(now); o.Len() != len(kept) || !slices.EqualFunc(batch, kept[:min(len(kept), MaxBatch)], func(a, b Scrobble) bool { return a.Started.Equal(b.Started) }) {
+		batch, _ := o.Batch(now)
+		if kept := slices.DeleteFunc(model, func(s Scrobble) bool { return s.Started.Unix() < now.Add(-MaxAge).Unix() }); o.Len() != len(kept) || !slices.EqualFunc(batch, kept[:min(len(kept), MaxBatch)], func(a, b Scrobble) bool { return a.Started.Equal(b.Started) }) {
 			t.Fatalf("batch = %d, len = %d; kept = %d", len(batch), o.Len(), len(kept))
 		}
 	})
@@ -34,7 +35,8 @@ func TestOutboxToleratesBadFile(t *testing.T) {
 		o := OpenOutbox(path)
 		o.Add(Scrobble{Track: Track{Artist: "A", Title: "x"}, Started: time.Unix(1_700_000_000, 0)})
 		o.Wait()
-		if o.Len() != 1 || OpenOutbox(path).Len() != 1 || OpenOutbox(path).Batch(time.Unix(1_700_000_100, 0))[0].Title != "x" {
+		saved, _ := OpenOutbox(path).Batch(time.Unix(1_700_000_100, 0))
+		if o.Len() != 1 || len(saved) != 1 || saved[0].Title != "x" {
 			t.Fatalf("bad file left %d plays in the outbox", o.Len())
 		}
 	})

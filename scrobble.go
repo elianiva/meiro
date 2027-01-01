@@ -302,7 +302,8 @@ func deliver(ctx context.Context, send func(context.Context, []lastfm.Scrobble) 
 	var rejected int // plays at the front of the outbox that were rejected
 	var rejection error
 	for {
-		waiting := outbox.Batch(now())
+		waiting, gone := outbox.Batch(now())
+		rejected = max(rejected-gone, 0)
 		if rejected > 0 && rejected >= min(len(waiting), maxRejected) {
 			return rejection
 		}

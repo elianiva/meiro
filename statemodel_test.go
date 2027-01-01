@@ -107,11 +107,10 @@ func TestOutboxModelLosesNoPlay(t *testing.T) {
 	tear.Check(t, func(t *tear.T) {
 		box, now, made := &lastfm.Outbox{}, time.Unix(1_800_000_000, 0), 0
 		trimmed, taken, refused := map[string]bool{}, map[string]bool{}, map[string]bool{}
-		sending, trimmedWhileSending := false, false
+		sending := false
 		play := func() {
 			if box.Len() == lastfm.MaxPending {
-				trimmed[box.Batch(now)[0].Title] = true
-				trimmedWhileSending = trimmedWhileSending || sending
+				trimmed[strconv.Itoa(made-box.Len()+1)] = true // plays leave from the front only
 			}
 			made++
 			box.Add(lastfm.Scrobble{Track: lastfm.Track{Artist: "x", Title: strconv.Itoa(made), Duration: time.Minute}, Started: now})
@@ -189,7 +188,6 @@ func TestOutboxModelLosesNoPlay(t *testing.T) {
 				}
 			}
 			gone := made - box.Len()
-			t.KnownBug(gone > known && trimmedWhileSending, "full-outbox-drops-unsent-play", "%d plays left the outbox, and %d had a reason to", gone, known)
 			must(t, gone <= known, "%d plays left the outbox, and %d had a reason to", gone, known)
 		})
 	})
