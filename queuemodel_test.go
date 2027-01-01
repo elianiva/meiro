@@ -113,13 +113,6 @@ func TestQueueModelEditsKeepTheSongPlaying(t *testing.T) {
 			if goes || now.PlaylistSetID == playing {
 				return
 			}
-			again := 0
-			for _, item := range m.q.items {
-				if item.VideoID == now.VideoID {
-					again++
-				}
-			}
-			m.t.KnownBug(action == "shuffle" && again > 1, "unshuffle-other-copy", "%s moved the song playing from %s: %s", action, playing, m)
 			m.t.Fatalf("%s moved the song playing from %s: %s", action, playing, m)
 		}
 		return func() {}

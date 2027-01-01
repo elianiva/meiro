@@ -540,38 +540,37 @@ func (q *queueData) restoreQueue() {
 	if limit == 0 {
 		return
 	}
-	playing := ""
-	if q.index >= 0 && q.index < limit {
-		playing = q.items[q.index].VideoID
-	}
 	// places are where each song still is in the shuffled queue, first to last.
 	places := make(map[string][]int, limit)
 	for i, queued := range q.items[:limit] {
 		places[queued.VideoID] = append(places[queued.VideoID], i)
 	}
-	ordered := make([]youtube.MusicItem, 0, limit)
+	order := make([]int, 0, limit)
 	taken := make([]bool, limit)
 	for _, want := range q.shuffleKept {
-		if at := places[want.VideoID]; len(at) > 0 {
-			ordered = append(ordered, q.items[at[0]])
-			taken[at[0]], places[want.VideoID] = true, at[1:]
+		at := places[want.VideoID]
+		if len(at) == 0 {
+			continue
+		}
+		// Copies of a song in a playlist have a PlaylistSetID each.
+		n := max(slices.IndexFunc(at, func(i int) bool { return q.items[i].PlaylistSetID == want.PlaylistSetID }), 0)
+		order = append(order, at[n])
+		taken[at[n]] = true
+		places[want.VideoID] = slices.Delete(at, n, n+1)
+	}
+	for i := range limit {
+		if !taken[i] {
+			order = append(order, i)
 		}
 	}
-	for i, queued := range q.items[:limit] {
-		if !taken[i] {
-			ordered = append(ordered, queued)
-		}
+	ordered := make([]youtube.MusicItem, 0, limit)
+	for _, i := range order {
+		ordered = append(ordered, q.items[i])
 	}
 	copy(q.items[:limit], ordered)
 	q.shuffleKept = q.shuffleKept[:0]
-	if playing == "" {
-		return
-	}
-	for i, item := range q.items[:limit] {
-		if item.VideoID == playing {
-			q.index = i
-			break
-		}
+	if playing := slices.Index(order, q.index); playing >= 0 {
+		q.index = playing
 	}
 }
 
