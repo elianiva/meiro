@@ -33,12 +33,12 @@ const (
 //	window
 //	├─ rail            region: key hints
 //	├─ sheet           bindings: tint, title bar, now playing covering
-//	│  ├─ mode region  region: panel closed / open / closing
+//	│  ├─ page region  region: not covered by now playing
 //	│  │  ├─ top bar   persistent row; left region by page
 //	│  │  ├─ page      region: location, sign-in gate
 //	│  │  ├─ pull      region: a pull is on
 //	│  │  └─ player bar region: something is loaded
-//	│  └─ now playing  in the mode region
+//	│  └─ now playing  region: closed / open / closing
 //	├─ dialogs         one region each
 //	├─ snackbars, shortcuts
 func (a *app) view() {
@@ -242,15 +242,6 @@ func (a *app) rail(bar ui.Reader[ui.TitleBar]) {
 
 const sheetCorner = sheetInset + m3.ExtraLarge*continuousCornerReach
 
-// panelMode is how the sheet shows the page and the now playing panel.
-type panelMode uint8
-
-const (
-	pageOnly panelMode = iota
-	panelOnly
-	panelClosing // the page below the panel while it goes
-)
-
 func (a *app) sheet(bar ui.Reader[ui.TitleBar]) {
 	tint := func() s.Color { return a.scheme().SurfaceContainerLow }
 	top := func() float32 {
@@ -273,25 +264,23 @@ func (a *app) sheet(bar ui.Reader[ui.TitleBar]) {
 			}
 			return a.scheme().Surface
 		})).Children(func() {
-		region(a, "the sheet", func() panelMode {
-			switch {
-			case !a.nowPlaying.open.Get():
-				return pageOnly
-			case a.nowPlaying.closing.Get():
-				return panelClosing
-			}
-			return panelOnly
-		}, func(mode panelMode) {
-			switch mode {
-			case panelOnly:
-				a.nowPlayingView()
-			case panelClosing:
+		// The page comes back below the panel as it closes, and stays as the
+		// panel goes.
+		region(a, "the sheet", covering.Get, func(covered bool) {
+			if !covered {
 				a.sheetContents()
-				a.nowPlayingView()
-			case pageOnly:
+			}
+		})
+		type panelKey struct{ open, closing bool }
+		region(a, "the now playing panel", func() panelKey {
+			open := a.nowPlaying.open.Get()
+			return panelKey{open, open && a.nowPlaying.closing.Get()}
+		}, func(k panelKey) {
+			if !k.open {
 				a.nowPlaying.playerShown = false
-				a.sheetContents()
+				return
 			}
+			a.nowPlayingView()
 		})
 		sheetCorners(tint)
 	})

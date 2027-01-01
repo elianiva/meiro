@@ -506,6 +506,7 @@ func cardKey(item youtube.MusicItem, list string, position int) string {
 
 type cardView struct {
 	key       string
+	shelf     string
 	menu      string
 	menuLabel string
 	playLabel string
@@ -521,6 +522,7 @@ func newCardView(item youtube.MusicItem, list string, position int) cardView {
 	}
 	return cardView{
 		key:       key,
+		shelf:     list,
 		menu:      key + "-menu",
 		menuLabel: "More options for " + item.Title,
 		playLabel: label,
@@ -528,20 +530,56 @@ func newCardView(item youtube.MusicItem, list string, position int) cardView {
 	}
 }
 
-type coverMatch struct{ card string }
+// coverMatch pairs the cover of a card with the hero of the page it opens.
+// made tells apart the covers made for the same card, so that a page made anew
+// does not fly each of its covers onto itself.
+type coverMatch struct {
+	card string
+	made int
+}
 
+// cardCover is the cover that flies between its card and the page it opens.
+// box is where the card shows it.
 type cardCover struct {
 	match coverMatch
 	kind  youtube.TargetKind
 	id    string
+	box   ui.Rect
 }
 
-func (a *app) rememberCover(card string, item youtube.MusicItem) {
+// coverOf is the match of the cover being made for card on shelf: the one that
+// flew into the page opened, for it to fly back, or one of its own. MyGo starts
+// a flight before it puts back how far the page and the shelf were scrolled, so
+// a cover flies back only where neither is scrolled.
+func (a *app) coverOf(card, shelf string) coverMatch {
+	if a.cover.match.card == card && a.clearOfPlayer(a.cover.box) && ui.Untrack(func() bool {
+		return a.page.Peek().scroll.Y() == 0 && a.carousel(shelf).X() == 0
+	}) {
+		return a.cover.match
+	}
+	a.coversMade++
+	return coverMatch{card, a.coversMade}
+}
+
+// rememberCover has the cover art fly into the page that item opens. MyGo
+// paints a flying element over the whole window, the bars included, so only a
+// cover that shows whole, clear of them, flies.
+func (a *app) rememberCover(match coverMatch, item youtube.MusicItem, art ui.Element) {
 	target := item.Target()
 	if !target.Opens() || target.ID == "" {
 		return
 	}
-	a.cover = cardCover{match: coverMatch{card: card}, kind: target.Kind, id: target.ID}
+	a.cover = cardCover{}
+	// A card of the grid can sit between pixels, so what shows is rounded.
+	box, shown := art.Bounds(), art.Shown()
+	if shown.W > box.W-1 && shown.H > box.H-1 && a.clearOfPlayer(box) {
+		a.cover = cardCover{match: match, kind: target.Kind, id: target.ID, box: box}
+	}
+}
+
+// clearOfPlayer reports whether box is above the player bar.
+func (a *app) clearOfPlayer(box ui.Rect) bool {
+	return box.Y+box.H <= a.ctx.Size().Peek().Height-sheetInset-ui.Untrack(a.clearance)
 }
 
 func hoverOpacity(hovered bool) float32 {
@@ -725,13 +763,14 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue func() []youtube
 		s.Background(func() s.Color {
 			return m3.Layer(sc.Surface(), sc.OnSurface(), hoverOpacity(hov.Get() || card.FocusVisible()))
 		})).Label(item.Title)
-	var menuButton ui.Element
+	var menuButton, art ui.Element
+	cover := a.coverOf(key, view.shelf)
 	card.OnClick(a.on(func() {
 		if isNewPlaylist(item) {
 			a.openNewPlaylist(youtube.MusicItem{})
 			return
 		}
-		a.rememberCover(key, item)
+		a.rememberCover(cover, item, art)
 		a.activate(item, queue())
 	}))
 	if hasMenu {
@@ -740,7 +779,7 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue func() []youtube
 	}
 	card.Children(func() {
 		radius := artRadius(item, m3.ExtraLarge)
-		art := a.art(item.Thumbnail, 256, cardArt, radius, func() {
+		art = a.art(item.Thumbnail, 256, cardArt, radius, func() {
 			if isNewPlaylist(item) {
 				ui.Box().Style(s.Width(cardArt), s.Height(cardArt), s.Radius(radius), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Background(sc.SurfaceContainerHighest), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					ui.Icon(m3.IconAdd).Style(s.FontSize(max(cardArt*0.4, 18)), s.TextColor(sc.OnSurfaceVariant))
@@ -787,7 +826,7 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue func() []youtube
 			}
 		})
 		if item.Target().Opens() {
-			art.Style(ui.Animate(&ui.Transition{Animation: ui.Snappy, Match: coverMatch{card: key}, Position: true, Size: true, Colors: true, Shadow: true, Fly: true}))
+			art.Style(ui.Animate(&ui.Transition{Animation: ui.Snappy, Match: cover, Position: true, Size: true, Colors: true, Shadow: true, Fly: true}))
 		}
 		ui.Column().Style(s.Width(cardWidth), s.NoShrink(true), s.Padding(0, 16, 0, 16), s.Gap(2)).Children(func() {
 			m3.EmphasizedText(m3.TitleSmall, item.Title).Style(s.Width(cardWidth-32), s.SingleLine(true), s.TextColor(sc.OnSurface))
@@ -797,6 +836,7 @@ func (a *app) card(item youtube.MusicItem, view cardView, queue func() []youtube
 		})
 		if hasMenu {
 			ui.Show(menuOpen, func() {
+				a.rememberCover(cover, item, art)
 				a.cardMenu(a.menu.anchor(view.menu, menuButton), view.menu, item, queue())
 			})
 		}
@@ -818,9 +858,10 @@ func (a *app) speedDialCard(item youtube.MusicItem, view cardView, queue []youtu
 	shown := func() bool { return hov.Get() || tile.FocusWithin() }
 	hasMenu := kind != youtube.TargetNone
 	tile.Style(s.Width(speedDialTile), s.Height(speedDialTile), s.NoShrink(true), s.Radius(radius), s.Overflow(s.Clip), s.Cursor(s.CursorPointer)).Label(item.Title)
-	var menuButton ui.Element
+	var menuButton, art ui.Element
+	cover := a.coverOf(key, view.shelf)
 	tile.OnClick(a.on(func() {
-		a.rememberCover(key, item)
+		a.rememberCover(cover, item, art)
 		a.activate(item, queue)
 	}))
 	if hasMenu {
@@ -828,7 +869,7 @@ func (a *app) speedDialCard(item youtube.MusicItem, view cardView, queue []youtu
 		a.menuShortcut(tile, view.menu)
 	}
 	tile.Children(func() {
-		art := a.art(item.Thumbnail, 320, speedDialTile, radius, func() {
+		art = a.art(item.Thumbnail, 320, speedDialTile, radius, func() {
 			// Bottom scrim keeps the overlaid title readable over any artwork.
 			ui.Box().Style(s.Width(speedDialTile), s.Height(speedDialTile), s.Radius(radius), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft),
 				s.Dynamic(func() s.Attr {
@@ -886,10 +927,11 @@ func (a *app) speedDialCard(item youtube.MusicItem, view cardView, queue []youtu
 			}
 		})
 		if item.Target().Opens() {
-			art.Style(ui.Animate(&ui.Transition{Animation: ui.Snappy, Match: coverMatch{card: key}, Position: true, Size: true, Colors: true, Shadow: true, Fly: true}))
+			art.Style(ui.Animate(&ui.Transition{Animation: ui.Snappy, Match: cover, Position: true, Size: true, Colors: true, Shadow: true, Fly: true}))
 		}
 		if hasMenu {
 			ui.Show(menuOpen, func() {
+				a.rememberCover(cover, item, art)
 				a.cardMenu(a.menu.anchor(view.menu, menuButton), view.menu, item, queue)
 			})
 		}

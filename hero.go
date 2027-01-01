@@ -9,6 +9,9 @@ import (
 	"github.com/elianiva/meiro/youtube"
 )
 
+// heroTop is the room above the hero's picture.
+const heroTop = 8
+
 type heroKey struct {
 	d      detail
 	r      *route
@@ -39,7 +42,7 @@ func (a *app) heroBody(k heroKey) {
 	if k.narrow {
 		artSize, gap, titleRole, buttons = 150, 20, m3.HeadlineMedium, m3.Small40
 	}
-	ui.Row().Style(s.Padding(8, pageGutter, 28), s.Gap(gap), s.Align(s.End), s.Dynamic(func() s.Attr { return ui.GradientFill(ui.LinearGradient{From: wash(), To: sc.Surface(), Angle: 180}) })).Children(func() {
+	ui.Row().Style(s.Padding(heroTop, pageGutter, 28), s.Gap(gap), s.Align(s.End), s.Dynamic(func() s.Attr { return ui.GradientFill(ui.LinearGradient{From: wash(), To: sc.Surface(), Angle: 180}) })).Children(func() {
 		art := a.art(d.art, 448, artSize, artRadius, func() {
 			catcher := ui.ButtonBase().Key("hero-art").Style(s.Width(artSize), s.Height(artSize), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Radius(artRadius), s.Background(s.Transparent)).Label("More options for " + d.title)
 			catcher.OnPointer(a.menuPointer(catcher, "hero"))

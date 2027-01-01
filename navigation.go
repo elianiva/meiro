@@ -229,6 +229,10 @@ func (a *app) onNavigate() {
 	page, cached := a.pages.Get(location)
 	if a.location != "" {
 		a.keepPage(a.location, a.page.Peek())
+		left, id := a.routeAt(a.location)
+		if left.target == a.cover.kind && id == a.cover.id && a.page.Peek().scroll.Y() > heroTop {
+			a.cover = cardCover{} // under the top bar, it does not fly back
+		}
 	}
 	a.detailFilter, a.detailSearchOpen, a.detailSearchHadFocus, a.detailSort, a.detailSortOpen = "", false, false, playlistSort{}, false
 	a.detailCompact.Set(false)

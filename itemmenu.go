@@ -2,7 +2,6 @@ package main
 
 import (
 	"strconv"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -114,7 +113,6 @@ func (m *itemMenu) anchor(key string, button ui.Element) ui.Element {
 
 func (a *app) cardMenu(anchor ui.Element, key string, item youtube.MusicItem, queue []youtube.MusicItem) {
 	c := ui.Current()
-	a.rememberCover(strings.TrimSuffix(key, "-menu"), item)
 	target := item.Target()
 	if target.Kind == youtube.TargetTrack {
 		a.songMenu(anchor, key, item, songOptions{})

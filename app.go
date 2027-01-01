@@ -135,6 +135,7 @@ type app struct {
 	detailSortOpen                 bool
 	menu                           itemMenu
 	cover                          cardCover
+	coversMade                     int
 	playerCover                    coverState
 	miniCover                      coverState
 

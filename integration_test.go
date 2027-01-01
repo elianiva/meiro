@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"net/url"
@@ -1313,6 +1315,113 @@ func TestAnAlbumCoverFliesFromItsCard(t *testing.T) {
 	u.frames(5)
 	landed := u.find("More options for Deep Focus")
 	u.must(landed.X-rest.X >= -2 && landed.X-rest.X <= 2 && landed.Y-rest.Y >= -2 && landed.Y-rest.Y <= 2, "the cover landed at %.0f,%.0f, not at %.0f,%.0f", landed.X, landed.Y, rest.X, rest.Y)
+}
+
+// shelvesMusic serves a home page of shelves that scroll both ways, whose cards
+// open a long playlist.
+type shelvesMusic struct{ fakeMusic }
+
+func (m shelvesMusic) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := m.fakeMusic.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+	body, err := io.ReadAll(response.Body)
+	if string(body) == homeResponse {
+		var shelves []string
+		for i := range 4 {
+			var cards []string
+			for j := range 9 {
+				cards = append(cards, fmt.Sprintf(`{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Card %d-%d"}]},"thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://img.test/%d%d=w544-h544-l90-rj"}]}}},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLPL_paginated"}}}}`, i, j, i, j))
+			}
+			shelves = append(shelves, fmt.Sprintf(`{"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Shelf %d"}]}}},"contents":[%s]}}`, i, strings.Join(cards, ",")))
+		}
+		body = []byte(`{"contents":{"sectionListRenderer":{"contents":[` + strings.Join(shelves, ",") + `]}}}`)
+	}
+	response.Body = io.NopCloser(bytes.NewReader(body))
+	return response, err
+}
+
+func TestCoversStayBelowTheBars(tb *testing.T) {
+	rootUICheck(tb, func(t *rapid.T, r *rootUIRapidTB) {
+		scroll := rapid.Float32Range(0, 260).Draw(t, "scroll")
+		sideways := rapid.SampledFrom([]float32{0, 300}).Draw(t, "sideways")
+		shelf := rapid.IntRange(0, 2).Draw(t, "shelf")
+		heroScroll := rapid.SampledFrom([]float32{0, 60}).Draw(t, "hero scroll")
+		openCard := rapid.Bool().Draw(t, "open a card")
+
+		a, _ := playbackApp(r)
+		a.thumbs.Close()
+		var art artFlag
+		a.thumbs = artwork.New(&http.Client{Transport: redArt{R: 255, B: 255}}, art.loaded)
+		r.Cleanup(a.thumbs.Close)
+		a.account.public = youtube.NewClient(youtube.Options{HTTPClient: &http.Client{Transport: shelvesMusic{}}})
+		a.current.Set(youtube.MusicItem{VideoID: "playing", Title: "Playing"})
+		a.router.Push("/home")
+		tt := newTester(r, a.view, 1000, 700)
+		settle := func() {
+			art.pump(a)
+			tt.Advance(time.Second)
+			tt.Frame()
+		}
+		// covered counts the cover pixels on the rail, the top bar and the
+		// player bar, in the part it covers from the start of its slide in.
+		covered := func() (n int) {
+			img := tt.Image()
+			for _, bar := range []image.Rectangle{image.Rect(0, 0, 94, 700), image.Rect(130, 10, 960, 76), image.Rect(200, 640, 960, 670)} {
+				for y := bar.Min.Y; y < bar.Max.Y; y += 4 {
+					for x := bar.Min.X; x < bar.Max.X; x += 4 {
+						if c := img.RGBAAt(x, y); c.R > 200 && c.G < 80 && c.B > 200 {
+							n++
+						}
+					}
+				}
+			}
+			return n
+		}
+		watch := func(what string) {
+			for frame := range 6 {
+				tt.Advance(35 * time.Millisecond)
+				tt.Frame()
+				n := covered()
+				r.must(n == 0, "%s: covers paint over the bars in frame %d (%d pixels)", what, frame, n)
+			}
+			settle()
+		}
+		frameUntil(r, tt, "the covers did not load", func() bool {
+			art.pump(a)
+			c := tt.Image().RGBAAt(200, 200)
+			return c.R > 200 && c.G < 80 && c.B > 200
+		})
+		tt.Scroll(ui.Point{X: 600, Y: 400}, 0, scroll)
+		settle()
+
+		if !openCard {
+			click(r, tt, "Up next")
+			settle()
+			click(r, tt, "Close the player")
+			watch("closing the player")
+			return
+		}
+		visible := func() ui.Point {
+			card := playbackFind(r, tt, fmt.Sprintf("Card %d-3", shelf))
+			top, bottom := max(card.Y, 88), min(card.Y+cardArt, 580)
+			if top >= bottom {
+				t.Skip("the card is under a bar")
+			}
+			return ui.Point{X: card.X + 20, Y: (top + bottom) / 2}
+		}
+		tt.Scroll(visible(), sideways, 0)
+		settle()
+		tt.ClickAt(visible())
+		watch("opening a card")
+		r.must(strings.HasPrefix(a.router.Path(), "/playlist/"), "the card opened %q", a.router.Path())
+		tt.Scroll(ui.Point{X: 600, Y: 400}, 0, heroScroll)
+		settle()
+		r.must((a.page.Peek().scroll.Y() > 0) == (heroScroll > 0), "the playlist scrolled to %v, want %v", a.page.Peek().scroll.Y(), heroScroll)
+		a.router.Back()
+		watch("going back")
+	})
 }
 
 func TestSearchSuggestionsReadAsAList(t *testing.T) {

@@ -506,11 +506,13 @@ func (a *app) topResult(item youtube.MusicItem) {
 	menuKey := key + "-menu"
 	hov := ui.NewSignal(false)
 	opening := ui.NewMemo(func() bool { a.pageRev(); return a.isOpening(key) })
+	var art ui.Element
+	cover := a.coverOf(key, "")
 	card := ui.ButtonBase().Key(key)
 	card.OnHover(func(in bool) { hov.Set(in) })
 	card.Style(s.Padding(8), s.Margin(0, pageGutter-8), s.Gap(20), s.Radius(m3.ExtraLarge), s.Align(s.Center), s.Cursor(s.CursorPointer), stateLayer).
 		Label(item.Title).OnClick(a.on(func() {
-		a.rememberCover(key, item)
+		a.rememberCover(cover, item, art)
 		a.activate(item, a.page.Peek().playable)
 		a.page.Peek().touch()
 	}))
@@ -518,7 +520,7 @@ func (a *app) topResult(item youtube.MusicItem) {
 	hasMenu := target.Kind != youtube.TargetNone
 	menuOpened := a.menuOpen(menuKey)
 	card.Children(func() {
-		art := a.art(item.Thumbnail, 256, 132, artRadius(item, m3.LargeIncreased), func() {
+		art = a.art(item.Thumbnail, 256, 132, artRadius(item, m3.LargeIncreased), func() {
 			ui.Show(opening, func() {
 				ui.Box().Style(s.Width(132), s.Height(132), s.Radius(artRadius(item, m3.LargeIncreased)), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Align(s.Center), s.Justify(s.Center), s.Background(m3.Alpha(sc.Scrim, 0.45))).Children(func() {
 					m3.LoadingIndicatorIn(28, s.RGB(255, 255, 255))
@@ -542,7 +544,7 @@ func (a *app) topResult(item youtube.MusicItem) {
 			})
 		})
 		if target.Opens() {
-			art.Style(ui.Animate(&ui.Transition{Animation: ui.Snappy, Match: coverMatch{card: key}, Position: true, Size: true, Colors: true, Shadow: true}))
+			art.Style(ui.Animate(&ui.Transition{Animation: ui.Snappy, Match: cover, Position: true, Size: true, Colors: true, Shadow: true}))
 		}
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
 			m3.EmphasizedText(m3.HeadlineSmall, item.Title).Style(s.MaxLines(2), s.TextColor(sc.OnSurface))
@@ -572,6 +574,7 @@ func (a *app) topResult(item youtube.MusicItem) {
 				if menuButton != (ui.Element{}) {
 					anchor = menuButton
 				}
+				a.rememberCover(cover, item, art)
 				a.cardMenu(a.menu.anchor(menuKey, anchor), menuKey, item, a.page.Peek().playable)
 			})
 		}
