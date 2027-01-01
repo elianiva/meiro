@@ -87,11 +87,10 @@ func TestRedactsSecrets(t *testing.T) {
 func TestRedactsEveryFormOfASecret(t *testing.T) {
 	tear.Check(t, func(t *tear.T) {
 		key := tear.SampledFrom([]string{"access_token", "token", "api_key", "password", "client_secret", "SAPISID", "__Secure-3PSID", "Cookie", "Authorization"}).Draw(t, "key")
-		form := tear.SampledFrom([]string{`K=V`, `K: V`, `map[K:V]`, `map[K:[V]]`, `{"K":"V"}`, `{"K": "V"}`, `K="V"`, `K:"V"`}).Draw(t, "form")
+		form := tear.SampledFrom([]string{`K=V`, `K: V`, `map[K:V]`, `map[K:[V]]`, `{"K":"V"}`, `{"K": "V"}`, `K="V"`, `K:"V"`, `K='V'`, `K="a V"`, `{"K":"a\"V"}`, `"{\"K\":\"V\"}"`}).Draw(t, "form")
 		in := strings.NewReplacer("K", key, "V", "hunter2").Replace(form)
 		got := Redact(in)
 		leaks := strings.Contains(got, "hunter2")
-		t.KnownBug(leaks && strings.Contains(form, `"`), "redact-misses-quoted-secrets", "Redact(%q) = %q", in, got)
 		t.KnownBug(leaks && strings.HasSuffix(key, "SID"), "redact-misses-session-cookie-after-colon", "Redact(%q) = %q", in, got)
 		if leaks {
 			t.Fatalf("Redact(%q) = %q", in, got)

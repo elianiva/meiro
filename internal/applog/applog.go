@@ -118,11 +118,16 @@ func (t tee) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// quoted matches a value in quotes, which may hold spaces. Quotes with a
+// backslash come from JSON inside a string.
+const quoted = `\\+"[^"\\]*|"(?:[^"\\]|\\.)*"?|'[^']*'?`
+
+// secretPatterns match a key, which may end in a quote, and its value.
 var secretPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)\b((?:set-)?cookie|authorization|proxy-authorization)(\s*[:=]\s*)[^\r\n]*`),
-	regexp.MustCompile(`\b((?:__Secure-|__Host-)?(?:[1-3]P)?(?:SAPISID|APISID|SID|HSID|SSID|SIDCC|LOGIN_INFO|PSID|PSIDCC|PSIDTS|PAPISID))(=)[^;\s"']+`),
-	regexp.MustCompile(`(?i)\b(SAPISID(?:[13]P)?HASH)(\s*[:=]\s*|\s+)[^\s,;"'&]+`),
-	regexp.MustCompile(`(?i)\b([\w-]*(?:token|secret|password|passwd|api[_-]?key))(\s*[:=]\s*)[^\s,;"'&]+`),
+	regexp.MustCompile(`(?i)\b((?:set-)?cookie|authorization|proxy-authorization)(\\*["']?\s*[:=]\s*)[^\r\n]*`),
+	regexp.MustCompile(`\b((?:__Secure-|__Host-)?(?:[1-3]P)?(?:SAPISID|APISID|SID|HSID|SSID|SIDCC|LOGIN_INFO|PSID|PSIDCC|PSIDTS|PAPISID))(\\*["']?\s*=\s*)(?:` + quoted + `|[^;\s"']+)`),
+	regexp.MustCompile(`(?i)\b(SAPISID(?:[13]P)?HASH)(\\*["']?\s*[:=]\s*|\s+)(?:` + quoted + `|[^\s,;"'&]+)`),
+	regexp.MustCompile(`(?i)\b([\w-]*(?:token|secret|password|passwd|api[_-]?key))(\\*["']?\s*[:=]\s*)(?:` + quoted + `|[^\s,;"'&]+)`),
 }
 
 const Redacted = "<redacted>"
