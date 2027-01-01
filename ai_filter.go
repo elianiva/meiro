@@ -233,20 +233,10 @@ func (a *app) sayExcluded(item youtube.MusicItem) {
 func (a *app) skipExcluded(item youtube.MusicItem) {
 	a.sayExcluded(item)
 	reason, _ := a.excludedReason(item)
+	more := true
 	for range a.queue.len() {
-		next, ok := a.queue.next(a.settings.AutoPlay, a.repeat.Peek())
-		if !ok {
-			if a.settings.AutoPlay && a.aiRefills < maxAIRefills {
-				a.aiRefills++
-				a.playErr.Set(reason)
-				a.rawPlayErr = reason
-				a.upNext.waiting = true
-				a.finishEpisodeProgress(false)
-				a.player.Stop()
-				a.syncSystemMedia()
-				a.ensureUpNext()
-				return
-			}
+		var next int
+		if next, more = a.queue.next(a.settings.AutoPlay, a.repeat.Peek()); !more {
 			break
 		}
 		candidate := a.queue.moveTo(next)
@@ -260,5 +250,14 @@ func (a *app) skipExcluded(item youtube.MusicItem) {
 	a.scrub = 0
 	a.playErr.Set(reason)
 	a.rawPlayErr = reason
+	if !more && a.settings.AutoPlay && a.aiRefills < maxAIRefills {
+		a.aiRefills++
+		a.upNext.waiting = true
+		a.finishEpisodeProgress(false)
+		a.player.Stop()
+		a.syncSystemMedia()
+		a.ensureUpNext()
+		return
+	}
 	a.stopAtQueueEnd()
 }

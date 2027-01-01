@@ -227,7 +227,6 @@ func TestPlaybackModelShowsWhatPlays(t *testing.T) {
 				m.t.Fatalf("%s plays: %s", m.playing.videoID, m)
 			}
 			if m.queue.len() > 0 && m.current.Peek().VideoID != "" && m.queue.current().VideoID != m.current.Peek().VideoID {
-				m.t.KnownBug(m.playErr.Peek() == blockedReason, "blocked-songs-split-queue-and-player", "the queue is at %s: %s", m.queue.current().VideoID, m)
 				m.t.Fatalf("the queue is at %s: %s", m.queue.current().VideoID, m)
 			}
 		}
