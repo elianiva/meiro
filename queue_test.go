@@ -18,6 +18,16 @@ func queueFail(t *tear.T, cond bool, format string, args ...any) {
 	}
 }
 
+func recommendedIDs(items []youtube.MusicItem) map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, item := range items {
+		if item.Recommended {
+			out[item.VideoID] = struct{}{}
+		}
+	}
+	return out
+}
+
 func TestQueueActionsPreserveTheModel(t *testing.T) {
 	tear.Check(t, func(t *tear.T) {
 		type modelT struct {
@@ -37,6 +47,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 			}
 			return item
 		}
+		recommended := func() map[string]struct{} { return recommendedIDs(q.items()) }
 		isGenerated := func(id string) bool { _, ok := m.generated[id]; return ok }
 		trailingGenerated := func() int {
 			start := len(m.items)
@@ -120,7 +131,7 @@ func TestQueueActionsPreserveTheModel(t *testing.T) {
 		check := func(t *tear.T) {
 			got := ids(q.items())
 			queueFail(t, !slices.Equal(got, m.items) || q.index() != m.index || q.current().VideoID != m.items[m.index], "queue %v at %d (%q); model %v at %d", got, q.index(), q.current().VideoID, m.items, m.index)
-			queueFail(t, q.recStart() != recStartAt(m.index) || !maps.Equal(q.data().generated, m.generated) || len(q.data().generated) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(q.data().generated), recStartAt(m.index), len(m.generated))
+			queueFail(t, q.recStart() != recStartAt(m.index) || !maps.Equal(recommended(), m.generated) || len(recommended()) > autoplayQueueLimit, "recStart=%d generated=%d; model %d %d", q.recStart(), len(recommended()), recStartAt(m.index), len(m.generated))
 			for row := range q.rows() {
 				want := "queue-recommendations"
 				if index, ok := q.trackAt(row); ok {
@@ -447,7 +458,7 @@ func TestAppendGeneratedSkipsVersionsVideosAndDuplicates(t *testing.T) {
 		if len(current) > len(existing) {
 			wantRec = len(existing)
 		}
-		queueFail(t, q.recStart() != wantRec || len(q.data().generated) != len(current)-len(existing), "recStart=%d generated=%d, want %d and %d", q.recStart(), len(q.data().generated), wantRec, len(current)-len(existing))
+		queueFail(t, q.recStart() != wantRec || len(recommendedIDs(q.items())) != len(current)-len(existing), "recStart=%d generated=%d, want %d and %d", q.recStart(), len(recommendedIDs(q.items())), wantRec, len(current)-len(existing))
 	})
 }
 

@@ -135,8 +135,6 @@ func TestQueueModelKeepsChosenSongsOutOfTheRecommendations(t *testing.T) {
 				if i < m.q.limit(false) || !strings.HasPrefix(item.PlaylistSetID, "user") {
 					continue
 				}
-				_, generated := m.q.generated[item.VideoID]
-				m.t.KnownBug(generated, "queued-recommendation-not-chosen", "row %d counts as a recommendation: %s", i, m)
 				m.t.Fatalf("row %d counts as a recommendation: %s", i, m)
 			}
 		}

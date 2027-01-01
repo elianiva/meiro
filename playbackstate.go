@@ -53,8 +53,7 @@ func (q *queueData) restore(s playstate.State) {
 	q.playlistMore = s.PlaylistMore
 	q.regenerate()
 	for i := len(q.items) - 1; i > q.index; i-- {
-		item := q.items[i]
-		if _, generated := q.generated[item.VideoID]; generated && item.Kind == youtube.KindVideo {
+		if item := q.items[i]; item.Recommended && item.Kind == youtube.KindVideo {
 			q.remove(i)
 		}
 	}

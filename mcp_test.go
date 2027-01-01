@@ -220,10 +220,7 @@ func TestMCPQueue(t *testing.T) {
 		base, manual := tracks("base0", "base1", "base2", "base3"), 2
 		a.queue.replace(base[0], base, 0, "test")
 		a.current.Set(base[0])
-		a.queue.edit(func(d *queueData) { d.recStart = manual })
-		for _, item := range base[manual:] {
-			a.queue.edit(func(d *queueData) { d.generated[item.VideoID] = struct{}{} })
-		}
+		a.queue.edit(func(d *queueData) { d.recStart = manual; d.regenerate() })
 		addCount := tear.IntRange(1, 5).Draw(rt, "add")
 		addIDs, added := make([]string, addCount), make([]youtube.MusicItem, addCount)
 		for i := range addIDs {

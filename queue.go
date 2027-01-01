@@ -144,7 +144,6 @@ type queueData struct {
 	items        []youtube.MusicItem
 	index        int
 	recStart     int
-	generated    map[string]struct{}
 	playNext     string
 	shuffleKept  []youtube.MusicItem
 	source       string
@@ -156,7 +155,7 @@ const noRecommendations = -1
 func (q *queueData) hasRecommendations() bool { return q.recStart != noRecommendations }
 
 func newQueueData() queueData {
-	return queueData{recStart: noRecommendations, generated: map[string]struct{}{}}
+	return queueData{recStart: noRecommendations}
 }
 
 func (q *queueData) current() youtube.MusicItem {
@@ -186,6 +185,7 @@ func (q *queueData) replace(item youtube.MusicItem, tracks []youtube.MusicItem, 
 		q.items, index = []youtube.MusicItem{item}, 0
 	}
 	q.index = index
+	q.regenerate()
 }
 
 func (q *queueData) limit(autoPlay bool) int {
@@ -243,10 +243,7 @@ func (q *queueData) moveTo(index int) youtube.MusicItem {
 // not under the divider.
 func (q *queueData) upcomingRecommendations(index int) int {
 	start := len(q.items)
-	for start > 0 {
-		if _, generated := q.generated[q.items[start-1].VideoID]; !generated {
-			break
-		}
+	for start > 0 && q.items[start-1].Recommended {
 		start--
 	}
 	switch {
@@ -271,10 +268,7 @@ func (q *queueData) insert(item youtube.MusicItem, playNext, autoPlay bool) int 
 			position = q.recStart
 		} else {
 			position = q.index + 1
-			for position < len(q.items) {
-				if _, generated := q.generated[q.items[position].VideoID]; generated {
-					break
-				}
+			for position < len(q.items) && !q.items[position].Recommended {
 				position++
 			}
 		}
@@ -282,6 +276,7 @@ func (q *queueData) insert(item youtube.MusicItem, playNext, autoPlay bool) int 
 	if playNext {
 		position = q.index + 1
 	}
+	item.Recommended = false
 	q.insertAt(item, position)
 	if playNext {
 		q.playNext = item.VideoID
@@ -354,11 +349,9 @@ func (q *queueData) removeAll(indices []int) bool {
 		if index < next || index >= len(q.items) || index == q.index {
 			continue
 		}
-		id := q.items[index].VideoID
-		if id == q.playNext {
+		if q.items[index].VideoID == q.playNext {
 			q.playNext = ""
 		}
-		delete(q.generated, id)
 		if index < q.index {
 			played++
 		}
@@ -399,7 +392,6 @@ func (q *queueData) clearUpcoming() bool {
 	q.items = slices.Clone(q.items[:q.index+1])
 	q.playNext = ""
 	q.recStart = noRecommendations
-	q.generated = map[string]struct{}{}
 	return true
 }
 
@@ -415,16 +407,20 @@ func (q *queueData) shift(index, delta int) bool {
 	return q.moveRows([]int{q.rowOf(index)}, to)
 }
 
+// regenerate marks the tracks from recStart as recommendations, and no others.
 func (q *queueData) regenerate() {
-	q.generated = map[string]struct{}{}
-	if !q.hasRecommendations() {
-		return
+	for i := range q.items {
+		q.items[i].Recommended = q.hasRecommendations() && i >= q.recStart
 	}
-	for _, item := range q.items[q.recStart:] {
-		if item.VideoID != "" {
-			q.generated[item.VideoID] = struct{}{}
+}
+
+func (q *queueData) recommended() (n int) {
+	for _, item := range q.items {
+		if item.Recommended {
+			n++
 		}
 	}
+	return n
 }
 
 const sameSongTolerance = 3 * time.Second
@@ -489,31 +485,25 @@ func (q *queueData) appendGenerated(items []youtube.MusicItem) {
 			break
 		}
 	}
-	if len(q.generated)+len(fresh) > autoplayQueueLimit && q.index > 0 {
+	if q.recommended()+len(fresh) > autoplayQueueLimit && q.index > 0 {
 		played := q.index
-		for _, queued := range q.items[:played] {
-			delete(q.generated, queued.VideoID)
-		}
 		q.items = slices.Clone(q.items[played:])
 		q.index = 0
 		if q.hasRecommendations() {
 			q.recStart = max(0, q.recStart-played)
 		}
 	}
-	for _, item := range fresh {
-		if len(q.generated) >= autoplayQueueLimit {
-			break
-		}
+	for _, item := range fresh[:min(len(fresh), max(autoplayQueueLimit-q.recommended(), 0))] {
 		if !q.hasRecommendations() {
 			q.recStart = len(q.items)
 		}
+		item.Recommended = true
 		q.items = append(q.items, item)
-		q.generated[item.VideoID] = struct{}{}
 	}
 }
 
 func (q *queueData) shuffleQueue() {
-	if _, generated := q.generated[q.current().VideoID]; generated {
+	if q.current().Recommended {
 		return
 	}
 	limit := len(q.items)
@@ -636,7 +626,7 @@ func (q *queueData) moveRows(rows []int, to int) bool {
 		// starts there, so neither side is left holding the other's rows.
 		generated := 0
 		for _, index := range indices {
-			if _, ok := q.generated[q.items[index].VideoID]; ok {
+			if q.items[index].Recommended {
 				generated++
 			}
 		}

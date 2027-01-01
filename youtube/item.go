@@ -147,10 +147,12 @@ type MusicItem struct {
 	ProgressPercent int           `json:"-"`
 	Like            LikeStatus    `json:"-"`
 	Library         *LibraryState `json:"-"`
-	Artist          string        `json:"artist,omitempty"`
-	Artists         string        `json:"artists,omitempty"`
-	Album           string        `json:"album,omitempty"`
-	Byline          *TrackByline  `json:"byline,omitempty"`
+	// Recommended marks a queue entry that Up next added, and not the user.
+	Recommended bool         `json:"-"`
+	Artist      string       `json:"artist,omitempty"`
+	Artists     string       `json:"artists,omitempty"`
+	Album       string       `json:"album,omitempty"`
+	Byline      *TrackByline `json:"byline,omitempty"`
 }
 
 type TrackByline struct {
