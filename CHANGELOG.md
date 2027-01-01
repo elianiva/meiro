@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Recommended songs that you add to the queue now play with Auto-play off.** If the same song was already among the recommendations, Meiro treated your copy as a recommendation too and stopped before it.
 - **A restart no longer changes what plays next.** With a song in the queue both as your choice and as a recommendation, Meiro could stop at a different place after you opened it again.
 - **Turning shuffle off keeps your place in the queue.** With a song in the queue twice, Meiro could jump to the other copy and then play the wrong songs next.
+- **Next no longer skips songs after you reorder the queue.** If you chose **Play next** for a song and then moved it down, Meiro jumped straight to it and passed over the songs in between.
 
 ## [0.9.11] - 2026-12-29
 

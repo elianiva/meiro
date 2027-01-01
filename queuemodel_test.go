@@ -96,9 +96,44 @@ func TestQueueModelNextGoesToTheNextRow(t *testing.T) {
 	checkQueue(t, true, func(m *queueModel) func() {
 		return func() {
 			next, ok := m.q.next(true, repeatOff)
-			m.t.KnownBug(ok && next > m.q.index+1 && m.q.playNext != "", "play-next-skips-rows", "Next goes to row %d: %s", next, m)
 			if ok != (m.q.remaining() > 0) || ok && next != m.q.index+1 {
 				m.t.Fatalf("Next goes to row %d (%v): %s", next, ok, m)
+			}
+		}
+	})
+}
+
+// The song that the user asked to play next stays next while shuffle turns on
+// or off and while the rest of a shuffled playlist loads.
+func TestShuffleKeepsTheSongToPlayNext(t *testing.T) {
+	tear.Check(t, func(t *tear.T) {
+		list := tracks("a", "b", "c", "d", "e")
+		q := newQueue()
+		start := tear.IntRange(0, len(list)-1).Draw(t, "start")
+		q.replace(list[start], list, start, "Mix")
+		on, want := false, ""
+		check := func(action string) {
+			next, ok := q.next(false, repeatOff)
+			queueFail(t, want != "" && (!ok || q.at(next).VideoID != want), "after %s, %v at %d does not play %s next", action, ids(q.items()), q.index(), want)
+		}
+		for i := range 8 {
+			switch action := tear.SampledFrom([]string{"shuffle", "play next", "rest"}).Draw(t, "action"); action {
+			case "shuffle":
+				if on = !on; on {
+					q.shuffleQueue()
+				} else {
+					q.restoreQueue()
+				}
+				check(action)
+			case "play next":
+				want = "next" + strconv.Itoa(i)
+				q.insert(tracks(want)[0], true, false)
+				check(action)
+			case "rest":
+				q.appendPlaylist(tracks("p"+strconv.Itoa(i), "q"+strconv.Itoa(i)), on)
+				if on {
+					check(action)
+				}
 			}
 		}
 	})

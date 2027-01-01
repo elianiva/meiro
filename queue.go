@@ -200,13 +200,6 @@ func (q *queueData) next(autoPlay bool, repeat repeatMode) (int, bool) {
 }
 
 func (q *queueData) nextEligible(autoPlay bool, repeat repeatMode, skipDisliked bool) (int, bool) {
-	if q.playNext != "" {
-		for i := max(q.index+1, 0); i < len(q.items); i++ {
-			if q.items[i].VideoID == q.playNext && (!skipDisliked || q.items[i].Like != youtube.Disliked) {
-				return i, true
-			}
-		}
-	}
 	limit := q.limit(autoPlay)
 	if limit == 0 || q.index >= limit {
 		return 0, false
@@ -296,7 +289,11 @@ func (q *queueData) appendPlaylist(items []youtube.MusicItem, shuffle bool) {
 		q.shuffleKept = append(q.shuffleKept, items...)
 	}
 	if shuffle && end > q.index {
-		q.items = slices.Concat(q.items[:q.index+1], shuffleInto(q.items[q.index+1:end], items), q.items[end:])
+		start := q.index + 1
+		if q.holdsPlayNext() {
+			start++
+		}
+		q.items = slices.Concat(q.items[:start], shuffleInto(q.items[start:end], items), q.items[end:])
 	} else {
 		q.items = slices.Insert(q.items, end, items...)
 		if end <= q.index {
@@ -306,6 +303,16 @@ func (q *queueData) appendPlaylist(items []youtube.MusicItem, shuffle bool) {
 	if q.hasRecommendations() {
 		q.recStart += len(items)
 	}
+}
+
+// holdsPlayNext reports whether the next track is the one the user asked to
+// play next. Shuffle, on or off, leaves it there.
+func (q *queueData) holdsPlayNext() bool {
+	if q.playNext == "" || q.remaining() < 1 {
+		return false
+	}
+	next := q.items[q.index+1]
+	return next.VideoID == q.playNext && !next.Recommended
 }
 
 // shuffleInto returns queued, in its order, with added at random places in
@@ -514,14 +521,13 @@ func (q *queueData) shuffleQueue() {
 		return
 	}
 	q.shuffleKept = append(q.shuffleKept[:0], q.items[:limit]...)
-	current := q.items[q.index]
-	rest := make([]youtube.MusicItem, 0, limit-1)
-	rest = append(rest, q.items[:q.index]...)
-	rest = append(rest, q.items[q.index+1:limit]...)
+	end := q.index + 1
+	if q.holdsPlayNext() {
+		end++
+	}
+	ordered := slices.Concat(q.items[q.index:end], q.items[:q.index], q.items[end:limit])
+	rest := ordered[end-q.index:]
 	rand.Shuffle(len(rest), func(i, j int) { rest[i], rest[j] = rest[j], rest[i] })
-	ordered := make([]youtube.MusicItem, 0, limit)
-	ordered = append(ordered, current)
-	ordered = append(ordered, rest...)
 	copy(q.items[:limit], ordered)
 	q.index = 0
 	if q.hasRecommendations() {
@@ -562,6 +568,10 @@ func (q *queueData) restoreQueue() {
 		if !taken[i] {
 			order = append(order, i)
 		}
+	}
+	if next := q.index + 1; q.holdsPlayNext() {
+		order = slices.DeleteFunc(order, func(i int) bool { return i == next })
+		order = slices.Insert(order, slices.Index(order, q.index)+1, next)
 	}
 	ordered := make([]youtube.MusicItem, 0, limit)
 	for _, i := range order {

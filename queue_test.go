@@ -471,32 +471,18 @@ func TestNextEligibleMatchesTheModel(t *testing.T) {
 		}
 		index := tear.IntRange(0, len(items)-1).Draw(t, "index")
 		recStart := tear.IntRange(-1, len(items)).Draw(t, "recStart")
-		picked := tear.IntRange(0, len(items)-1).Draw(t, "pick")
-		playNext := ""
-		if tear.Bool().Draw(t, "hasPlayNext") {
-			playNext = items[picked].VideoID
-		}
 		autoPlay, skip := tear.Bool().Draw(t, "autoPlay"), tear.Bool().Draw(t, "skip")
 		repeat := tear.SampledFrom([]repeatMode{repeatOff, repeatQueue, repeatTrack}).Draw(t, "repeat")
 		q := newQueue()
 		q.edit(func(d *queueData) { d.items, d.index, d.recStart = items, index, recStart })
-		q.edit(func(d *queueData) { d.playNext = playNext })
 		got, ok := q.nextEligible(autoPlay, repeat, skip)
 		eligible := func(i int) bool { return !skip || items[i].Like != youtube.Disliked }
 		want, wantOK := 0, false
-		if playNext != "" {
-			for i := max(index+1, 0); i < len(items); i++ {
-				if items[i].VideoID == playNext && eligible(i) {
-					want, wantOK = i, true
-					break
-				}
-			}
-		}
 		limit := len(items)
 		if !autoPlay && recStart != -1 {
 			limit = recStart
 		}
-		if !wantOK && limit != 0 && index < limit {
+		if limit != 0 && index < limit {
 			for i := index + 1; i < limit && !wantOK; i++ {
 				want, wantOK = i, eligible(i)
 			}
