@@ -238,7 +238,9 @@ func (a *app) streamAudio(item youtube.MusicItem, startAt time.Duration, changed
 	local := a.downloaded(item.VideoID)
 	log.Printf("playback: resolving video_id=%s", item.VideoID)
 	startTask(a, &a.stream, audio.ResolveTimeout, func(ctx context.Context) (resolvedAudio, error) {
-		a.player.Stop()
+		if err := a.player.StopContext(ctx); err != nil {
+			return resolvedAudio{}, err
+		}
 		wait, cancel := context.WithTimeout(ctx, loudnessWait)
 		defer cancel()
 		if requestLoudness != nil {

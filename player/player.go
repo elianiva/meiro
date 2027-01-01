@@ -228,6 +228,18 @@ func (p *Player) Stop() {
 	p.stop()
 }
 
+// StopContext stops unless ctx is over, so that a canceled start cannot stop
+// what began to play since.
+func (p *Player) StopContext(ctx context.Context) error {
+	p.ctl.Lock()
+	defer p.ctl.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p.stop()
+	return nil
+}
+
 func (p *Player) SetVolume(volume float64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

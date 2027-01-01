@@ -148,10 +148,9 @@ func (a *app) checkAIBeforePlay(item youtube.MusicItem, startAt time.Duration, c
 		a.aiAheadOf, ahead = nil, nil
 	}
 	startTask(a, &a.aiCheck, aiLookupTimeout, func(ctx context.Context) (youtube.AIDisclosure, error) {
-		if err := ctx.Err(); err != nil {
+		if err := a.player.StopContext(ctx); err != nil {
 			return youtube.AIUnknown, err
 		}
-		a.player.Stop()
 		if ahead == nil {
 			return client.AIDisclosure(ctx, videoID)
 		}
