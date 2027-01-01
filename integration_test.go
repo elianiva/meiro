@@ -251,6 +251,36 @@ func TestMergeHistory(tb *testing.T) {
 	})
 }
 
+// A shelf takes the plays of its days, also where summer time starts at
+// midnight, so that a day has no such hour.
+func TestHistoryShelvesTakeTheirDaysWhenClocksChange(t *testing.T) {
+	tear.Check(t, func(t *tear.T) {
+		zone := tear.SampledFrom([]string{"America/Havana", "America/Santiago", "Asia/Beirut", "Africa/Cairo", "America/Asuncion"}).Draw(t, "zone")
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Skip(err)
+		}
+		// The clocks change in these weeks of spring, north and south.
+		first := tear.SampledFrom([]time.Time{time.Date(2017, 9, 25, 12, 0, 0, 0, loc), time.Date(2025, 3, 1, 12, 0, 0, 0, loc), time.Date(2025, 4, 18, 12, 0, 0, 0, loc), time.Date(2025, 9, 1, 12, 0, 0, 0, loc)}).Draw(t, "first")
+		now := first.AddDate(0, 0, tear.IntRange(0, 45).Draw(t, "day"))
+		ago := tear.IntRange(0, 13).Draw(t, "ago")
+		label := "Last week"
+		switch {
+		case ago == 0:
+			label = "Today"
+		case ago == 1:
+			label = "Yesterday"
+		case ago <= 6:
+			label = "This week"
+		}
+		played := now.AddDate(0, 0, -ago)
+		got := mergeHistory([]history.Entry{{VideoID: "local", PlayedAt: played}}, []remoteShelf{{title: label, items: tracks("remote")}}, now)
+		if len(got) != 1 || len(got[0].Items) != 2 {
+			t.Fatalf("in %s on %v, the play of %v is not in %q: %+v", zone, now, played, label, got)
+		}
+	})
+}
+
 func TestHistoryBucket(tb *testing.T) {
 	loc := time.FixedZone("UTC+7", 7*60*60)
 	months := []string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}

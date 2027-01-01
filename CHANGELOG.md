@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Meiro no longer loses a scrobble when 2,000 plays wait to be sent.** A song that played during a send could remove an unsent play from the list.
 - **A song that you remove and download again keeps its audio.** Meiro could delete the new file along with the old one, and the song then no longer played offline.
 - **Listening statistics put each play on the right day after you change time zone.** Plays from your earlier time zone could show on the day before or after.
+- **History and statistics show the right dates around a clock change at midnight.** In countries such as Chile, Egypt, and Lebanon, a day could appear under the date before, or as a second **Yesterday**.
 
 ## [0.9.11] - 2026-12-29
 

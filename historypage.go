@@ -160,14 +160,15 @@ func mergeHistory(local []history.Entry, remote []remoteShelf, now time.Time) []
 
 	// A shelf with a title we do not know has no date. Keep it in YouTube's
 	// order by placing it after the oldest day of the shelf above it.
-	previousStart := dayStart(now)
+	previousStart := now
 	for _, s := range sections {
 		if s.known {
 			previousStart = s.start
 			continue
 		}
-		s.end = previousStart.AddDate(0, 0, -1)
-		s.start = s.end.AddDate(0, 0, -29)
+		y, m, d := previousStart.Date()
+		s.end = history.StartOfDay(y, m, d-1, now.Location())
+		s.start = history.StartOfDay(y, m, d-30, now.Location())
 		previousStart = s.start
 	}
 	sort.SliceStable(sections, func(i, j int) bool {
@@ -215,55 +216,50 @@ func mergeHistory(local []history.Entry, remote []remoteShelf, now time.Time) []
 // historyBucket turns a YouTube shelf title into the days it covers. It returns
 // false for a title it cannot place, such as a language other than English.
 func historyBucket(label string, now time.Time) (time.Time, time.Time, bool) {
-	today := dayStart(now)
+	y, m, d := now.Date()
+	day := func(y int, m time.Month, d int) time.Time { return history.StartOfDay(y, m, d, now.Location()) }
 	switch strings.ToLower(strings.TrimSpace(label)) {
 	case "today":
-		return today, today, true
+		return day(y, m, d), day(y, m, d), true
 	case "yesterday":
-		day := today.AddDate(0, 0, -1)
-		return day, day, true
+		return day(y, m, d-1), day(y, m, d-1), true
 	case "this week":
-		return today.AddDate(0, 0, -6), today.AddDate(0, 0, -2), true
+		return day(y, m, d-6), day(y, m, d-2), true
 	case "last week":
-		return today.AddDate(0, 0, -13), today.AddDate(0, 0, -7), true
+		return day(y, m, d-13), day(y, m, d-7), true
 	case "this month":
-		start := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
-		end := today.AddDate(0, 0, -2)
+		start, end := day(y, m, 1), day(y, m, d-2)
 		return start, end, !end.Before(start)
 	case "last month":
-		thisMonth := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
-		return thisMonth.AddDate(0, -1, 0), thisMonth.AddDate(0, 0, -1), true
+		return day(y, m-1, 1), day(y, m, 0), true
 	case "this year":
-		start := time.Date(today.Year(), 1, 1, 0, 0, 0, 0, today.Location())
-		end := today.AddDate(0, 0, -2)
+		start, end := day(y, 1, 1), day(y, m, d-2)
 		return start, end, !end.Before(start)
 	case "last year":
-		return time.Date(today.Year()-1, 1, 1, 0, 0, 0, 0, today.Location()),
-			time.Date(today.Year()-1, 12, 31, 0, 0, 0, 0, today.Location()), true
+		return day(y-1, 1, 1), day(y-1, 12, 31), true
 	}
-	if start, ok := historyMonth(strings.TrimSpace(label), now); ok {
-		return start, start.AddDate(0, 1, -1), true
+	if y, m, ok := historyMonth(strings.TrimSpace(label), now); ok {
+		return day(y, m, 1), day(y, m+1, 0), true
 	}
 	return time.Time{}, time.Time{}, false
 }
 
-func historyMonth(label string, now time.Time) (time.Time, bool) {
-	loc := now.Location()
+func historyMonth(label string, now time.Time) (int, time.Month, bool) {
 	for _, layout := range []string{"January 2006", "Jan 2006", "January", "Jan"} {
-		parsed, err := time.ParseInLocation(layout, label, loc)
+		parsed, err := time.Parse(layout, label)
 		if err != nil {
 			continue
 		}
+		year := parsed.Year()
 		if layout == "January" || layout == "Jan" {
-			year := now.Year()
+			year = now.Year()
 			if parsed.Month() > now.Month() {
 				year--
 			}
-			parsed = time.Date(year, parsed.Month(), 1, 0, 0, 0, 0, loc)
 		}
-		return parsed, true
+		return year, parsed.Month(), true
 	}
-	return time.Time{}, false
+	return 0, 0, false
 }
 
 func historyDayLabel(day, now time.Time) string {
@@ -277,11 +273,6 @@ func historyDayLabel(day, now time.Time) string {
 		return day.Format("Monday, 2 January")
 	}
 	return day.Format("Monday, 2 January 2006")
-}
-
-func dayStart(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
 }
 
 func historyItem(entry history.Entry) youtube.MusicItem {

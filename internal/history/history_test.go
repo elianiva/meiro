@@ -89,7 +89,6 @@ func TestDaysKeepTheirDateWhenClocksChange(t *testing.T) {
 		entries := []Entry{{VideoID: "a", PlayedAt: played}}
 		date := func(at time.Time) string { return at.Format(time.DateOnly) }
 		check := func(what string, got, want time.Time) {
-			t.KnownBug(date(got) != date(want) && got.Hour() == 23, "day-without-midnight", "%s in %s is %v, want %s", what, zone, got, date(want))
 			expect(t, date(got) == date(want), "%s in %s is %v, want %s", what, zone, got, date(want))
 		}
 		check("the group", GroupByDay(entries, loc)[0].Day, played)

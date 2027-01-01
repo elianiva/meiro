@@ -52,7 +52,8 @@ func GroupByDay(entries []Entry, loc *time.Location) []DayGroup {
 	for i := range newest {
 		playedAt := newest[i].PlayedAt.In(loc)
 		if day := CalendarDay(playedAt); i == 0 || day != current {
-			groups, start, current = append(groups, DayGroup{Day: startOfDay(playedAt)}), i, day
+			y, m, d := playedAt.Date()
+			groups, start, current = append(groups, DayGroup{Day: StartOfDay(y, m, d, loc)}), i, day
 		}
 		groups[len(groups)-1].Entries = newest[start : i+1 : i+1]
 	}
@@ -119,14 +120,15 @@ func Summarize(entries []Entry, now time.Time, days int) Summary {
 	var summary Summary
 	tracks := make(map[string]*Count)
 	artists := make(map[string]*Count)
-	cutoff := startOfDay(now).AddDate(0, 0, -days+1)
 	summary.ByDay = make([]Day, days)
-	for d := range summary.ByDay {
-		summary.ByDay[d].Day = cutoff.AddDate(0, 0, d)
+	y, m, d := now.Date()
+	for i := range summary.ByDay {
+		summary.ByDay[i].Day = StartOfDay(y, m, d-days+1+i, now.Location())
 	}
-	firstDay := CalendarDay(cutoff)
+	firstDay := CalendarDay(now) - days + 1
 	for _, e := range entries {
-		if e.PlayedAt.Before(cutoff) {
+		i := CalendarDay(e.PlayedAt.In(now.Location())) - firstDay
+		if i < 0 {
 			continue
 		}
 		summary.Plays++
@@ -148,7 +150,7 @@ func Summarize(entries []Entry, now time.Time, days int) Summary {
 			}
 			ac.Plays++
 		}
-		if i := CalendarDay(e.PlayedAt.In(now.Location())) - firstDay; i >= 0 && i < days {
+		if i < days {
 			summary.ByDay[i].Plays++
 		}
 	}
@@ -177,7 +179,13 @@ func top(counts map[string]*Count, n int) []Count {
 	return all[:min(len(all), n)]
 }
 
-func startOfDay(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+// StartOfDay is the first instant of a date, which time.Date normalizes. Where
+// summer time starts at midnight, the day has no 00:00, and time.Date can
+// return 23:00 of the day before.
+func StartOfDay(y int, m time.Month, d int, loc *time.Location) time.Time {
+	start := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	if start.Hour() > 12 {
+		_, start = start.ZoneBounds()
+	}
+	return start
 }
