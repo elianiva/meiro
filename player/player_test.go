@@ -40,7 +40,7 @@ func TestReapObservesExitWithUnreadOutput(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = writer.Close()
-		s := &session{cmd: cmd, pipe: pipe, stderr: &boundedBuffer{limit: 16}, done: make(chan struct{}), quit: make(chan struct{}), source: newCountingReader(pipe, nil)}
+		s := &session{decoder: &ffmpegProcess{pipe, cmd}, stderr: &boundedBuffer{limit: 16}, done: make(chan struct{}), quit: make(chan struct{}), source: newCountingReader(pipe, nil)}
 		p := &Player{session: s}
 		go p.reap(s)
 		select {

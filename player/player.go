@@ -60,6 +60,9 @@ type Player struct {
 	rangedHTTP bool
 
 	audio *sharedAudio
+
+	// open starts a decoder in place of ffmpeg, if set.
+	open func(url string, at time.Duration, speed float64, stderr io.Writer) (Decoder, error)
 }
 
 type Option func(*Player)
@@ -474,14 +477,51 @@ func (p *Player) start(ctx context.Context, url, file string, at time.Duration, 
 }
 
 func (p *Player) decode(ctx context.Context, ffmpeg, url string, at time.Duration, eq []float64, speed float64) (*session, error) {
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), ffmpeg, streamArgs(url, at, p.rangedHTTP, speed)...)
+	open := p.open
+	if open == nil {
+		open = func(url string, at time.Duration, speed float64, stderr io.Writer) (Decoder, error) {
+			return startFFmpeg(ctx, ffmpeg, streamArgs(url, at, p.rangedHTTP, speed), stderr)
+		}
+	}
+	stderr := &boundedBuffer{limit: 4096}
+	decoder, err := open(url, at, speed, stderr)
+	if err != nil {
+		return nil, err
+	}
+	s := &session{
+		url: url, decoder: decoder, stderr: stderr,
+		offset: at, speed: speed, done: make(chan struct{}), quit: make(chan struct{}), eq: newEqualizer(eq),
+	}
+	s.fade = newFadeReader(newEQReader(decoder, s.eq), func() *session { return p.upcoming(s) })
+	s.source = newCountingReader(s.fade, func() *countingReader { return p.handoff(s) })
+	go p.reap(s)
+	return s, nil
+}
+
+// Decoder is a program that decodes one song. Read gives its sound, and what it
+// writes to stderr says why it failed.
+type Decoder interface {
+	io.ReadCloser
+	Wait() error
+	Kill()
+}
+
+type ffmpegProcess struct {
+	io.ReadCloser
+	cmd *exec.Cmd
+}
+
+func (f *ffmpegProcess) Wait() error { return f.cmd.Wait() }
+func (f *ffmpegProcess) Kill()       { _ = f.cmd.Process.Kill() }
+
+func startFFmpeg(ctx context.Context, ffmpeg string, args []string, stderr io.Writer) (Decoder, error) {
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), ffmpeg, args...)
 	hideWindow(cmd)
 	pipe, writer, err := os.Pipe()
 	if err != nil {
 		return nil, fmt.Errorf("player: create audio pipe: %w", err)
 	}
 	cmd.Stdout = writer
-	stderr := &boundedBuffer{limit: 4096}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		_ = pipe.Close()
@@ -489,14 +529,7 @@ func (p *Player) decode(ctx context.Context, ffmpeg, url string, at time.Duratio
 		return nil, fmt.Errorf("player: start ffmpeg: %w", err)
 	}
 	_ = writer.Close()
-	s := &session{
-		url: url, cmd: cmd, pipe: pipe, stderr: stderr,
-		offset: at, speed: speed, done: make(chan struct{}), quit: make(chan struct{}), eq: newEqualizer(eq),
-	}
-	s.fade = newFadeReader(newEQReader(pipe, s.eq), func() *session { return p.upcoming(s) })
-	s.source = newCountingReader(s.fade, func() *countingReader { return p.handoff(s) })
-	go p.reap(s)
-	return s, nil
+	return &ffmpegProcess{pipe, cmd}, nil
 }
 
 func streamArgs(url string, at time.Duration, ranged bool, speed float64) []string {
@@ -550,7 +583,7 @@ func isHTTP(rawURL string) bool {
 }
 
 func (p *Player) reap(s *session) {
-	waitErr := s.cmd.Wait()
+	waitErr := s.decoder.Wait()
 	p.mu.Lock()
 	s.waitErr = waitErr
 	p.mu.Unlock()
@@ -559,7 +592,7 @@ func (p *Player) reap(s *session) {
 	case <-s.source.finished:
 	case <-s.quit:
 	}
-	_ = s.pipe.Close()
+	_ = s.decoder.Close()
 }
 
 func (p *Player) handoff(from *session) *countingReader {
@@ -643,8 +676,8 @@ func (p *Player) stop() {
 
 func (s *session) discard() {
 	close(s.quit)
-	_ = s.cmd.Process.Kill()
-	_ = s.pipe.Close()
+	s.decoder.Kill()
+	_ = s.decoder.Close()
 }
 
 func (p *Player) resolveFFmpeg(ctx context.Context) (string, error) {
@@ -764,19 +797,18 @@ func (p *Player) audioFailure(s *session) error {
 }
 
 type session struct {
-	url    string
-	file   string // the Copy read instead of url, if any
-	tag    string
-	cmd    *exec.Cmd
-	pipe   io.ReadCloser
-	stderr *boundedBuffer
-	source *countingReader
-	eq     *equalizer
-	fade   *fadeReader
-	out    output
-	outlet *outlet // what out reads
-	done   chan struct{}
-	quit   chan struct{}
+	url     string
+	file    string // the Copy read instead of url, if any
+	tag     string
+	decoder Decoder
+	stderr  *boundedBuffer
+	source  *countingReader
+	eq      *equalizer
+	fade    *fadeReader
+	out     output
+	outlet  *outlet // what out reads
+	done    chan struct{}
+	quit    chan struct{}
 
 	offset  time.Duration
 	speed   float64

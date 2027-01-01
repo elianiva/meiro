@@ -14,16 +14,26 @@ const (
 
 func WithNullAudio() Option {
 	return func(p *Player) {
-		p.audio = &sharedAudio{open: func() (device, error) { return nullDevice{}, nil }}
+		p.audio = &sharedAudio{open: func() (device, error) { return nullDevice{nullChunkInterval, nullPausedPoll}, nil }}
 	}
 }
 
-type nullDevice struct{}
+// WithDecoder plays what open decodes, without ffmpeg and without sound. Unlike
+// WithNullAudio, a second of a song takes a second of the clock.
+func WithDecoder(open func(url string, at time.Duration, speed float64, stderr io.Writer) (Decoder, error)) Option {
+	return func(p *Player) {
+		p.open, p.lookDone = open, true
+		p.audio = &sharedAudio{open: func() (device, error) { return nullDevice{nullChunkDuration, nullChunkDuration}, nil }}
+	}
+}
 
-func (nullDevice) Err() error                   { return nil }
-func (nullDevice) newPlayer(r io.Reader) output { return &nullOutput{r: r} }
+type nullDevice struct{ interval, pausedPoll time.Duration }
+
+func (nullDevice) Err() error                     { return nil }
+func (d nullDevice) newPlayer(r io.Reader) output { return &nullOutput{nullDevice: d, r: r} }
 
 type nullOutput struct {
+	nullDevice
 	r       io.Reader
 	mu      sync.Mutex
 	started bool
@@ -53,7 +63,7 @@ func (o *nullOutput) listen() {
 			return
 		}
 		if paused {
-			time.Sleep(nullPausedPoll)
+			time.Sleep(o.pausedPoll)
 			continue
 		}
 		if _, err := io.ReadFull(o.r, chunk); err != nil {
@@ -62,7 +72,7 @@ func (o *nullOutput) listen() {
 			o.mu.Unlock()
 			return
 		}
-		time.Sleep(nullChunkInterval)
+		time.Sleep(o.interval)
 	}
 }
 

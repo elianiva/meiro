@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -117,13 +116,13 @@ func drawFirst(tracks []youtube.MusicItem, ok func(youtube.MusicItem) bool) (int
 	if len(candidates) == 0 {
 		return -1, nil
 	}
-	start := candidates[rand.IntN(len(candidates))]
+	start := candidates[dice.IntN(len(candidates))]
 	out := make([]youtube.MusicItem, 0, len(tracks))
 	out = append(out, tracks[start])
 	out = append(out, tracks[:start]...)
 	out = append(out, tracks[start+1:]...)
 	rest := out[1:]
-	rand.Shuffle(len(rest), func(i, j int) { rest[i], rest[j] = rest[j], rest[i] })
+	dice.Shuffle(len(rest), func(i, j int) { rest[i], rest[j] = rest[j], rest[i] })
 	return start, out
 }
 

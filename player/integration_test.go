@@ -46,7 +46,7 @@ func TestSeekPauseAndSpeedKeepPositionAndRestartDecode(t *testing.T) {
 		waitFor(t, "sound", func() bool { return p.Position() > 0 })
 		speed, last := 1.0, p.Position()
 		for _, op := range tear.SliceOfN(tear.IntRange(0, 99), 1, 2).Draw(t, "ops") {
-			session, cmd := p.session, p.session.cmd
+			session, decoder := p.session, p.session.decoder
 			before, wasPaused := p.Position(), p.Paused()
 			switch op % 3 {
 			case 0:
@@ -62,14 +62,14 @@ func TestSeekPauseAndSpeedKeepPositionAndRestartDecode(t *testing.T) {
 			case 1:
 				at := time.Duration(op%80+1) * 100 * time.Millisecond
 				p.Seek(at)
-				if p.session == session || p.session.cmd == cmd || p.session.offset != at || p.Paused() != wasPaused {
+				if p.session == session || p.session.decoder == decoder || p.session.offset != at || p.Paused() != wasPaused {
 					t.Fatalf("seek to %v landed at %v", at, p.session.offset)
 				}
 				last = at
 			default:
 				next := tear.SampledFrom([]float64{0.5, 1, 1.5, 2}).Draw(t, "speed")
 				_ = p.SetSpeed(context.Background(), next, Copy{})
-				if next != speed && (p.session == session || p.session.cmd == cmd || p.session.offset < before) || p.Speed() != next || p.Paused() != wasPaused {
+				if next != speed && (p.session == session || p.session.decoder == decoder || p.session.offset < before) || p.Speed() != next || p.Paused() != wasPaused {
 					t.Fatalf("speed %v: offset %v, paused %v", next, p.session.offset, p.Paused())
 				}
 				speed = next

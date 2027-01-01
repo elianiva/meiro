@@ -28,9 +28,9 @@ func TestEQChangeKeepsTheDecoderAndUpdatesThePreload(t *testing.T) {
 	var prev []float64
 	tear.Check(t, func(t *tear.T) {
 		gains := tear.SliceOfN(tear.Float64Range(-12, 12), EQBandCount, EQBandCount).Draw(t, "gains")
-		session, process, next, before := p.session, p.session.cmd.Process, p.next, p.next.eq.target.Load()
+		session, process, next, before := p.session, p.session.decoder, p.next, p.next.eq.target.Load()
 		p.SetEQ(gains)
-		same := p.session == session && p.session.cmd.Process == process && p.next == next
+		same := p.session == session && p.session.decoder == process && p.next == next
 		if !same || !slices.Equal(gains, prev) && next.eq.target.Load() == before || !p.Playing() || p.Failure() != "" {
 			t.Fatalf("EQ change: same %v, playing %v, failure %q", same, p.Playing(), p.Failure())
 		}

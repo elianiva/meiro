@@ -56,6 +56,7 @@ type app struct {
 	displayScale float32
 
 	run           func(work func())
+	post          func(fn func()) // queues fn for the main thread
 	sleep         func(ctx context.Context, delay time.Duration) error
 	openURL       func(url string) error
 	keepRunning   func(reason string) func()
@@ -263,6 +264,7 @@ func newApp() *app {
 			work()
 		}()
 	}
+	a.post = func(fn func()) { a.desktop.update(fn) }
 	a.sleep = sleep
 	if key := posthogKey(); key != "" {
 		client := &posthog.Client{Key: key}
@@ -299,7 +301,7 @@ func (a *app) update(fn func()) {
 		inner()
 		a.sync()
 	}
-	a.desktop.update(fn)
+	a.post(fn)
 }
 
 // on wraps an event handler: it runs fn, then a.sync brings the engine,

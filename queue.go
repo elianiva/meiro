@@ -15,6 +15,14 @@ import (
 
 const autoplayQueueLimit = 100
 
+// dice shuffles songs. A simulation gives it a seed, so that a run repeats.
+var dice = rand.New(processRandom{})
+
+// processRandom is the generator of math/rand/v2, which any goroutine can use.
+type processRandom struct{}
+
+func (processRandom) Uint64() uint64 { return rand.Uint64() }
+
 // queue is the queue of songs as state: a store holding a queueData, which
 // the methods below change with Update and read with Peek. What shows the
 // queue (the queue panel, its rows, the clear button) follows it with
@@ -320,11 +328,11 @@ func (q *queueData) holdsPlayNext() bool {
 // were inserted at a random place in turn.
 func shuffleInto(queued, added []youtube.MusicItem) []youtube.MusicItem {
 	added = slices.Clone(added)
-	rand.Shuffle(len(added), func(i, j int) { added[i], added[j] = added[j], added[i] })
+	dice.Shuffle(len(added), func(i, j int) { added[i], added[j] = added[j], added[i] })
 	out := make([]youtube.MusicItem, 0, len(queued)+len(added))
 	for len(queued) > 0 && len(added) > 0 {
 		from := &queued
-		if rand.IntN(len(queued)+len(added)) < len(added) {
+		if dice.IntN(len(queued)+len(added)) < len(added) {
 			from = &added
 		}
 		out = append(out, (*from)[0])
@@ -527,7 +535,7 @@ func (q *queueData) shuffleQueue() {
 	}
 	ordered := slices.Concat(q.items[q.index:end], q.items[:q.index], q.items[end:limit])
 	rest := ordered[end-q.index:]
-	rand.Shuffle(len(rest), func(i, j int) { rest[i], rest[j] = rest[j], rest[i] })
+	dice.Shuffle(len(rest), func(i, j int) { rest[i], rest[j] = rest[j], rest[i] })
 	copy(q.items[:limit], ordered)
 	q.index = 0
 	if q.hasRecommendations() {
