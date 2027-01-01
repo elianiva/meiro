@@ -148,7 +148,7 @@ func Summarize(entries []Entry, now time.Time, days int) Summary {
 			}
 			ac.Plays++
 		}
-		if i := CalendarDay(e.PlayedAt) - firstDay; i >= 0 && i < days {
+		if i := CalendarDay(e.PlayedAt.In(now.Location())) - firstDay; i >= 0 && i < days {
 			summary.ByDay[i].Plays++
 		}
 	}

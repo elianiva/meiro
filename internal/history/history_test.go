@@ -22,7 +22,7 @@ func TestSummarizeCountsOnlyTheRequestedRange(t *testing.T) {
 	tear.Check(t, func(t *tear.T) {
 		days := tear.IntRange(1, 10).Draw(t, "days")
 		cutoff := time.Date(2026, 3, 10-days+1, 0, 0, 0, 0, time.UTC)
-		// Where the listener was for a play changes nothing about its day here.
+		// A play counts for the day it was here, wherever the listener was.
 		zones := []*time.Location{time.UTC, time.FixedZone("west", -8*3600), time.FixedZone("east", 9*3600)}
 		entries := tear.SliceOfN(tear.Custom(func(t *tear.T) Entry {
 			id := tear.SampledFrom([]string{"a", "b", "c"}).Draw(t, "id")
@@ -41,8 +41,6 @@ func TestSummarizeCountsOnlyTheRequestedRange(t *testing.T) {
 		s := Summarize(entries, time.Date(2026, 3, 10, 15, 0, 0, 0, time.UTC), days)
 		expect(t, s.Plays == played && s.Artists == len(artists) && len(s.ByDay) == days, "summary %+v", s)
 		for d, day := range s.ByDay {
-			abroad := slices.ContainsFunc(entries, func(e Entry) bool { return e.PlayedAt.Location() != time.UTC })
-			t.KnownBug(abroad && day.Plays != byDay[d], "stats-day-of-other-time-zone", "day %d = %+v, want %d plays", d, day, byDay[d])
 			expect(t, day.Day.Equal(cutoff.AddDate(0, 0, d)) && day.Plays == byDay[d], "day %d = %+v, want %d plays", d, day, byDay[d])
 		}
 		var top int
