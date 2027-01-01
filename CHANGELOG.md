@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Up next, Lyrics, and Related slide when you switch between them.** The highlight glides to the tab you choose, and the panel moves the same way. Switches also fade between their on and off colors.
+- **Albums stand out from songs in lists.** In search results and suggestions, an album now shows a record sliding out of its cover.
 
 ## [0.9.12] - 2027-01-01
 

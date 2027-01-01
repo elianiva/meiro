@@ -388,7 +388,7 @@ func (a *app) suggestionItem(item youtube.MusicItem, position, slot, total int, 
 	row.OnPointer(a.menuPointer(row, key))
 	a.menuShortcut(row, key)
 	row.Children(func() {
-		a.art(item.Thumbnail, 128, 40, artRadius(item, m3.Small))
+		a.rowArt(item, 128, 40, m3.Small)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			m3.Text(m3.BodyLarge, item.Title).Style(s.SingleLine(true), s.TextColor(sc.OnSurface))
 			if item.Subtitle != "" {

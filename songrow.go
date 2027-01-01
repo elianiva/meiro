@@ -240,7 +240,7 @@ func (a *app) songRow(item youtube.MusicItem, queue []youtube.MusicItem, o songO
 					})
 				})
 			} else {
-				a.art(item.Thumbnail, artPixels, artSize, artRadius(item, m3.Medium), func() {
+				a.rowArt(item, artPixels, artSize, m3.Medium, func() {
 					if isSong {
 						ui.Show(func() bool { return playing.Get() || hov() }, func() {
 							ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Attach(s.AnchorTopLeft, s.AnchorTopLeft), s.Radius(artRadius(item, m3.Medium)), s.Align(s.Center), s.Justify(s.Center), s.Background(m3.Alpha(sc.Scrim, 0.45))).Children(func() {

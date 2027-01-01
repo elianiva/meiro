@@ -619,6 +619,33 @@ func (a *app) art(url string, pixels int, size, radius float32, overlays ...func
 	return box
 }
 
+// rowArt is the cover of a row. An album's is a sleeve with its record
+// sliding out, which tells it from the songs around it.
+func (a *app) rowArt(item youtube.MusicItem, pixels int, size, radius float32, overlays ...func()) {
+	cover := func() { a.art(item.Thumbnail, pixels, size, artRadius(item, radius), overlays...) }
+	if item.Target().Kind != youtube.TargetAlbum {
+		cover()
+		return
+	}
+	sc := m3.Live()
+	record := ui.NewMemo(sc.Primary)
+	groove := ui.NewMemo(sc.OnPrimary)
+	sleeve := ui.Row().Style(s.Width(size*4/3), s.Height(size), s.NoShrink(true)).Children(cover)
+	sleeve.Draw(func(p *ui.Painter, r ui.Rect) {
+		side := size * 0.88
+		disc := ui.Rect{X: r.X + r.W - side, Y: r.Y + (r.H-side)/2, W: side, H: side}
+		p.Fill(disc, record.Peek(), side/2)
+		for _, inset := range []float32{size / 12, size / 6} {
+			p.Border(ui.Rect{X: disc.X + inset, Y: disc.Y + inset, W: side - 2*inset, H: side - 2*inset}, groove.Peek().Alpha(0.4), 1, side/2-inset)
+		}
+	})
+	ui.Effect(func() {
+		record.Get()
+		groove.Get()
+		sleeve.Repaint()
+	})
+}
+
 func (a *app) artFace(bmp func() *ui.Bitmap, size, radius float32) {
 	sc := m3.Live()
 	ui.Show(func() bool { return bmp() == nil }, func() {
