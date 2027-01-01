@@ -49,7 +49,6 @@ func TestDownloadsModelKeepsFilesAndListTogether(t *testing.T) {
 		}
 		albums := map[string][]youtube.MusicItem{"MPREb_1": typed("a", "b"), "MPREb_2": typed("b", "c")}
 		d := &h.downloads
-		removed := map[string]bool{}
 		show := func() string {
 			files, _ := filepath.Glob(filepath.Join(dir, "*.webm"))
 			return fmt.Sprintf("%d songs, %d albums, %d files, %d pending, %d jobs", len(d.lib.Songs), len(d.lib.Collections), len(files), len(d.pending), len(h.jobs))
@@ -61,18 +60,13 @@ func TestDownloadsModelKeepsFilesAndListTogether(t *testing.T) {
 			}
 			for _, song := range typed("a", "b", "c") {
 				add(1, "download "+song.VideoID, func() { h.downloadSong(song) })
-				add(1, "remove "+song.VideoID, func() { removed[song.VideoID] = true; h.removeDownload(song.VideoID) })
+				add(1, "remove "+song.VideoID, func() { h.removeDownload(song.VideoID) })
 			}
 			for _, id := range []string{"MPREb_1", "MPREb_2"} {
 				add(2, "download "+id, func() {
 					h.downloadCollection(youtube.MusicItem{BrowseID: id, Title: id, Kind: youtube.KindAlbum}, albums[id])
 				})
-				add(2, "remove "+id, func() {
-					for _, song := range albums[id] {
-						removed[song.VideoID] = true
-					}
-					h.removeCollectionDownload(id)
-				})
+				add(2, "remove "+id, func() { h.removeCollectionDownload(id) })
 			}
 			for i := range h.jobs {
 				add(2, fmt.Sprintf("finish %d", i), func() { h.finish(i) })
@@ -92,7 +86,6 @@ func TestDownloadsModelKeepsFilesAndListTogether(t *testing.T) {
 			must(t, len(d.pending) == 0 && d.active == nil && len(d.queue) == 0 && d.release == nil, "nothing runs, but downloads wait: %s", show())
 			for _, s := range d.lib.Songs {
 				_, err := os.Stat(filepath.Join(dir, s.File))
-				t.KnownBug(err != nil && removed[s.Item.VideoID], "late-removal-deletes-new-download", "%s has no file: %s", s.Item.VideoID, show())
 				must(t, err == nil, "%s has no file: %s", s.Item.VideoID, show())
 			}
 			files, _ := filepath.Glob(filepath.Join(dir, "*.webm"))

@@ -2,7 +2,7 @@ package offline
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -84,7 +84,7 @@ func (l *Library) sweep(dir string) {
 	for _, entry := range entries {
 		name := entry.Name()
 		key, _, _ := strings.Cut(name, ".")
-		if entry.IsDir() || listed[name] || len(key) != sha256.Size*2 {
+		if entry.IsDir() || listed[name] || len(key) != nameBytes*2 {
 			continue
 		}
 		if _, err := hex.DecodeString(key); err != nil {
@@ -218,7 +218,12 @@ func (l *Library) Tracks(c Collection) []youtube.MusicItem {
 	return items
 }
 
-func Download(ctx context.Context, dir, videoID, streamURL string) (string, error) {
+// nameBytes is the length of the random name of an audio file, before hex.
+const nameBytes = 32
+
+// Download saves the audio under a name of its own, so that the late removal of
+// an earlier download of the song cannot delete it.
+func Download(ctx context.Context, dir, streamURL string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -232,8 +237,9 @@ func Download(ctx context.Context, dir, videoID, streamURL string) (string, erro
 	if err := syncFile(temp); err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(videoID))
-	name := hex.EncodeToString(sum[:]) + filepath.Ext(temp)
+	key := make([]byte, nameBytes)
+	_, _ = rand.Read(key) // never fails
+	name := hex.EncodeToString(key) + filepath.Ext(temp)
 	if err := os.Rename(temp, filepath.Join(dir, name)); err != nil {
 		return "", err
 	}

@@ -197,7 +197,7 @@ func (a *app) nextDownload() {
 		if err != nil {
 			return "", err
 		}
-		file, err := offline.Download(ctx, dir, item.VideoID, url)
+		file, err := offline.Download(ctx, dir, url)
 		if err != nil {
 			streams.Forget(item.VideoID)
 			a.doubtPlayer(item.VideoID)
