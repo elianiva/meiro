@@ -38,13 +38,11 @@ func switchWithTrack(on *ui.Signal[bool], label string, trackWidth, trackHeight 
 		v := on.Peek()
 		pressed, hovered, focused := p.Pressed(), p.Hovered(), sw.FocusVisible()
 		pr := progress.Peek()
-		track, outline, thumb, glyph := sc.SurfaceContainerHighest, sc.Outline, sc.Outline, sc.SurfaceContainerHighest
-		if v {
-			track, outline, thumb, glyph = sc.Primary, sc.Primary, sc.OnPrimary, sc.OnPrimaryContainer
-		}
+		mix := min(max(pr, 0), 1)
+		track, outline, thumb := sc.SurfaceContainerHighest.Mix(sc.Primary, mix), sc.Outline.Mix(sc.Primary, mix), sc.Outline.Mix(sc.OnPrimary, mix)
 		r = ui.Rect{X: r.X + (r.W-trackWidth)/2, Y: r.Y + (r.H-trackHeight)/2, W: trackWidth, H: trackHeight}
 		p.Fill(r, track, r.H/2)
-		if !v {
+		if mix < 1 {
 			p.Border(r, outline, trackHeight/16, r.H/2)
 		}
 		size := trackHeight/2 + trackHeight/4*min(max(pr, 0), 1.2)
@@ -62,9 +60,9 @@ func switchWithTrack(on *ui.Signal[bool], label string, trackWidth, trackHeight 
 			p.Fill(ui.Rect{X: cx - haloSize/2, Y: cy - haloSize/2, W: haloSize, H: haloSize}, halo.Alpha(StateHover+0.02), haloSize/2)
 		}
 		p.Fill(ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}, thumb, size/2)
-		if v && pr > 0.5 {
-			glyphSize := trackHeight / 2
-			p.Icon(IconCheck, ui.Rect{X: cx - glyphSize/2, Y: cy - glyphSize/2, W: glyphSize, H: glyphSize}, glyph)
+		if pr > 0.5 {
+			glyphSize := trackHeight / 2 * min(2*pr-1, 1)
+			p.Icon(IconCheck, ui.Rect{X: cx - glyphSize/2, Y: cy - glyphSize/2, W: glyphSize, H: glyphSize}, sc.OnPrimaryContainer)
 		}
 	})
 	ui.Effect(func() {

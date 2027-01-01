@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"log"
 	"math"
@@ -410,24 +411,45 @@ func (a *app) sidePanel(wide, compactQueue bool, follow *lyricFollow) {
 	}
 	card.Children(func() {
 		a.nowPlayingTabs(compactQueue)
-		region(a, "the player tab", func() contentKey {
-			return contentKey{a.nowPlaying.tab.Get(), a.current.Get().IsEpisode()}
-		}, func(k contentKey) {
-			switch k.tab {
-			case tabLyrics:
-				if k.episode {
-					a.detailsView()
-				} else {
-					a.lyricsView(follow)
-				}
-			case tabRelated:
-				a.relatedView()
-			case tabQueue:
-				a.queueView(compactQueue)
-			}
+		shown := a.nowPlaying.tab.Peek()
+		// The region makes the content coming before the one it replaces
+		// leaves, so it also says where that one goes.
+		var leave s.Attr
+		stage := ui.Column().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Overflow(s.Clip)).
+			ChildExit(s.Dynamic(func() s.Attr { return leave }))
+		stage.Children(func() {
+			region(a, "the player tab", func() contentKey {
+				return contentKey{a.nowPlaying.tab.Get(), a.current.Get().IsEpisode()}
+			}, func(k contentKey) {
+				enter := tabAside(shown, k.tab)
+				leave, shown = tabAside(k.tab, shown), k.tab
+				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Gap(4),
+					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: slideTime, Ease: ui.EaseOut}, Opacity: true, Pose: true}),
+					s.Enter(enter), s.Exit(s.Opacity(0))).Children(func() {
+					switch k.tab {
+					case tabLyrics:
+						if k.episode {
+							a.detailsView()
+						} else {
+							a.lyricsView(follow)
+						}
+					case tabRelated:
+						a.relatedView()
+					case tabQueue:
+						a.queueView(compactQueue)
+					}
+				})
+			})
 		})
 	})
 	a.lyricsSourceDialog()
+}
+
+// tabAside is where the content of tab is while the content of other shows:
+// faded out, on the side that tab has in the row of tabs. With less motion it
+// only fades.
+func tabAside(other, tab panelTab) s.Attr {
+	return s.Of(s.TranslatePercent(100*float32(cmp.Compare(tab, other)), 0), s.Opacity(0))
 }
 
 func (a *app) nowPlayingTabs(compact bool) {
@@ -450,6 +472,23 @@ func (a *app) nowPlayingTabs(compact bool) {
 	} else {
 		tabs.Style(s.Margin(4, 12, 8))
 	}
+	// The pill of the tab selected glides under the labels, so the tabs paint
+	// only their hover, press and focus over it.
+	pill := m3.Animate(func() float32 { return float32(selected.Get()) }, m3.SpatialDefault)
+	pillColor := ui.NewMemo(sc.SecondaryContainer)
+	tabs.Draw(func(p *ui.Painter, r ui.Rect) {
+		r.W /= float32(len(panelTabs))
+		r.X += r.W * pill.Peek()
+		if compact {
+			r.Y, r.H = r.Y+4, r.H-8
+		}
+		p.Fill(r, pillColor.Peek(), r.H/2)
+	})
+	ui.Effect(func() {
+		pill.Get()
+		pillColor.Get()
+		tabs.Repaint()
+	})
 	tabs.Style(s.Radius(m3.Full), s.Background(sc.SurfaceContainer), s.Overflow(s.Clip)).Children(func() {
 		for i, t := range panelTabs {
 			isLyrics := t.tab == tabLyrics
@@ -459,11 +498,11 @@ func (a *app) nowPlayingTabs(compact bool) {
 				}
 				return t.label
 			})
-			colors := func() (container, content s.Color) {
+			color := func() s.Color {
 				if selected.Get() == i {
-					return sc.SecondaryContainer(), sc.OnSecondaryContainer()
+					return sc.OnSecondaryContainer()
 				}
-				return s.Transparent, sc.OnSurfaceVariant()
+				return sc.OnSurfaceVariant()
 			}
 			button := group.Tab()
 			button.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(m3.MinTarget), s.Align(s.Center), s.Justify(s.Center), s.Radius(m3.Full),
@@ -473,18 +512,16 @@ func (a *app) nowPlayingTabs(compact bool) {
 				role = m3.LabelSmall
 			}
 			text := func() {
-				role.Style(ui.Text(label), false).Style(s.SingleLine(true), s.TextAlign(s.Center), s.Dynamic(func() s.Attr {
-					_, content := colors()
+				role.Style(ui.Text(label), false).Style(s.SingleLine(true), s.TextAlign(s.Center), m3.Fade(m3.EffectsDefault), s.Dynamic(func() s.Attr {
 					if selected.Get() == i {
-						return s.Of(s.TextColor(content), s.FontWeight(s.Semibold))
+						return s.Of(s.TextColor(color()), s.FontWeight(s.Semibold))
 					}
-					return s.TextColor(content)
+					return s.TextColor(color())
 				}))
 			}
 			if !compact {
 				button.Style(s.Background(s.Transparent), s.Dynamic(func() s.Attr {
-					container, content := colors()
-					return stateFills(button, container, content)
+					return stateFills(button, s.Transparent, color())
 				}))
 				button.Children(text)
 				continue
@@ -493,8 +530,7 @@ func (a *app) nowPlayingTabs(compact bool) {
 			button.OnHover(func(in bool) { hovered.Set(in) }).OnPress(func(down bool) { pressed.Set(down) })
 			button.Style(s.Margin(-4, 0), s.Background(s.Transparent)).Children(func() {
 				ui.Box().Style(s.Width(s.Fill), s.Height(40), s.Radius(20), s.Align(s.Center), s.Justify(s.Center), s.Background(func() s.Color {
-					container, content := colors()
-					return m3.StateFill(container, content, hovered.Get(), pressed.Get(), button.FocusVisible())
+					return m3.StateFill(s.Transparent, color(), hovered.Get(), pressed.Get(), button.FocusVisible())
 				})).Children(text)
 			})
 		}
