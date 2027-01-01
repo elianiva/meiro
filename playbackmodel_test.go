@@ -272,7 +272,6 @@ func TestShuffleButtonMatchesTheQueue(t *testing.T) {
 		h.offline = tear.Bool().Draw(t, "offline")
 		h.finishAll(t)
 		ordered := len(h.queue.data().shuffleKept) == 0
-		t.KnownBug(h.offline && shuffle && h.shuffle.Peek() && ordered, "failed-shuffle-leaves-shuffle-on", "shuffle is on, and the queue is %v", ids(h.queue.items()))
 		if h.shuffle.Peek() && ordered {
 			t.Fatalf("shuffle is on, and the queue is %v", ids(h.queue.items()))
 		}

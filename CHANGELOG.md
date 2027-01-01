@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **The player and the queue show the same song after Meiro skips blocked artists.** While it loaded more songs, the player could still show an earlier one.
 - **A song does not start after you block its artist.** If it was still loading at the end of the queue, it played anyway.
 - **Playback goes on when the first recommendations are all blocked songs.** Meiro stopped there. It now asks for more.
+- **Shuffle play leaves shuffle as it was when the playlist does not open.** The shuffle button turned on, but the current queue stayed in order.
 
 ## [0.9.11] - 2026-12-29
 

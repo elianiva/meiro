@@ -144,9 +144,6 @@ func (a *app) queueContext(index int) (youtube.UpNextOptions, string) {
 const openTimeout = time.Minute
 
 func (a *app) playCollection(item youtube.MusicItem, key string, shuffle bool) {
-	if shuffle {
-		a.shuffle.Set(true)
-	}
 	a.playCollectionResult(nil, item, key, shuffle, nil)
 }
 
@@ -162,9 +159,6 @@ func (a *app) playCollectionResult(active func() bool, item youtube.MusicItem, k
 				return
 			}
 			done(err)
-			if err == nil {
-				a.shuffle.Set(shuffle)
-			}
 		}
 		if err != nil {
 			return
@@ -179,6 +173,9 @@ func (a *app) playCollectionResult(active func() bool, item youtube.MusicItem, k
 		if start < 0 {
 			a.noStartable()
 			return
+		}
+		if shuffle || done != nil { // an MCP client says what shuffle is to be
+			a.shuffle.Set(shuffle)
 		}
 		options := youtube.UpNextOptions{}
 		if target.Kind == youtube.TargetPlaylist && !localplaylist.IsID(target.ID) {
