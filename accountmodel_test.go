@@ -74,7 +74,6 @@ func TestSettingsFileSwitchesAccountAudio(t *testing.T) {
 		must(t, h.settings.AccountAudio == next.AccountAudio, "the file did not apply")
 		cookie, _ := h.audioAuth.get()
 		on := cookie != ""
-		t.KnownBug(on != next.AccountAudio, "settings-file-leaves-account-audio", "AccountAudio is %v, and Meiro has it %v", next.AccountAudio, on)
 		must(t, on == next.AccountAudio, "AccountAudio is %v, and Meiro has it %v", next.AccountAudio, on)
 	})
 }

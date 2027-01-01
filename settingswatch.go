@@ -184,6 +184,9 @@ func (a *app) applyReloadedSettings(previous settings.Settings) {
 		}
 		a.pushVolume()
 	}
+	if s.AccountAudio != previous.AccountAudio {
+		a.syncAudioAuth()
+	}
 	if s.NormalizeLoudness != previous.NormalizeLoudness {
 		a.applyLoudness()
 		if s.NormalizeLoudness && a.current.Peek().VideoID != "" {
