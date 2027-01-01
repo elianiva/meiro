@@ -110,13 +110,13 @@ func (a *app) playFromWithContinuation(item youtube.MusicItem, tracks []youtube.
 	options.VideoID = item.VideoID
 	a.resetUpNext(options)
 	a.queue.setPlaylistMore(token)
+	if a.shuffle.Peek() {
+		a.queue.shuffleQueue()
+	}
 	if a.loading() && a.current.Peek().VideoID == item.VideoID {
 		a.loadPlayingPlaylistRest()
 		a.ensureUpNext()
 		return
-	}
-	if a.shuffle.Peek() {
-		a.queue.shuffleQueue()
 	}
 	a.start(item)
 }

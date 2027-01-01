@@ -245,15 +245,10 @@ func TestPlaybackModelShowsWhatPlays(t *testing.T) {
 // With shuffle on, starting a list does not play it in its order.
 func TestPlaybackModelShufflesWhatStarts(t *testing.T) {
 	checkPlayback(t, func(m *playbackModel) func() {
-		again := false
-		m.before = func(action string) {
-			again = m.loading() && strings.HasSuffix(action, " "+m.current.Peek().VideoID)
-		}
 		m.after = func(action string) {
 			if id, ok := strings.CutPrefix(action, "play "); !ok || !m.shuffle.Peek() || !slices.Contains([]string{"a", "b", "c"}, id) || len(m.queue.data().shuffleKept) > 0 || m.queue.len() < 2 {
 				return
 			}
-			m.t.KnownBug(again, "double-click-loses-shuffle", "%q plays in list order: %s", action, m)
 			m.t.Fatalf("shuffle is on, and %q plays in list order: %s", action, m)
 		}
 		return func() {}
