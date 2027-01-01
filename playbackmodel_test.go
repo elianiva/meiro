@@ -313,7 +313,6 @@ func TestUpNextPassesPagesOfBlockedSongs(t *testing.T) {
 		h.on(h.advance)()
 		h.finishAll(t)
 		if h.current.Peek().VideoID == song.VideoID || !h.player.Active() {
-			t.KnownBug(early && blocked > 0, "blocked-first-page-stops-playback", "page %d was not asked for", page+1)
 			t.Fatalf("after %d pages of %d blocked ones: queue %v, current %s, waiting %v", page, blocked, ids(h.queue.items()), h.current.Peek().VideoID, h.upNext.waiting)
 		}
 	})

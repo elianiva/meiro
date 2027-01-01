@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Switching songs quickly no longer leaves you in silence.** A start that you had already replaced could stop the new song.
 - **The player and the queue show the same song after Meiro skips blocked artists.** While it loaded more songs, the player could still show an earlier one.
 - **A song does not start after you block its artist.** If it was still loading at the end of the queue, it played anyway.
+- **Playback goes on when the first recommendations are all blocked songs.** Meiro stopped there. It now asks for more.
 
 ## [0.9.11] - 2026-12-29
 

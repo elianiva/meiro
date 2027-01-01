@@ -167,9 +167,7 @@ func (a *app) ensureUpNext() {
 		case a.queue.remaining() > 0 && eligible:
 			u.waiting = false
 			a.advance()
-		case a.settings.AutoSkipDisliked && u.token != "":
-			a.ensureUpNext()
-		case !a.settings.AutoSkipDisliked && continuation != "":
+		case u.hold.empty <= maxEmptyUpNext && (u.token != "" || !a.settings.AutoSkipDisliked && continuation != ""):
 			a.ensureUpNext()
 		case a.settings.AutoSkipDisliked && a.queue.remaining() > 0:
 			u.waiting = false
