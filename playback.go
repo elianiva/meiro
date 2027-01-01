@@ -165,7 +165,7 @@ func (a *app) startTrackNow(item youtube.MusicItem, startAt time.Duration, chang
 
 func (a *app) enterTrack(item youtube.MusicItem, automatic bool) (time.Duration, bool) {
 	a.recoveries = 0
-	a.upNext.hold = upNextHold{}
+	a.upNext.hold, a.upNext.waiting = upNextHold{}, false
 	changed := a.current.Peek().VideoID != item.VideoID
 	if changed {
 		a.finishEpisodeProgress(false)
@@ -489,6 +489,10 @@ func (a *app) stopAtQueueEnd() {
 }
 
 func (a *app) previous() {
+	if a.queue.index() == 0 && a.upNext.waiting {
+		a.start(a.current.Peek()) // it ended, so there is nothing to seek in
+		return
+	}
 	if a.queue.index() == 0 || a.player.Position() > 3*time.Second {
 		a.seek(0)
 		return

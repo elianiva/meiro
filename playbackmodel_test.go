@@ -193,13 +193,10 @@ func checkPlayback(t *testing.T, setup func(m *playbackModel) (check func())) {
 // The song that the user chose plays until they skip it or it ends.
 func TestPlaybackModelKeepsTheChosenSong(t *testing.T) {
 	checkPlayback(t, func(m *playbackModel) func() {
-		stale := false
-		m.before = func(string) { stale = m.upNext.waiting && m.chosen != "" }
 		m.after = func(action string) {
 			if !strings.Contains(action, "reply") || m.chosen == "" || m.current.Peek().VideoID == m.chosen {
 				return
 			}
-			m.t.KnownBug(stale, "late-reply-skips-chosen-song", "the user chose %s, and %q moved on: %s", m.chosen, action, m)
 			m.t.Fatalf("the user chose %s, and %q moved on: %s", m.chosen, action, m)
 		}
 		return func() {}
