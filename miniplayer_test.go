@@ -264,7 +264,7 @@ func TestRelatedTabFollowsGeneratedEntry(tb *testing.T) {
 		a.setMiniShown(true)
 		tt.Frame()
 		click(r, tt, "Related")
-		tt.Frame()
+		tt.Advance(slideTime)
 		a.run = func(func()) {}
 		click(r, tt, entry)
 		switch entry {
@@ -295,7 +295,7 @@ func TestEpisodeAndTrackLyricsPanels(tb *testing.T) {
 			tt.Frame()
 			must(r, tt.HasText("Details"), "episode lacks Details tab: %q", tt.Texts())
 			click(r, tt, "Details")
-			tt.Frame()
+			tt.Advance(slideTime)
 			must(r, tt.HasText("3.7K views • Oct 26, 2026") && tt.HasText("Reality Checking Productivity") && tt.HasText("Deep Questions") && tt.HasText("4:26 Time blocking"), "details missing: %q", tt.Texts())
 			click(r, tt, "4:26")
 			must(r, a.seekTarget == 266*time.Second, "chapter seeks to %v", a.seekTarget)
@@ -330,7 +330,7 @@ func TestEpisodeAndTrackLyricsPanels(tb *testing.T) {
 		a.setMiniShown(true)
 		tt.Frame()
 		click(r, tt, "Lyrics")
-		tt.Frame()
+		tt.Advance(slideTime)
 		switch outcome {
 		case "both":
 			must(r, static == tt.HasText("first words\nsecond words") && static || !static && tt.HasText("first words") && tt.HasText("Synced lyrics"), "lyrics view wrong for static=%v: %q", static, tt.Texts())
