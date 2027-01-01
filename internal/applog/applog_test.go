@@ -91,7 +91,6 @@ func TestRedactsEveryFormOfASecret(t *testing.T) {
 		in := strings.NewReplacer("K", key, "V", "hunter2").Replace(form)
 		got := Redact(in)
 		leaks := strings.Contains(got, "hunter2")
-		t.KnownBug(leaks && strings.HasSuffix(key, "SID"), "redact-misses-session-cookie-after-colon", "Redact(%q) = %q", in, got)
 		if leaks {
 			t.Fatalf("Redact(%q) = %q", in, got)
 		}
