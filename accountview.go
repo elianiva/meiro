@@ -107,6 +107,10 @@ func (a *app) channelItems(current *session, open *ui.Signal[bool]) {
 		})
 		row.OnClick(a.on(func() {
 			if selected {
+				if a.account.switching.busy() {
+					a.account.switching.stop()
+					open.Set(false)
+				}
 				return
 			}
 			open.Set(false)

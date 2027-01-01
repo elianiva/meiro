@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Playback goes on when the first recommendations are all blocked songs.** Meiro stopped there. It now asks for more.
 - **Shuffle play leaves shuffle as it was when the playlist does not open.** The shuffle button turned on, but the current queue stayed in order.
 - **An edit of `accountAudio` in the settings file now applies at once.** Settings showed the new value, but Meiro kept playing audio the old way.
+- **You can change your mind while Meiro switches channels.** If you choose the channel you were on again, Meiro stays there. It switched anyway.
 
 ## [0.9.11] - 2026-12-29
 

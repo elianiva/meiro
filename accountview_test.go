@@ -87,6 +87,35 @@ func TestSelectingAChannelSwitchesToIt(tb *testing.T) {
 	})
 }
 
+// Clicking the channel in use, which has the check mark, cancels a switch.
+func TestTheAccountMenuGoesBackToTheChannelInUse(tb *testing.T) {
+	rootUICheck(tb, func(t *tear.T, r *rootUITrialTB) {
+		resetFakes()
+		a := signedInApp(r)
+		a.account.session.Peek().channels = []youtube.AccountChannel{{Name: "Main channel", Selected: true}, {Name: "Brand channel", ChannelID: "UC-brand"}}
+		var jobs []func()
+		a.run = func(work func()) { jobs = append(jobs, work) }
+		tt := newTester(r, a.view, 1000, 700)
+		pick := func(name string) {
+			r.must(tt.Click("Account") == nil && tt.Click(name) == nil, "no Account or %q: %q", name, tt.Texts())
+		}
+		back := tear.Bool().Draw(t, "back")
+		want := "UC-brand"
+		pick("Brand channel")
+		if back {
+			pick("Main channel")
+			want = ""
+		}
+		for len(jobs) > 0 {
+			job := jobs[0]
+			jobs = jobs[1:]
+			job()
+		}
+		tt.Frame()
+		r.must(a.account.session.Peek().channel == want && !tt.HasText("Could not switch"), "back=%v: channel %q, want %q: %q", back, a.account.session.Peek().channel, want, tt.Texts())
+	})
+}
+
 func TestImportedAccountChoiceSurvivesRestartAndRefresh(tb *testing.T) {
 	choices := []struct{ name, channel, email string }{{"Music account", "", "music@example.test"}, {"Music brand", "UC-music-brand", "music@example.test"}}
 	dir, seq := tb.TempDir(), 0

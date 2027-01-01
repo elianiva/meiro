@@ -35,12 +35,11 @@ func TestChannelModelEndsOnTheLastPick(t *testing.T) {
 	tear.Check(t, func(t *tear.T) {
 		h := heldAccount(t)
 		names := []string{"", "UC-brand", "UC-studio"}
-		picked, back := "", false
+		picked := ""
 		t.Model(8, func() []tear.Action {
 			var out []tear.Action
 			for i, id := range names {
 				out = append(out, tear.Action{Name: "pick " + strconv.Itoa(i), Do: func() {
-					back = h.account.switching.busy() && id == h.account.session.Peek().channel
 					picked = id
 					h.on(func() { h.switchChannel(youtube.AccountChannel{Name: "Channel", ChannelID: id}, true) })()
 				}})
@@ -51,7 +50,6 @@ func TestChannelModelEndsOnTheLastPick(t *testing.T) {
 			return append(out, tear.Action{Name: "every reply", Weight: 2, Do: func() { h.finishAll(t) }})
 		}, func() {
 			if now := h.account.session.Peek().channel; len(h.jobs) == 0 && now != picked {
-				t.KnownBug(back, "channel-switch-ignores-going-back", "picked %q last, and Meiro uses %q", picked, now)
 				t.Fatalf("picked %q last, and Meiro uses %q", picked, now)
 			}
 		})

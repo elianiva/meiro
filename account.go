@@ -536,6 +536,7 @@ func (a *app) switchChannel(channel youtube.AccountChannel, marked bool) {
 		return
 	}
 	if channel.ChannelID == current.channel && channel.AccountIndex == current.accountIndex {
+		a.account.switching.stop()
 		if marked {
 			a.say("Could not switch to “" + channelName(channel) + "”: YouTube did not name that channel.")
 		}
