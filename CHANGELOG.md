@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A song that you add at the end of the queue plays when recommendations fail to load.** Meiro stopped instead, for example when you were offline.
 - **Switching songs quickly no longer leaves you in silence.** A start that you had already replaced could stop the new song.
 - **The player and the queue show the same song after Meiro skips blocked artists.** While it loaded more songs, the player could still show an earlier one.
+- **A song does not start after you block its artist.** If it was still loading at the end of the queue, it played anyway.
 
 ## [0.9.11] - 2026-12-29
 

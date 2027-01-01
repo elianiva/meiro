@@ -250,14 +250,10 @@ func (a *app) skipExcluded(item youtube.MusicItem) {
 	a.scrub = 0
 	a.playErr.Set(reason)
 	a.rawPlayErr = reason
+	a.stopAtQueueEnd()
 	if !more && a.settings.AutoPlay && a.aiRefills < maxAIRefills {
 		a.aiRefills++
 		a.upNext.waiting = true
-		a.finishEpisodeProgress(false)
-		a.player.Stop()
-		a.syncSystemMedia()
 		a.ensureUpNext()
-		return
 	}
-	a.stopAtQueueEnd()
 }
